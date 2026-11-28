@@ -866,9 +866,23 @@ data class Status(
             var retweeted = if (depth < 2) parse(retweetedObj, depth + 1) else null
 
             val longTextObj = o.optJSONObject("longText")
-            val longContent = longTextObj?.str("longTextContent")?.takeIf { it.isNotBlank() }
             val longTextFlag = o.optBoolean("isLongText") || o.optBoolean("truncated")
             val serverText = o.str("text")
+            var longContent = longTextObj?.str("longTextContent")?.takeIf { it.isNotBlank() }
+            // 服务端偶尔把截断版正文原样塞进 longTextContent（与 text 等长），只认非空就会
+            // 把截断版当全文、再也不补拉（转发链长文在详情页只剩前半截）。标了长文时，
+            // longTextContent 必须比截断版更长才算真全文，否则按全文未到手处理。
+            if (longContent != null && longTextFlag) {
+                val fullPlainLen = stripHtml(longContent).length
+                val truncatedPlainLen = stripHtml(stripServerTruncationMarker(serverText)).length
+                if (fullPlainLen <= truncatedPlainLen) {
+                    ProbeLog.appendText(
+                        "longtext_guard",
+                        "id=${o.str("id")} full=$fullPlainLen truncated=$truncatedPlainLen",
+                    )
+                    longContent = null
+                }
+            }
             // 服务端自己截断的长文尾部带「…展开」标记；正文一旦补上自己的入口，这个尾巴要先去干净。
             val rawText = longContent
                 ?: if (longTextFlag) stripServerTruncationMarker(serverText) else serverText

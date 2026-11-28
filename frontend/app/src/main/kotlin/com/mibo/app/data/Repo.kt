@@ -1100,11 +1100,26 @@ class Repo(private val context: Context, private val store: Store) {
         if (id.isBlank()) return null
         var payload: JSONObject? = null
         var content = ""
+        // 某一级通道回来的若不比手里这份截断版更长，说明它给的也是截断版，弃掉继续下一级；
+        // 留 8 字余量抵消两边 HTML 渲染（表情图/实体）的长度差。
+        fun usable(c: String): Boolean =
+            c.isNotBlank() && stripHtml(c).length > status.plainText.length + 8
+        fun rejectIfFake(stage: String) {
+            if (content.isNotBlank() && !usable(content)) {
+                ProbeLog.appendText(
+                    "longtext_guard",
+                    "id=$id stage=$stage fetched=${stripHtml(content).length} held=${status.plainText.length}",
+                )
+                content = ""
+                payload = null
+            }
+        }
         val ext = fetchLongTextExtend(id, status.mid)
         if (ext != null) {
             content = extractExtendLongContent(ext)
             if (content.isNotBlank()) payload = ext.optJSONObject("data") ?: ext
         }
+        rejectIfFake("extend")
         if (content.isBlank()) {
             val show = try {
                 if (isClientChannel()) {
@@ -1123,6 +1138,7 @@ class Repo(private val context: Context, private val store: Store) {
                 payload = showData
             }
         }
+        rejectIfFake("show")
         if (content.isBlank() && !cookie().isNullOrBlank()) {
             val mobile = try {
                 get(Api.url("https://m.weibo.cn/statuses/show", mapOf("id" to id)), cookie(), true)
@@ -1137,6 +1153,7 @@ class Repo(private val context: Context, private val store: Store) {
                 payload = data
             }
         }
+        rejectIfFake("mobile")
         if (content.isBlank()) return null
         if (longTextCache[id] == null) {
             if (longTextCache.size > 200) longTextCache.clear()
@@ -2121,8 +2138,9 @@ class Repo(private val context: Context, private val store: Store) {
             val root = containerGet("statuses/show", mapOf("id" to id, "isGetLongText" to "1"))
             enrichContainerLongTextObjects(listOf(root))
             val clientStatus = Status.from(root)
-            val stillTruncated = (root.optBoolean("isLongText") || root.optBoolean("truncated")) &&
-                root.optJSONObject("longText")?.str("longTextContent").isNullOrBlank()
+            // 解析层会把「假全文」（longTextContent 实为截断版）判成 longTextPending，
+            // 详情兜底跟着这个判定走，只看内容空不空会漏掉这种情况。
+            val stillTruncated = clientStatus?.longTextPending == true
             if (stillTruncated && !cookie().isNullOrBlank()) {
                 val mobileRoot = runCatching {
                     get(Api.url("https://m.weibo.cn/statuses/show", mapOf("id" to id)), cookie(), force)
