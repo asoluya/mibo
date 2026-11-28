@@ -1098,6 +1098,10 @@ class Repo(private val context: Context, private val store: Store) {
     suspend fun loadLongTextHtml(status: Status): String? {
         val id = status.id
         if (id.isBlank()) return null
+        ProbeLog.appendText(
+            "longtext_probe",
+            "load id=$id held=${status.plainText.length} pending=${status.longTextPending}",
+        )
         var payload: JSONObject? = null
         var content = ""
         // 某一级通道回来的若不比手里这份截断版更长，说明它给的也是截断版，弃掉继续下一级；
@@ -2134,8 +2138,16 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     suspend fun detail(id: String, force: Boolean = false): Status? {
+        var rawProbe = ""
+        fun probeRaw(o: JSONObject?) {
+            if (o == null) return
+            val lc = o.optJSONObject("longText")?.str("longTextContent")
+            rawProbe = "isLong=${o.optBoolean("isLongText")} trunc=${o.optBoolean("truncated")} " +
+                "textLen=${stripHtml(o.str("text")).length} longLen=${lc?.let { stripHtml(it).length } ?: -1}"
+        }
         var parsed: Status? = if (isClientChannel()) {
             val root = containerGet("statuses/show", mapOf("id" to id, "isGetLongText" to "1"))
+            probeRaw(root)
             enrichContainerLongTextObjects(listOf(root))
             val clientStatus = Status.from(root)
             // 解析层会把「假全文」（longTextContent 实为截断版）判成 longTextPending，
@@ -2155,8 +2167,14 @@ class Repo(private val context: Context, private val store: Store) {
                 cookie(),
                 force,
             )
+            probeRaw(root.optJSONObject("data"))
             Status.from(root.optJSONObject("data"))
         }
+        ProbeLog.appendText(
+            "detail_probe",
+            "id=$id client=${isClientChannel()} $rawProbe pending=${parsed?.longTextPending} " +
+                "plainLen=${parsed?.plainText?.length} rtPending=${parsed?.retweeted?.longTextPending}",
+        )
         if (parsed == null) return null
         return parsed
     }
