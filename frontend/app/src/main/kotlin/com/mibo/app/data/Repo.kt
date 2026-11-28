@@ -2176,7 +2176,48 @@ class Repo(private val context: Context, private val store: Store) {
                 "plainLen=${parsed?.plainText?.length} rtPending=${parsed?.retweeted?.longTextPending}",
         )
         if (parsed == null) return null
-        return parsed
+        return verifyDetailFullText(parsed)
+    }
+
+    /**
+     * 客户端网关偶尔把截断版当完整微博下发：不标 isLongText、longTextContent 还是空的
+     * （实测一条转发链长文：text 只有 141 字、两个标记都是 false），解析层无从判断、
+     * 补拉永远不会触发。详情页统一拿 extend 的全文核对一次：比手里这份长才换上，
+     * 短帖 extend 返回空、等长则保持原样，不会误伤正常微博。被转发原博同理核对。
+     */
+    private suspend fun verifyDetailFullText(s: Status): Status {
+        if (s.plainText.length < 50 && (s.retweeted?.plainText?.length ?: 0) < 50) return s
+        val ext = fetchLongTextExtend(s.id, s.mid) ?: return s
+        val payload = ext.optJSONObject("data") ?: ext
+        fun swap(current: Status, content: String, holder: JSONObject): Status {
+            if (content.isBlank()) return current
+            if (stripHtml(content).length <= current.plainText.length + 8) return current
+            val urlStruct = holder.optJSONArray("url_struct")
+                ?: holder.optJSONObject("longText")?.optJSONArray("url_struct")
+            val topicStruct = holder.optJSONArray("topic_struct")
+                ?: holder.optJSONObject("longText")?.optJSONArray("topic_struct")
+            ProbeLog.appendText(
+                "detail_probe",
+                "extend_fix id=${current.id} held=${current.plainText.length} full=${stripHtml(content).length}",
+            )
+            return current.copy(
+                textHtml = enrichSuperTopicLinks(
+                    formatContainerTextToHtml(content, urlStruct, topicStruct),
+                    urlStruct,
+                ),
+                isLongText = true,
+                longTextPending = false,
+            )
+        }
+        var out = swap(s, extractExtendLongContent(ext), payload)
+        val rt = out.retweeted
+        val rtObj = payload.optJSONObject("retweeted_status")
+        if (rt != null && rtObj != null) {
+            val rtContent = rtObj.str("longTextContent")
+                .ifBlank { rtObj.optJSONObject("longText")?.str("longTextContent").orEmpty() }
+            out = out.copy(retweeted = swap(rt, rtContent, rtObj))
+        }
+        return out
     }
 
     suspend fun editHistory(mid: String, page: Int = 1): List<EditVersion> {
