@@ -876,10 +876,6 @@ data class Status(
                 val fullPlainLen = stripHtml(longContent).length
                 val truncatedPlainLen = stripHtml(stripServerTruncationMarker(serverText)).length
                 if (fullPlainLen <= truncatedPlainLen) {
-                    ProbeLog.appendText(
-                        "longtext_guard",
-                        "id=${o.str("id")} full=$fullPlainLen truncated=$truncatedPlainLen",
-                    )
                     longContent = null
                 }
             }
