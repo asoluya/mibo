@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.Comment
 import com.mibo.app.data.Pic
+import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.User
 import com.mibo.app.data.VerifiedKind
 import com.mibo.app.data.formatWeiboTime
@@ -92,6 +93,30 @@ internal enum class SubReplySort(val label: String) {
     Hot("热度"),
     Old("正序"),
     New("倒序"),
+}
+
+private val threadPicsProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+/**
+ * 临时探针（评论详情二级回复串图 bug）：每次拉回复页时记录根评论与本页回复的配图实况，
+ * 对照「图是不是回复自己的」。定位后删除。
+ */
+private fun probeCommentThread(root: Comment, items: List<Comment>) {
+    if (threadPicsProbeCount.incrementAndGet() > 6) return
+    val sb = StringBuilder()
+    sb.append("root id=").append(root.id)
+        .append(" pics=").append(root.pics.size)
+        .append(" first=").append(root.pics.firstOrNull()?.large.orEmpty())
+        .append(" textImg=").append(root.textHtml.contains("sinaimg"))
+        .append(" textLink=").append(root.textHtml.contains("查看图片") || root.textHtml.contains("评论配图"))
+    for (item in items) {
+        sb.append("\nreply id=").append(item.id)
+            .append(" pics=").append(item.pics.size)
+            .append(" first=").append(item.pics.firstOrNull()?.large.orEmpty())
+            .append(" textImg=").append(item.textHtml.contains("sinaimg"))
+            .append(" textLink=").append(item.textHtml.contains("查看图片") || item.textHtml.contains("评论配图"))
+    }
+    ProbeLog.appendText("thread_pics_probe", sb.toString())
 }
 
 internal fun orderSubReplies(list: List<Comment>, sort: SubReplySort): List<Comment> {
@@ -214,6 +239,7 @@ private fun CommentDetailSheetContent(
                 maxIdType = cursorType,
                 force = force,
             )
+            probeCommentThread(rootComment, page.items)
             val before = rawReplies.size
             val byId = rawReplies.associateByTo(LinkedHashMap()) { it.id }
             page.items.forEach { byId[it.id] = it }

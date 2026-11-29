@@ -1873,20 +1873,22 @@ private val replyPicsProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
  * 分清是服务端下发就带图、还是某一层兜底解析串了。定位后删除。
  */
 private fun replyPicsProbe(o: JSONObject, parsedPics: List<Pic>) {
-    if (replyPicsProbeCount.incrementAndGet() > 12) return
+    // v2：只记两种情况——图来自原生 pic 字段（客户端通道特征），或图凭空出现（各阶段都对不上）。
+    // 正文自带评论配图（stage_html）与 url_struct 来源已由 v1 探针证明清白，不再记，避免占满上限。
+    if (parsedPics.isEmpty()) return
     val stage1 = commentPicsOf(o).size
-    val stage2 = if (stage1 == 0) picsFromUrlStruct(o.optJSONArray("url_struct")).size else 0
-    val stage3 = if (stage1 == 0 && stage2 == 0) {
-        inlinePicsFromHtml(
+    if (stage1 == 0 && picsFromUrlStruct(o.optJSONArray("url_struct")).isNotEmpty()) return
+    if (stage1 == 0 && inlinePicsFromHtml(
             formatContainerTextToHtml(o.str("text"), o.optJSONArray("url_struct"), o.optJSONArray("topic_struct")),
-        ).size
-    } else {
-        0
+        ).isNotEmpty()
+    ) {
+        return
     }
+    if (replyPicsProbeCount.incrementAndGet() > 12) return
     ProbeLog.appendText(
         "reply_pics_probe",
-        "id=${o.str("id")} pics=${parsedPics.size} stage_pics=$stage1 stage_url_struct=$stage2 " +
-            "stage_html=$stage3 first=${parsedPics.firstOrNull()?.large.orEmpty()}\nraw=${o.toString().take(1200)}",
+        "id=${o.str("id")} pics=${parsedPics.size} stage_pics=$stage1 " +
+            "first=${parsedPics.firstOrNull()?.large.orEmpty()}\nraw=${o.toString().take(1200)}",
     )
 }
 
