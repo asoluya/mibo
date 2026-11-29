@@ -274,7 +274,7 @@ class FeedStore(
         } ?: return
         if (snapshot.items.isEmpty()) return
         items.clear()
-        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds })
+        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds })
         gaps.clear()
         gaps.addAll(snapshot.gaps)
         lastReadBeforeStatusId = snapshot.lastReadBeforeStatusId
@@ -353,7 +353,7 @@ class FeedStore(
             val previousHeadId = items.firstOrNull()?.id
             val page = loader(null, force)
             val known = HashSet<String>()
-            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && known.add(it.id) }
+            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && known.add(it.id) }
             val visible = if (dropStaleOutliers) filterStaleOutliers(unique) else unique
             gaps.clear()
             items.clear()
@@ -437,7 +437,7 @@ class FeedStore(
                 val hitIdx = page.items.indexOfFirst { it.id in belowIds }
                 val slice = if (hitIdx >= 0) page.items.take(hitIdx) else page.items
                 val existingIds = items.mapTo(HashSet()) { it.id }
-                val newItems = slice.distinctBy { it.id }.filter { it.id !in existingIds && it.user?.id !in App.blockedAuthorIds }
+                val newItems = slice.distinctBy { it.id }.filter { it.id !in existingIds && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds }
                 val nextCursor = page.sinceId?.takeIf { it.isNotBlank() }
                 val exhausted = hitIdx >= 0 || nextCursor == null || nextCursor == gap.cursor
 
@@ -479,7 +479,7 @@ class FeedStore(
             lock.withLock {
                 val page = loader(cursor, false)
                 val known = items.mapTo(HashSet()) { it.id }
-                page.items.forEach { if (it.user?.id !in App.blockedAuthorIds && known.add(it.id)) items.add(it) }
+                page.items.forEach { if (it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && known.add(it.id)) items.add(it) }
                 sinceId = page.sinceId
                 if (page.items.isEmpty()) end = true
                 persist()
@@ -714,6 +714,11 @@ fun TimelineScreen(
     LaunchedEffect(Unit) {
         App.authorBlockedEvents.collect { uid ->
             currentStores.forEach { store -> store.items.removeAll { item -> item.user?.id == uid } }
+        }
+    }
+    LaunchedEffect(Unit) {
+        App.statusBlockedEvents.collect { id ->
+            currentStores.forEach { store -> store.items.removeAll { item -> item.id == id } }
         }
     }
     var lastFeedVersion by remember { mutableIntStateOf(App.feedVersion) }

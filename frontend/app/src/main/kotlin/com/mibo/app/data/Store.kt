@@ -57,6 +57,23 @@ class Store(private val context: Context) {
         write("blocked_authors.json", arr)
     }
 
+    /** 本地屏蔽的博文：点「不感兴趣」屏蔽掉的单条微博 id，时间线与搜索结果都不再出现。 */
+    fun blockedStatuses(): List<String> {
+        val arr = readArray("blocked_statuses.json")
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optString(i)
+            if (id.isNotBlank()) out.add(id)
+        }
+        return out
+    }
+
+    fun setBlockedStatuses(list: List<String>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        write("blocked_statuses.json", arr)
+    }
+
     fun session(): Session? {
         val text = readText("session.json", secret = true) ?: return null
         return runCatching {

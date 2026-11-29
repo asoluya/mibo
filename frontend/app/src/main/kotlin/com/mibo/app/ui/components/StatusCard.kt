@@ -105,6 +105,7 @@ import top.yukonga.miuix.kmp.icon.extended.Community
 import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.More
@@ -219,6 +220,16 @@ fun StatusCard(
             App.toast("已屏蔽 @${u.name}")
         }
     }
+    // 不感兴趣：本地屏蔽这一条博文，名单落盘；时间线与搜索结果即时移除，重进不再出现。
+    val handleNotInterested: (() -> Unit)? =
+        if (status.id.isNotBlank() && status.id !in App.blockedStatusIds) {
+            {
+                App.blockStatus(status.id)
+                App.toast("已屏蔽这条微博")
+            }
+        } else {
+            null
+        }
     val content: @Composable ColumnScope.() -> Unit = {
         StatusHeader(
             status = status,
@@ -232,6 +243,7 @@ fun StatusCard(
             onCopyLinks = handleCopyLinks,
             onCopyWeiboLink = handleCopyWeiboLink,
             onBlockAuthor = handleBlockAuthor,
+            onNotInterested = handleNotInterested,
         )
         if (status.textHtml.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -379,6 +391,7 @@ fun StatusHeader(
     onCopyLinks: (() -> Unit)? = null,
     onCopyWeiboLink: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
+    onNotInterested: (() -> Unit)? = null,
 ) {
     val scheme = MiuixTheme.colorScheme
     val user = status.user
@@ -423,7 +436,7 @@ fun StatusHeader(
                         FollowTagBadge(tag, compact = true)
                     }
                 }
-                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onCopyLinks != null || onCopyWeiboLink != null || onBlockAuthor != null)) {
+                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onCopyLinks != null || onCopyWeiboLink != null || onBlockAuthor != null || onNotInterested != null)) {
                     Spacer(Modifier.width(6.dp))
                     StatusMoreButton(
                         statusId = status.id,
@@ -435,6 +448,7 @@ fun StatusHeader(
                         onCopyLinks = onCopyLinks,
                         onCopyWeiboLink = onCopyWeiboLink,
                         onBlockAuthor = onBlockAuthor,
+                        onNotInterested = onNotInterested,
                     )
                 }
             }
@@ -504,6 +518,7 @@ private fun StatusMoreButton(
     onCopyLinks: (() -> Unit)?,
     onCopyWeiboLink: (() -> Unit)?,
     onBlockAuthor: (() -> Unit)?,
+    onNotInterested: (() -> Unit)?,
 ) {
     val scheme = MiuixTheme.colorScheme
     var anchorBounds by remember { mutableStateOf(Rect.Zero) }
@@ -550,6 +565,9 @@ private fun StatusMoreButton(
                         }
                         if (onCopyWeiboLink != null) {
                             add(App.GlassMenuItem(text = "复制链接", icon = MiuixIcons.Link, onClick = onCopyWeiboLink))
+                        }
+                        if (onNotInterested != null) {
+                            add(App.GlassMenuItem(text = "不感兴趣", icon = MiuixIcons.Hide, onClick = onNotInterested))
                         }
                         if (onBlockAuthor != null) {
                             add(App.GlassMenuItem(text = "屏蔽博主", icon = MiboIcons.Block, onClick = onBlockAuthor))

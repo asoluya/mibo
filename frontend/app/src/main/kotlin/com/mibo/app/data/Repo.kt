@@ -1253,11 +1253,23 @@ class Repo(private val context: Context, private val store: Store) {
      * 本应全是已关注的人，作者明确未关注的整条丢掉——广告和推荐投放都走这条路进来，
      * 光靠 mark/promotion 标记总有漏网的形态。保险：本页没有任何一条标了
      * following=true，说明这批数据没带关注字段，整页不过滤；自己的博永远保留。
+     *
+     * 另有一条不依赖载荷标记的判定先行：本地关注的人按定义就没有网络关注，他们的博
+     * 被服务端插入关注流时，载荷的 following 标记缺失或为假都可能被上面的整页保险
+     * 放行，所以先按本地名单反向剔除；载荷明确标了 following=true 的以载荷为准
+     * （说明已是真网络关注，不剔）。
      */
     private fun dropUnfollowedInsertions(items: List<Status>): List<Status> {
-        if (items.none { it.user?.following == true }) return items
+        val localOnly = FollowTags.uids(FollowTag.Local)
+        val visible = if (localOnly.isEmpty()) {
+            items
+        } else {
+            val localSet = localOnly.toSet()
+            items.filter { s -> s.user?.id !in localSet || s.user?.following == true }
+        }
+        if (visible.none { it.user?.following == true }) return visible
         val myUid = session?.uid.orEmpty()
-        return items.filter { s ->
+        return visible.filter { s ->
             val u = s.user ?: return@filter true
             u.following || u.id == myUid
         }
@@ -1521,9 +1533,13 @@ class Repo(private val context: Context, private val store: Store) {
                                 container("107603$uid", sinceId = since, force = force, cookie = cookie)
                             }.getOrNull() ?: return@withPermit
                             lock.withLock {
+                                // 容器里夹带的他人博文（混排/推荐卡的 mblog 也会被解析进来）
+                                // 不算这个人的时间线：只收作者就是他本人的，他转发的博
+                                // 外层作者仍是他，照收。
+                                val own = page.items.filter { it.user?.id == uid }
                                 // since_id 是闭区间：边界那条会原样再回来一次，只要更旧的。
                                 val cutoff = since?.toLongOrNull()
-                                val items = if (cutoff == null) page.items else page.items.filter {
+                                val items = if (cutoff == null) own else own.filter {
                                     (it.id.toLongOrNull() ?: Long.MIN_VALUE) < cutoff
                                 }
                                 fetched.getOrPut(uid) { ArrayList() }.addAll(items)
@@ -1627,7 +1643,10 @@ class Repo(private val context: Context, private val store: Store) {
                 val page = runCatching {
                     container("107603$uid", force = force, cookie = cookie)
                 }.getOrNull() ?: continue
-                for (status in page.items) kept.putIfAbsent(status.id, status)
+                // 同 localFollows：容器夹带的他人博文不算他本人的，只收作者是他本人的。
+                for (status in page.items) {
+                    if (status.user?.id == uid) kept.putIfAbsent(status.id, status)
+                }
             }
         }
         val items = kept.values

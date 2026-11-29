@@ -290,6 +290,21 @@ object App {
         store.setBlockedAuthors(blockedAuthors)
     }
 
+    /** 本地屏蔽的博文（「不感兴趣」）：名单落盘，id 集合给各列表过滤。 */
+    var blockedStatuses by mutableStateOf<List<String>>(emptyList())
+        private set
+    val blockedStatusIds: Set<String> get() = blockedStatuses.toSet()
+
+    /** 某条博文刚被屏蔽的事件（博文 id）：各列表据此把已加载的卡片即时移除。 */
+    val statusBlockedEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    fun blockStatus(id: String) {
+        if (id.isBlank() || id in blockedStatusIds) return
+        blockedStatuses = blockedStatuses + id
+        store.setBlockedStatuses(blockedStatuses)
+        statusBlockedEvents.tryEmit(id)
+    }
+
     /** 点赞前确认的挂起请求：根节点的柔光玻璃对话框宿主渲染它，确认/取消后唤醒等待方。 */
     class LikeConfirmRequest(
         val status: Status,
@@ -343,6 +358,7 @@ object App {
         this.context = context.applicationContext
         store = Store(this.context)
         blockedAuthors = store.blockedAuthors()
+        blockedStatuses = store.blockedStatuses()
         FollowTags.attach(store)
         cache = CacheStore(this.context)
         snapshots = FeedSnapshotStore(this.context)

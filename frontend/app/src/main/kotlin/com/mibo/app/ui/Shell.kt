@@ -19,9 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -136,13 +134,11 @@ import com.mibo.app.screen.ProfileTabState
 import com.mibo.app.screen.SearchDiscoverState
 import com.mibo.app.screen.SearchFilterMenu
 import com.mibo.app.screen.SearchResultsState
-import com.mibo.app.screen.SearchTab
 import com.mibo.app.screen.TimelineScreen
 import com.mibo.app.screen.TimelineScrollHolder
 import com.mibo.app.screen.dismissHistoryEditingOnTap
 import com.mibo.app.screen.rememberCoverContrast
 import com.mibo.app.screen.rememberSearchDiscoverState
-import com.mibo.app.screen.rememberSearchFilterTabs
 import com.mibo.app.screen.rememberSearchResultsState
 import com.mibo.app.screen.searchDiscoverItems
 import com.mibo.app.screen.searchHorizontalPadding
@@ -211,11 +207,8 @@ import kotlinx.coroutines.launch
 private val PanelInEasing = AccelerateEasing()
 private val PanelOutEasing = DecelerateEasing()
 
-/** 搜索筛选胶囊的行高（原 ChipTabDefaults.Height 的近似值）。 */
+/** 搜索四宫格筛选钮的边长（原筛选胶囊的行高，钮与菜单锚点共用这个尺寸）。 */
 internal val SearchFilterChipHeight = 40.dp
-
-/** 搜索结果两行顶栏第二行的底部留白（原 TwoRowTopAppBarDefaults.SecondRowBottom 的近似值）。 */
-internal val SearchSecondRowBottom = 8.dp
 
 /** 导航弹窗菜单的尺寸默认值（原 COUI NavigationPopupMenuDefaults；Miuix 无对应常量，取近似值）。 */
 internal object MiboPopupMenuDefaults {
@@ -1089,7 +1082,6 @@ fun MainShell(nav: NavState) {
                     onSearchSubmit = submitHomeSearch,
                     submitNonce = searchSubmitNonce,
                     filtersVisible = searchTransition.filtersVisible,
-                    resultsState = homeResultsState,
                     searchListState = searchListState,
                     panelAlpha = { panelAlpha.value },
                     onFilterMenuOpen = { searchFilterMenuOpen = true },
@@ -1097,14 +1089,15 @@ fun MainShell(nav: NavState) {
                     onEditProfile = { editProfileOpen = true },
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
                 )
-                // 筛选行左侧四宫格圆钮的菜单：菜单渲染在根 Scaffold，锚点按筛选行的行高与
-                // 间距落在那颗圆钮上，栏的几何一改这里跟着走，不用两边各写一份坐标。
+                // 四宫格筛选钮的菜单：钮在结果态顶栏右上角（与返回键同行），菜单渲染在
+                // 根 Scaffold，锚点按标题行落在那颗圆钮上（右偏 16dp 与标题行的内边距
+                // 对齐），栏的几何一改这里跟着走，不用两边各写一份坐标。
                 if (searchShowingResults) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = statusBarTop + FeedTitleRowHeight + SearchChipRowGap),
+                            .padding(top = statusBarTop),
                     ) {
                         SearchFilterMenu(
                             state = homeResultsState,
@@ -1112,8 +1105,8 @@ fun MainShell(nav: NavState) {
                             onExpandedChange = { searchFilterMenuOpen = it },
                             horizontalPadding = searchHorizontalPadding(),
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = searchHorizontalPadding())
+                                .align(Alignment.TopEnd)
+                                .padding(end = 16.dp)
                                 .size(SearchFilterChipHeight),
                         )
                     }
@@ -1485,21 +1478,14 @@ private fun HomeSearchOverlay(
                 ),
         ) {
             CompositionLocalProvider(LocalBackdrop provides if (blur) searchBackdrop else null) {
-                // 结果态列表顶沿与加载球顶沿要给第二行筛选胶囊让出位置；
-                // 列表内容读的是 shownResults，避免提交瞬间发现页在淡出前往下跳一截。
+                // 结果态顶栏只剩一行（返回 + 四宫格钮），列表顶沿与加载球顶沿都按
+                // 一行的高度让位，不再给筛选胶囊行留位置。
                 val baseTopPadding = glassBarContentTop(topBarHeight, 8.dp)
-                val resultsBarTopPadding = baseTopPadding + pinnedRowsHeight(
-                    listOf(
-                        SearchChipRowGap,
-                        SearchFilterChipHeight,
-                        SearchSecondRowBottom,
-                    ),
-                )
-                val listTopPadding = if (transitionState.shownResults) resultsBarTopPadding else baseTopPadding
+                val listTopPadding = baseTopPadding
                 SearchResultContainer(
                     state = transitionState,
                     modifier = Modifier.fillMaxSize(),
-                    loadingTopPadding = resultsBarTopPadding,
+                    loadingTopPadding = baseTopPadding,
                     loadingContent = { LoadingState() },
                 ) { shownResults, resultsVisible ->
                     LazyColumn(
@@ -1555,7 +1541,6 @@ private fun MainTitleRow(
     onSearchSubmit: (String) -> Unit,
     submitNonce: Int,
     filtersVisible: Boolean,
-    resultsState: SearchResultsState,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
     onFilterMenuOpen: () -> Unit,
@@ -1581,7 +1566,6 @@ private fun MainTitleRow(
                 onSearchSubmit = onSearchSubmit,
                 submitNonce = submitNonce,
                 filtersVisible = filtersVisible,
-                resultsState = resultsState,
                 searchListState = searchListState,
                 panelAlpha = panelAlpha,
                 onFilterMenuOpen = onFilterMenuOpen,
@@ -1638,12 +1622,6 @@ internal val FeedTitleRowHeight = 44.dp
 /** 标题行去掉后顶栏只剩分段胶囊：页面顶部留白从一整行收紧到这一点（与底栏的悬浮间距观感一致）。 */
 internal val CompactTitleGap = 8.dp
 
-/**
- * 搜索结果态下搜索框与筛选胶囊行之间的间距：便签两行顶栏的实测视觉距离是 17dp，
- * 44dp 的标题行里搜索框下方留 2dp，再空 15dp 正好对齐。
- */
-internal val SearchChipRowGap = 15.dp
-
 @Composable
 private fun FeedTitleRow(
     collapsed: Float,
@@ -1656,7 +1634,6 @@ private fun FeedTitleRow(
     onSearchSubmit: (String) -> Unit,
     submitNonce: Int,
     filtersVisible: Boolean,
-    resultsState: SearchResultsState,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
     onFilterMenuOpen: () -> Unit,
@@ -1680,8 +1657,9 @@ private fun FeedTitleRow(
     }
 
     // 原 COUI 的 SearchFilterTopAppBar（两行顶栏 + 材质 + 胶囊采样一体）Miuix 没有对应组件，
-    // 这里用 Blur.kt 的 AppBarSurface 承担材质与滚动提白，两行布局在本函数内自己排：
-    // 第一行是标题/搜索框，第二行（仅结果态）是筛选胶囊行。
+    // 这里用 Blur.kt 的 AppBarSurface 承担材质与滚动提白，布局在本函数内自己排：
+    // 一行排完——编辑态是返回 + 搜索框 + 「搜索」钮，结果态只剩返回 + 右上角四宫格
+    // 筛选钮（分类/排序走它的级联菜单，不再单占一行胶囊）。
     // 搜索框刻意不用 Miuix SearchBar 容器——它内部自带 NavigationBackHandler，
     // 会和应用自己的预测返回手势打架；改用它的 InputField 放在普通行里。
     AppBarSurface(
@@ -1692,11 +1670,7 @@ private fun FeedTitleRow(
             if (base <= 0f) {
                 0f
             } else {
-                val scroll = if (filtersVisible) {
-                    twoRowListScrollAlpha(searchListState, barDensity)
-                } else {
-                    listScrollAlpha(searchListState, barDensity)
-                }
+                val scroll = listScrollAlpha(searchListState, barDensity)
                 base * scroll
             }
         },
@@ -1709,7 +1683,36 @@ private fun FeedTitleRow(
                 ),
             )
             Box(Modifier.fillMaxWidth().height(FeedTitleRowHeight)) {
-                if (searchExpanded) {
+                if (searchExpanded && filtersVisible) {
+                    // 结果态：这一页不再有页内改词入口——搜索框与「搜索」钮去掉，只剩
+                    // 返回键与移到右上角的四宫格筛选钮（与返回键同一行对齐，功能不变：
+                    // 点开分类/排序级联菜单）。
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BackIconButton(onClick = onSearchCancel)
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .size(SearchFilterChipHeight)
+                                .clip(CircleShape)
+                                .background(scheme.surfaceContainer)
+                                .clickable(role = Role.Button, onClick = onFilterMenuOpen),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                MiuixIcons.GridView,
+                                contentDescription = "筛选菜单",
+                                modifier = Modifier.size(20.dp),
+                                tint = scheme.onSurface,
+                            )
+                        }
+                    }
+                } else if (searchExpanded) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1804,87 +1807,7 @@ private fun FeedTitleRow(
                     // 顶栏只剩 MainBarUnderlay 里的分段胶囊。
                 }
             }
-            if (filtersVisible) {
-                Spacer(Modifier.height(SearchChipRowGap))
-                SearchFilterChipsRow(
-                    selectedIndex = resultsState.tab.ordinal,
-                    onSelected = { index ->
-                        SearchTab.entries.getOrNull(index)?.let(resultsState::selectTab)
-                    },
-                    onLeadingIconClick = onFilterMenuOpen,
-                )
-                Spacer(Modifier.height(SearchSecondRowBottom))
-            }
-        }
-    }
-}
 
-/**
- * 搜索结果态的第二行：左侧四宫格圆钮（弹出分类/排序菜单）+ 可横滑的分类胶囊。
- * 原 COUI ChipTab 胶囊由顶栏组件内部绘制，Miuix 无对应，这里在 Shell 内自绘；
- * 分类数据消费 screen/SearchResults.kt 的 rememberSearchFilterTabs()
- * （元素类型为该文件定义的 SearchFilterTab，替代已删除的 COUI ChipTabData，label/icon 不变）。
- */
-@Composable
-private fun SearchFilterChipsRow(
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
-    onLeadingIconClick: () -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    val tabs = rememberSearchFilterTabs()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = searchHorizontalPadding()),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(SearchFilterChipHeight)
-                .clip(CircleShape)
-                .background(scheme.surfaceContainer)
-                .clickable(role = Role.Button, onClick = onLeadingIconClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                MiuixIcons.GridView,
-                contentDescription = "筛选菜单",
-                modifier = Modifier.size(20.dp),
-                tint = scheme.onSurface,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val selected = index == selectedIndex
-                val chipBackground = if (selected) scheme.primary else scheme.surfaceContainer
-                val chipContent = if (selected) scheme.onPrimary else scheme.onSurface
-                Row(
-                    Modifier
-                        .height(SearchFilterChipHeight)
-                        .clip(RoundedCornerShape(50))
-                        .background(chipBackground)
-                        .clickable(role = Role.Tab, onClick = { onSelected(index) })
-                        .semantics { this.selected = selected }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(tab.icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = chipContent)
-                    Text(
-                        tab.label,
-                        color = chipContent,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
     }
 }

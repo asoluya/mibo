@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -52,7 +51,6 @@ import com.mibo.app.data.SearchSort
 import com.mibo.app.data.Status
 import com.mibo.app.data.TopicItem
 import com.mibo.app.data.User
-import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.LocalLinkHandler
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.Route
@@ -79,12 +77,6 @@ import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Contacts
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Location
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -167,6 +159,18 @@ class SearchResultsState(
 
     private var requestToken = 0
 
+    init {
+        // 「不感兴趣」即时移除：哪个分类的列表里有这条就从哪个列表摘掉。
+        scope.launch {
+            App.statusBlockedEvents.collect { blockedId ->
+                weibo.items.removeAll { it.id == blockedId }
+                pictures.items.removeAll { it.id == blockedId }
+                videos.items.removeAll { it.id == blockedId }
+                following.items.removeAll { it.id == blockedId }
+            }
+        }
+    }
+
     fun stateFor(t: SearchTab): SearchTabState = when (t) {
         SearchTab.Weibo -> weibo
         SearchTab.Users -> users
@@ -193,7 +197,9 @@ class SearchResultsState(
             onResetFeatured?.invoke(pageResult.featuredUsers)
         }
         val known = target.items.mapTo(HashSet()) { it.id }
-        pageResult.items.forEach { if (known.add(it.id)) target.items.add(it) }
+        pageResult.items.forEach {
+            if (it.id !in App.blockedStatusIds && known.add(it.id)) target.items.add(it)
+        }
         target.page = nextPage + 1
         target.started = true
         if (pageResult.items.isEmpty()) target.end = true
@@ -584,33 +590,6 @@ fun openTopicDestination(
     onSearchKeyword(topic.title)
 }
 
-/** 搜索结果的分类胶囊：分类名 + 图标，交给顶栏的筛选行画。 */
-/**
- * 搜索筛选标签的数据（替代 COUI 的 ChipTabData，Miuix 无对应类）。
- * Shell 的 SearchFilterTopAppBar 也消费这个列表，label/icon 两字段保持不变。
- */
-data class SearchFilterTab(
-    val label: String,
-    val icon: ImageVector,
-)
-
-@Composable
-fun rememberSearchFilterTabs(): List<SearchFilterTab> = remember {
-    SearchTab.entries.map { tabItem ->
-        val icon = when (tabItem) {
-            SearchTab.Weibo -> MiuixIcons.Notes
-            SearchTab.Users -> MiuixIcons.Contacts
-            SearchTab.Topics -> MiboIcons.Topic
-            SearchTab.Pictures -> MiuixIcons.Image
-            SearchTab.Videos -> MiuixIcons.Play
-            SearchTab.Following -> MiuixIcons.Community
-            SearchTab.SuperTopics -> MiboIcons.SuperTopic
-            SearchTab.Places -> MiuixIcons.Location
-        }
-        SearchFilterTab(label = tabItem.label, icon = icon)
-    }
-}
-
 /**
  * 分类胶囊左侧四宫格圆钮弹出的级联菜单：分类与排序方式。
  *
@@ -685,7 +664,7 @@ fun LazyListScope.searchResultsItems(
 ) {
     if (state.loading) return
 
-    // 分类胶囊挂在顶栏的筛选行上（见 SearchFilterTopAppBar），不再跟着列表滚走。
+    // 分类切换走顶栏右上角四宫格钮的级联菜单（见 SearchFilterMenu），不占列表行。
     when (state.tab) {
         SearchTab.Weibo -> {
             if (state.sort == SearchSort.Comprehensive && state.featuredUsers.isNotEmpty()) {
