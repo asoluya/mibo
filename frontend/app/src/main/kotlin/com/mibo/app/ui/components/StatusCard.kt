@@ -712,9 +712,9 @@ private fun BigPicCard(
     }
     Box(
         modifier = Modifier
-            // 与普通单图同一规矩：收窄到 75% 宽、格子比例不低于 1:1，
+            // 与普通单图同一规矩：收窄到 60% 宽、格子比例不低于 1:1，
             // 避免一张大图占满整屏；点开看图仍是原图原比例。
-            .fillMaxWidth(0.75f)
+            .fillMaxWidth(0.6f)
             .aspectRatio(ratio)
             .imageOrigin(bigPic.url, 10.dp, aspect = ratio, model = bigPic.url)
             .clip(RoundedCornerShape(10.dp))
@@ -813,7 +813,7 @@ fun ImageGrid(
         val isLong = !pic.isVideo && isLongImageAspect(aspect)
             Box(
             modifier = Modifier
-                .fillMaxWidth(if (compact) 0.65f else 0.75f)
+                .fillMaxWidth(if (compact) 0.55f else 0.6f)
                 .aspectRatio(ratio)
                 .imageOrigin(urls[0], 10.dp, aspect = aspect, model = pic.large)
                 .clip(RoundedCornerShape(10.dp))
