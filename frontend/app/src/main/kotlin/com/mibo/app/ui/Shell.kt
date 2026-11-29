@@ -577,8 +577,6 @@ fun MainShell(nav: NavState) {
     val meTitleColor = if (profileCoverContrast.useWhiteContent) Color.White else MiuixTheme.colorScheme.onSurface
     var feedSearchQuery by remember { mutableStateOf("") }
     var feedSearchExpanded by remember { mutableStateOf(false) }
-    // 每次提交搜索 +1：标题栏据此在提交后压掉输入框挂载时的自动焦点（点热搜条进入结果不弹输入法）。
-    var searchSubmitNonce by remember { mutableStateOf(0) }
     val panelAlpha = remember { Animatable(0f) }
     val panelMounted by remember {
         derivedStateOf {
@@ -651,13 +649,13 @@ fun MainShell(nav: NavState) {
         feedSearchExpanded = false
         panelAlpha.snapTo(0f)
     }
+    // 提交后刻意不在这里收键盘/清焦点：结果态顶栏一换上，编辑态的 InputField 随之卸载，
+    // 焦点自动释放、输入法自动收起。手动做这轮善后会在本机迟到地产出一次寄生返回，
+    // 约 0.8 秒后把刚打开的面板误关（v1.87 录屏逐帧实证，见 HOT-TAP-LINGER.md）。
     val submitHomeSearch: (String) -> Unit = { raw ->
         val keyword = raw.trim()
         if (keyword.isNotEmpty()) {
-            searchSubmitNonce++
             feedSearchQuery = keyword
-            keyboard?.hide()
-            focusManager.clearFocus()
             discoverState.clearEditing()
             homeResultsState.runSearch(keyword, discoverState)
         }
@@ -1080,7 +1078,6 @@ fun MainShell(nav: NavState) {
                     onSearchOpen = openFeedSearch,
                     onSearchCancel = cancelFeedSearch,
                     onSearchSubmit = submitHomeSearch,
-                    submitNonce = searchSubmitNonce,
                     showingResults = searchShowingResults,
                     searchListState = searchListState,
                     panelAlpha = { panelAlpha.value },
@@ -1423,8 +1420,6 @@ private fun HomeSearchOverlay(
     val surfaceColor = pageContainerColor()
     // 原 COUI 的 BindScrollToTop（点状态栏把该列表回顶）Miuix 无对应，已去掉，列表本体保留。
     val horizontalPadding = searchHorizontalPadding()
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(listState, resultsState.submitted, resultsState.tab, resultsState.stateFor(resultsState.tab).count) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
@@ -1437,13 +1432,6 @@ private fun HomeSearchOverlay(
     }
 
     val suggesting = searchQuery.isNotBlank() && !showingResults
-
-    LaunchedEffect(showingResults) {
-        if (showingResults) {
-            keyboard?.hide()
-            focusManager.clearFocus(force = true)
-        }
-    }
 
     LaunchedEffect(transitionState.shownResults, resultsState.submitted, suggesting, resultsState.tab, discoverState.hotBoard) {
         // 淡出过程中旧内容还在画，先把滚动位置钉住；换完内容再回到顶部。
@@ -1537,7 +1525,6 @@ private fun MainTitleRow(
     onSearchOpen: () -> Unit,
     onSearchCancel: () -> Unit,
     onSearchSubmit: (String) -> Unit,
-    submitNonce: Int,
     showingResults: Boolean,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
@@ -1562,7 +1549,6 @@ private fun MainTitleRow(
                 onSearchOpen = onSearchOpen,
                 onSearchCancel = onSearchCancel,
                 onSearchSubmit = onSearchSubmit,
-                submitNonce = submitNonce,
                 showingResults = showingResults,
                 searchListState = searchListState,
                 panelAlpha = panelAlpha,
@@ -1630,7 +1616,6 @@ private fun FeedTitleRow(
     onSearchOpen: () -> Unit,
     onSearchCancel: () -> Unit,
     onSearchSubmit: (String) -> Unit,
-    submitNonce: Int,
     showingResults: Boolean,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
@@ -1640,19 +1625,8 @@ private fun FeedTitleRow(
     val scheme = MiuixTheme.colorScheme
     val blur = blurEffectsEnabled()
     val barDensity = LocalDensity.current
-    val titleFocusManager = LocalFocusManager.current
-    val titleKeyboard = LocalSoftwareKeyboardController.current
-
-    // 带结果进入搜索时（如在热搜页点热搜条），Miuix InputField 挂载展开会自动请求焦点、
-    // 把输入法弹起来；提交后稍等它挂载完，再清一次焦点收起键盘。用户手动点搜索框输入时
-    // submitNonce 不变，不受影响。
-    LaunchedEffect(submitNonce) {
-        if (submitNonce > 0) {
-            delay(50)
-            titleKeyboard?.hide()
-            titleFocusManager.clearFocus(force = true)
-        }
-    }
+    // 提交后这里同样不再做收键盘/清焦点的善后（理由见 submitHomeSearch 处的注释）：
+    // 结果态换上时 InputField 卸载，焦点与输入法由系统自动收尾。
 
     // 原 COUI 的 SearchFilterTopAppBar（两行顶栏 + 材质 + 胶囊采样一体）Miuix 没有对应组件，
     // 这里用 Blur.kt 的 AppBarSurface 承担材质与滚动提白，布局在本函数内自己排：
