@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mibo.app.App
+import com.mibo.app.ui.extractDirectImageUrlsFromHtml
+import com.mibo.app.ui.extractResolvablePhotoLinksFromHtml
 import com.mibo.app.data.Comment
 import com.mibo.app.data.Pic
 import com.mibo.app.data.ProbeLog
@@ -214,6 +216,34 @@ private fun CommentDetailSheetContent(
         if (initialRoot.id == rootComment.id) rootComment = initialRoot
     }
 
+    // 根评论的有效配图文件名集（自带 pics + 正文直链图 + 「查看图片」短链解析结果）。
+    // 服务端会把楼主的图挂到每条楼中楼回复的 pics 里下发，渲染回复时按文件名剔除这些串图；
+    // 回复自己正文里的评论配图链接不受影响（那是回复自己的图，文件名与楼主不同）。
+    var rootLinkPics by remember(initialRoot.id) { mutableStateOf<List<Pic>>(emptyList()) }
+    LaunchedEffect(initialRoot.id) {
+        val links = if (initialRoot.pics.isEmpty()) {
+            extractResolvablePhotoLinksFromHtml(initialRoot.textHtml)
+        } else {
+            emptyList()
+        }
+        if (links.isNotEmpty()) {
+            rootLinkPics = App.repo.resolveInlineImageLinks(links)
+        }
+    }
+    val rootPicFileNames = remember(rootComment, rootLinkPics) {
+        val names = HashSet<String>()
+        fun addUrl(url: String) {
+            val name = url.substringAfterLast('/').substringBefore('?')
+            if (name.isNotBlank()) names.add(name)
+        }
+        rootComment.pics.forEach { addUrl(it.large); addUrl(it.thumb) }
+        extractDirectImageUrlsFromHtml(rootComment.textHtml).forEach { (thumb, large) ->
+            addUrl(thumb); addUrl(large)
+        }
+        rootLinkPics.forEach { addUrl(it.large); addUrl(it.thumb) }
+        names
+    }
+
     val rawReplies = remember(initialRoot.id) {
         mutableStateListOf<Comment>().apply { addAll(initialRoot.replies) }
     }
@@ -295,8 +325,24 @@ private fun CommentDetailSheetContent(
             }
     }
 
-    val sortedReplies = remember(rawReplies.toList(), sort) {
-        orderSubReplies(rawReplies.toList(), sort)
+    val sortedReplies = remember(rawReplies.toList(), sort, rootPicFileNames) {
+        val ordered = orderSubReplies(rawReplies.toList(), sort)
+        if (rootPicFileNames.isEmpty()) {
+            ordered
+        } else {
+            ordered.map { reply ->
+                val ownTextHasPic = reply.textHtml.contains("评论配图") || reply.textHtml.contains("查看图片")
+                if (ownTextHasPic || reply.pics.isEmpty()) {
+                    reply
+                } else {
+                    val kept = reply.pics.filterNot { pic ->
+                        pic.large.substringAfterLast('/').substringBefore('?') in rootPicFileNames ||
+                            pic.thumb.substringAfterLast('/').substringBefore('?') in rootPicFileNames
+                    }
+                    if (kept.size == reply.pics.size) reply else reply.copy(pics = kept)
+                }
+            }
+        }
     }
 
     fun toggleRootLike() {
