@@ -105,7 +105,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -973,30 +972,76 @@ fun MainShell(nav: NavState) {
                                         .calculateBottomPadding(),
                             ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.End,
                     ) {
+                        // 展开竖列抄官方微博样式：每行「文字标签在左、圆钮在右」。
                         ScaledBarDensity(App.settings.barScale) {
-                            RefreshCircleButton(
-                                onRefresh = {
-                                    if (tab != 0) nav.setTab(0)
-                                    App.requestFeedTop(scrollToTop = true)
-                                },
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "刷新",
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                RefreshCircleButton(
+                                    onRefresh = {
+                                        if (tab != 0) nav.setTab(0)
+                                        App.requestFeedTop(scrollToTop = true)
+                                    },
+                                )
+                            }
                         }
                         ScaledBarDensity(App.settings.barScale) {
-                            GlassCircleButton(
-                                icon = MiboIcons.Feather,
-                                contentDescription = "发布",
-                                onClick = {
-                                    if (guest) {
-                                        App.toast("纯本地模式不能发微博，登录后可用")
-                                    } else {
-                                        nav.push(Route.Publish())
-                                    }
-                                },
-                                modifier = Modifier.testTag("publish_fab"),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "发布",
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Box {
+                                    GlassCircleButton(
+                                        icon = MiboIcons.Feather,
+                                        contentDescription = "发布",
+                                        onClick = {
+                                            if (guest) {
+                                                App.toast("纯本地模式不能发微博，登录后可用")
+                                            } else {
+                                                nav.push(Route.Publish())
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("publish_fab"),
+                                    )
+                                    // 官方样式：羽毛左上方一个小「+」号。
+                                    Text(
+                                        text = "+",
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .offset(x = (-12).dp, y = (-12).dp),
+                                    )
+                                }
+                            }
                         }
                         ScaledBarDensity(App.settings.barScale) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                        Text(
+                            text = "我的",
+                            color = MiuixTheme.colorScheme.onSurface,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                         ProfileCircleButton(
                             selected = tab == 2,
                             onClick = { nav.setTab(2) },
@@ -1017,6 +1062,7 @@ fun MainShell(nav: NavState) {
                             isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
                             modifier = Modifier.testTag("bottom_tab_profile"),
                         )
+                        }
                         }
                     }
                   }
@@ -2435,8 +2481,7 @@ fun FloatingBottomBar(
 }
 
 /**
- * 悬浮底栏的普通 Tab 项（图标 + 标签）。Miuix 的 FloatingNavigationBarItem 只画图标、
- * 标签仅作无障碍描述，与原 COUI 项的图文样式不符，故自绘；未选色用
+ * 悬浮底栏的普通 Tab 项（仅图标，文字只作无障碍描述）。自绘；未选色用
  * FloatingNavigationBarDefaults.UnselectedAlpha 的透明度约定。
  */
 @Composable
@@ -2471,19 +2516,12 @@ private fun FloatingTabItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // 底栏只留图标不留文字（用户 2026-11-29 定）；label 只作无障碍描述。
         Image(
             imageVector = if (selected) selectedIcon else icon,
             contentDescription = label,
             modifier = Modifier.size(26.dp),
             colorFilter = ColorFilter.tint(tint),
-        )
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
         )
     }
 }

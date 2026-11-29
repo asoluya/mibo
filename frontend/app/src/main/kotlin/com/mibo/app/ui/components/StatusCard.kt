@@ -712,7 +712,9 @@ private fun BigPicCard(
     }
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            // 与普通单图同一规矩：收窄到 75% 宽、格子比例不低于 1:1，
+            // 避免一张大图占满整屏；点开看图仍是原图原比例。
+            .fillMaxWidth(0.75f)
             .aspectRatio(ratio)
             .imageOrigin(bigPic.url, 10.dp, aspect = ratio, model = bigPic.url)
             .clip(RoundedCornerShape(10.dp))
@@ -733,7 +735,7 @@ private fun BigPicCard(
                 origins.putCacheKey(bigPic.url, state.result.memoryCacheKey)
                 val size = state.painter.intrinsicSize
                 if (size.width > 0f && size.height > 0f) {
-                    ratio = (size.width / size.height).coerceIn(0.62f, 2.2f)
+                    ratio = (size.width / size.height).coerceIn(1.0f, 1.9f)
                 }
             },
             modifier = Modifier.fillMaxSize(),

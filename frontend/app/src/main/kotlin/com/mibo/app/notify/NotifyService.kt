@@ -1,5 +1,6 @@
 package com.mibo.app.notify
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -26,6 +27,9 @@ private const val CHANNEL_INTERACTIONS = "mibo_interactions"
 private const val CHANNEL_SERVICE = "mibo_notify_service"
 private const val SERVICE_NOTIFICATION_ID = 1001
 private const val STATE_PREFS = "notify_poll_state"
+private const val KEY_LAST_POLL_AT = "last_poll_at"
+private const val WATCHDOG_REQUEST_CODE = 9001
+private const val WATCHDOG_PERIOD_MS = 900_000L
 
 /**
  * 后台通知轮询（方案 2）：前台服务常驻，按设置间隔拉一次赞 / 评论 / @我，
@@ -52,7 +56,17 @@ class NotifyPollService : Service() {
         if (job?.isActive != true) {
             job = scope.launch { pollLoop() }
         }
+        // 每次拉起都重新排看门狗：服务被杀后由它按心跳是否过期决定是否复活。
+        scheduleWatchdog(this)
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 从最近任务划掉时 HyperOS 会连前台服务一起杀：排一个 2 秒后的看门狗把自己拉回来。
+        if (runCatching { App.settings.notifyEnabled }.getOrDefault(false)) {
+            scheduleWatchdog(this, 2_000L)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -62,6 +76,11 @@ class NotifyPollService : Service() {
 
     private suspend fun pollLoop() {
         while (true) {
+            // 心跳：看门狗靠它判断服务是否还活着。
+            runCatching {
+                getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+                    .putLong(KEY_LAST_POLL_AT, System.currentTimeMillis()).apply()
+            }
             runCatching { pollOnce() }
             val seconds = runCatching { App.settings.notifyIntervalSeconds }.getOrDefault(60).coerceIn(10, 3600)
             delay(seconds * 1_000L)
@@ -170,6 +189,45 @@ class NotifyPollService : Service() {
         fun sync(context: Context) {
             if (runCatching { App.settings.notifyEnabled }.getOrDefault(false)) start(context) else stop(context)
         }
+
+        /**
+         * 看门狗闹钟（不精确、允许休眠期唤醒，无需精确闹钟权限）：到点由
+         * NotifyWatchdogReceiver 检查心跳，服务死了就复活，然后自己续排下一轮。
+         */
+        fun scheduleWatchdog(context: Context, delayMillis: Long = WATCHDOG_PERIOD_MS) {
+            runCatching {
+                val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+                val intent = Intent(context, NotifyWatchdogReceiver::class.java)
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    WATCHDOG_REQUEST_CODE,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                alarm.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + delayMillis,
+                    pending,
+                )
+            }
+        }
+    }
+}
+
+/** 看门狗：心跳过期（= 轮询服务已死）就复活服务，并续排下一轮检查。 */
+class NotifyWatchdogReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        runCatching {
+            if (!App.settings.notifyEnabled) return
+            val prefs = context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            val lastPollAt = prefs.getLong(KEY_LAST_POLL_AT, 0L)
+            val intervalSec = runCatching { App.settings.notifyIntervalSeconds }.getOrDefault(60).coerceIn(10, 3600)
+            val staleMs = maxOf(intervalSec * 2_000L, 600_000L)
+            if (System.currentTimeMillis() - lastPollAt > staleMs) {
+                NotifyPollService.start(context)
+            }
+            NotifyPollService.scheduleWatchdog(context)
+        }
     }
 }
 
@@ -178,7 +236,10 @@ class NotifyBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         runCatching {
-            if (App.settings.notifyEnabled) NotifyPollService.start(context)
+            if (App.settings.notifyEnabled) {
+                NotifyPollService.start(context)
+                NotifyPollService.scheduleWatchdog(context)
+            }
         }
     }
 }
