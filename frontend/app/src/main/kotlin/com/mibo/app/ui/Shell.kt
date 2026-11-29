@@ -619,7 +619,7 @@ fun MainShell(nav: NavState) {
     }
 
     // 搜索页两种内容的进出场由本文件内的 SearchResultContainer 本地实现编排（原 COUI 同名组件的替代）：
-    // 提交后先淡出旧内容再翻到结果页淡入，加载指示器叠在列表顶部留白处；
+    // 提交后当场翻到结果页（旧内容立即让位）、再淡入，加载指示器叠在列表顶部留白处；
     // 返回搜索页时结果淡出、再淡入热搜与历史，顶栏搜索框本身保持稳住不闪烁。
     // queryKey 只认提交的关键词：换分类、换排序走的是较轻的「刷新上浮」，换关键词才整段重新上浮。
     val searchTransition = rememberSearchResultsTransitionState(
@@ -1327,8 +1327,8 @@ private const val SearchPanelFadeMillis = 220
 
 /**
  * 搜索「发现页 ↔ 结果页」切换的过渡状态（原 COUI SearchResultsTransitionState 的本地等价物）。
- * [shownResults] 是当前实际在画的内容：切换时先把旧内容淡出、再翻转、再淡入，
- * 避免提交瞬间发现页在淡出前往下跳一截。
+ * [shownResults] 是当前实际在画的内容：进结果态当场翻转（旧内容立即让位）、再淡入；
+ * 回发现页仍先把结果淡出、再翻转、再淡入。
  */
 @Stable
 private class SearchResultsTransitionState {
@@ -1355,6 +1355,18 @@ private fun rememberSearchResultsTransitionState(
                 state.contentAlpha.animateTo(0f, tween(120))
                 state.contentAlpha.animateTo(1f, tween(180))
             }
+            return@LaunchedEffect
+        }
+        if (showingResults) {
+            // 提交进结果态：当场翻页，不再先把旧内容淡出 120ms 才翻——那 120ms 里转圈
+            // 已经挂上、旧榜单还压在内容区，用户看到的就是「点了搜索旧列表迟迟不走」。
+            // 翻页后结果侧在加载中本就什么都不画（searchResultsItems 见 loading 直接
+            // 返回），内容区只剩容器转圈；内容 alpha 从 0 淡入，秒回/缓存命中时结果随
+            // 这趟淡入进来、不闪空白，慢加载时结果到达即显示（与此前一致）。
+            state.shownResults = true
+            state.resultsVisible = true
+            state.contentAlpha.snapTo(0f)
+            state.contentAlpha.animateTo(1f, tween(180))
             return@LaunchedEffect
         }
         state.contentAlpha.animateTo(0f, tween(120))
