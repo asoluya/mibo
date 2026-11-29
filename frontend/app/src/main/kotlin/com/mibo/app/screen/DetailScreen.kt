@@ -1021,6 +1021,8 @@ private fun CommentCard(    comment: Comment,
     val replies = remember(comment.id) {
         mutableStateListOf<Comment>().apply { addAll(comment.replies) }
     }
+    // 内嵌预览与展开的楼中楼同样要剔除服务端串进回复 pics 的楼主图（与评论详情页共用同一过滤）。
+    val rootPicFileNames = rememberRootPicFileNames(comment)
     var replyTotal by remember(comment.id) {
         mutableStateOf(maxOf(comment.replyCount, comment.replies.size))
     }
@@ -1227,7 +1229,7 @@ private fun CommentCard(    comment: Comment,
                         val visible = if (expanded) replies else replies.take(PreviewReplies)
                         visible.forEach { reply ->
                             ReplyRow(
-                                reply = reply,
+                                reply = stripInheritedThreadPics(reply, rootPicFileNames),
                                 onLike = { likeReply(reply) },
                                 onReply = { replyTarget = reply },
                                 enabled = !readOnly,

@@ -216,33 +216,7 @@ private fun CommentDetailSheetContent(
         if (initialRoot.id == rootComment.id) rootComment = initialRoot
     }
 
-    // 根评论的有效配图文件名集（自带 pics + 正文直链图 + 「查看图片」短链解析结果）。
-    // 服务端会把楼主的图挂到每条楼中楼回复的 pics 里下发，渲染回复时按文件名剔除这些串图；
-    // 回复自己正文里的评论配图链接不受影响（那是回复自己的图，文件名与楼主不同）。
-    var rootLinkPics by remember(initialRoot.id) { mutableStateOf<List<Pic>>(emptyList()) }
-    LaunchedEffect(initialRoot.id) {
-        val links = if (initialRoot.pics.isEmpty()) {
-            extractResolvablePhotoLinksFromHtml(initialRoot.textHtml)
-        } else {
-            emptyList()
-        }
-        if (links.isNotEmpty()) {
-            rootLinkPics = App.repo.resolveInlineImageLinks(links)
-        }
-    }
-    val rootPicFileNames = remember(rootComment, rootLinkPics) {
-        val names = HashSet<String>()
-        fun addUrl(url: String) {
-            val name = url.substringAfterLast('/').substringBefore('?')
-            if (name.isNotBlank()) names.add(name)
-        }
-        rootComment.pics.forEach { addUrl(it.large); addUrl(it.thumb) }
-        extractDirectImageUrlsFromHtml(rootComment.textHtml).forEach { (thumb, large) ->
-            addUrl(thumb); addUrl(large)
-        }
-        rootLinkPics.forEach { addUrl(it.large); addUrl(it.thumb) }
-        names
-    }
+    val rootPicFileNames = rememberRootPicFileNames(rootComment)
 
     val rawReplies = remember(initialRoot.id) {
         mutableStateListOf<Comment>().apply { addAll(initialRoot.replies) }
@@ -330,18 +304,7 @@ private fun CommentDetailSheetContent(
         if (rootPicFileNames.isEmpty()) {
             ordered
         } else {
-            ordered.map { reply ->
-                val ownTextHasPic = reply.textHtml.contains("评论配图") || reply.textHtml.contains("查看图片")
-                if (ownTextHasPic || reply.pics.isEmpty()) {
-                    reply
-                } else {
-                    val kept = reply.pics.filterNot { pic ->
-                        pic.large.substringAfterLast('/').substringBefore('?') in rootPicFileNames ||
-                            pic.thumb.substringAfterLast('/').substringBefore('?') in rootPicFileNames
-                    }
-                    if (kept.size == reply.pics.size) reply else reply.copy(pics = kept)
-                }
-            }
+            ordered.map { reply -> stripInheritedThreadPics(reply, rootPicFileNames) }
         }
     }
 
@@ -719,4 +682,48 @@ private fun SubReplySortTabRow(
         testTagOf = { "sub_reply_sort_${it.name.lowercase()}" },
         modifier = modifier,
     )
+}
+
+/**
+ * 楼主评论的有效配图文件名集（自带 pics + 正文直链图 + 「查看图片」短链解析结果）。
+ * 服务端会把楼主的图挂到楼中楼回复的 pics 里下发（探针实证：回复正文无图链接、pics 却与
+ * 楼主同图），渲染回复时按文件名剔除这些串图；评论详情页与评论列表的内嵌预览共用。
+ */
+@Composable
+internal fun rememberRootPicFileNames(root: Comment): Set<String> {
+    var linkPics by remember(root.id) { mutableStateOf<List<Pic>>(emptyList()) }
+    LaunchedEffect(root.id) {
+        val links = if (root.pics.isEmpty()) {
+            extractResolvablePhotoLinksFromHtml(root.textHtml)
+        } else {
+            emptyList()
+        }
+        if (links.isNotEmpty()) {
+            linkPics = App.repo.resolveInlineImageLinks(links)
+        }
+    }
+    return remember(root, linkPics) {
+        val names = HashSet<String>()
+        fun addUrl(url: String) {
+            val name = url.substringAfterLast('/').substringBefore('?')
+            if (name.isNotBlank()) names.add(name)
+        }
+        root.pics.forEach { addUrl(it.large); addUrl(it.thumb) }
+        extractDirectImageUrlsFromHtml(root.textHtml).forEach { (thumb, large) ->
+            addUrl(thumb); addUrl(large)
+        }
+        linkPics.forEach { addUrl(it.large); addUrl(it.thumb) }
+        names
+    }
+}
+
+/** 剔除一条回复里与楼主同名的串图；回复自己正文带评论配图/查看图片链接的图是它自己的，不动。 */
+internal fun stripInheritedThreadPics(reply: Comment, rootPicFileNames: Set<String>): Comment {
+    if (rootPicFileNames.isEmpty() || reply.pics.isEmpty()) return reply
+    if (reply.textHtml.contains("评论配图") || reply.textHtml.contains("查看图片")) return reply
+    val kept = reply.pics.filterNot { pic ->
+        pic.large.substringAfterLast('/').substringBefore('?') in rootPicFileNames ||
+            pic.thumb.substringAfterLast('/').substringBefore('?') in rootPicFileNames
+    }
+    return if (kept.size == reply.pics.size) reply else reply.copy(pics = kept)
 }
