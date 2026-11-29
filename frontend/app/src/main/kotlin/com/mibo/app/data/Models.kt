@@ -2161,11 +2161,12 @@ data class HotItem(val title: String, val scheme: String, val label: String = ""
  * 是会回空的子列表，都不适合当固定分类，所以没放进标签栏。
  */
 enum class HotBoard(val label: String, val filterType: String) {
+    // 显示名按用户口径叫「实时」并钉在首位（默认选中跟随首位）；filter_type 仍是 mineband，数据不变。
+    Mine("实时", "mineband"),
     Realtime("全部热搜", "realtimehot"),
     Fun("文娱", "fun"),
     Social("社会", "social"),
     Life("生活", "lifenav"),
-    Mine("个性化", "mineband"),
     ;
 
     /** 只勾选这一个榜时在标签栏位置显示的小标题。 */
