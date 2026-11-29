@@ -972,76 +972,42 @@ fun MainShell(nav: NavState) {
                                         .calculateBottomPadding(),
                             ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalAlignment = Alignment.End,
                     ) {
-                        // 展开竖列抄官方微博样式：每行「文字标签在左、圆钮在右」。
                         ScaledBarDensity(App.settings.barScale) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = "刷新",
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                RefreshCircleButton(
-                                    onRefresh = {
-                                        if (tab != 0) nav.setTab(0)
-                                        App.requestFeedTop(scrollToTop = true)
+                            RefreshCircleButton(
+                                onRefresh = {
+                                    if (tab != 0) nav.setTab(0)
+                                    App.requestFeedTop(scrollToTop = true)
+                                },
+                            )
+                        }
+                        ScaledBarDensity(App.settings.barScale) {
+                            Box {
+                                GlassCircleButton(
+                                    icon = MiboIcons.Feather,
+                                    contentDescription = "发布",
+                                    onClick = {
+                                        if (guest) {
+                                            App.toast("纯本地模式不能发微博，登录后可用")
+                                        } else {
+                                            nav.push(Route.Publish())
+                                        }
                                     },
+                                    modifier = Modifier.testTag("publish_fab"),
                                 )
-                            }
-                        }
-                        ScaledBarDensity(App.settings.barScale) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
+                                // 官方样式：羽毛左上方一个小「+」号（展开竖列不带文字标签）。
                                 Text(
-                                    text = "发布",
+                                    text = "+",
                                     color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .offset(x = (-12).dp, y = (-12).dp),
                                 )
-                                Box {
-                                    GlassCircleButton(
-                                        icon = MiboIcons.Feather,
-                                        contentDescription = "发布",
-                                        onClick = {
-                                            if (guest) {
-                                                App.toast("纯本地模式不能发微博，登录后可用")
-                                            } else {
-                                                nav.push(Route.Publish())
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("publish_fab"),
-                                    )
-                                    // 官方样式：羽毛左上方一个小「+」号。
-                                    Text(
-                                        text = "+",
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .offset(x = (-12).dp, y = (-12).dp),
-                                    )
-                                }
                             }
                         }
                         ScaledBarDensity(App.settings.barScale) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                        Text(
-                            text = "我的",
-                            color = MiuixTheme.colorScheme.onSurface,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
                         ProfileCircleButton(
                             selected = tab == 2,
                             onClick = { nav.setTab(2) },
@@ -1062,7 +1028,6 @@ fun MainShell(nav: NavState) {
                             isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
                             modifier = Modifier.testTag("bottom_tab_profile"),
                         )
-                        }
                         }
                     }
                   }
