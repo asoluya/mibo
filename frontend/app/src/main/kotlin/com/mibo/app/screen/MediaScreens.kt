@@ -488,6 +488,27 @@ private fun MediaIconButton(
     )
 }
 
+/**
+ * 媒体分辨率徽标：视频播放页与看图页共用同一组件与样式（全圆角、白 14% 底、白字
+ * 11sp Medium），显示实际分辨率（如 1920×1080），视频页的文案另带帧率。
+ */
+@Composable
+private fun ResolutionBadge(text: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
 @Composable
 fun ImageViewerScreen(
     nav: NavState,
@@ -852,6 +873,23 @@ fun ImageViewerScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                // 分辨率徽标：与视频播放页同款组件（ResolutionBadge），居中挂在顶栏下方，
+                // 与视频页「按钮行 + 下方居中徽标行」的版式对齐。数值是接口给的最高档
+                // （large）宽高，正是看图页实际加载的档位；接口没给宽高（如链接凑图）
+                // 时不显示。混排视频项点开走视频播放页，自有徽标，不用这枚。
+                val badgePic = currentPic
+                if (badgePic != null && !badgePic.isVideo && badgePic.width > 0 && badgePic.height > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .graphicsLayer { alpha = chromeFade() }
+                            .windowInsetsPadding(topInsets)
+                            .padding(top = 10.dp + MediaControlHeight + 4.dp),
+                    ) {
+                        ResolutionBadge("${badgePic.width}×${badgePic.height}")
                     }
                 }
 
@@ -3882,29 +3920,19 @@ private fun DirectVideoPlayer(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            // 顶部徽标显示实际分辨率 + 帧率（如 1920×1080 · 30fps），不带档位名；
-                            // 分辨率还没出来时短暂显示档位名。底部「画质 原画」保持不变。
-                            if (videoWidth > 0 && videoHeight > 0) {
-                                if (videoFps > 0f) {
-                                    "${videoWidth}×${videoHeight} · ${Math.round(videoFps)}fps"
-                                } else {
-                                    "${videoWidth}×${videoHeight}"
-                                }
+                    // 顶部徽标显示实际分辨率 + 帧率（如 1920×1080 · 30fps），不带档位名；
+                    // 分辨率还没出来时短暂显示档位名。底部「画质 原画」保持不变。
+                    ResolutionBadge(
+                        if (videoWidth > 0 && videoHeight > 0) {
+                            if (videoFps > 0f) {
+                                "${videoWidth}×${videoHeight} · ${Math.round(videoFps)}fps"
                             } else {
-                                quality.label
-                            },
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                                "${videoWidth}×${videoHeight}"
+                            }
+                        } else {
+                            quality.label
+                        },
+                    )
                 }
             }
             }
