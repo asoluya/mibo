@@ -2351,8 +2351,10 @@ fun FloatingBottomBar(
         // 改用 Miuix FloatingNavigationBar：左右配件收进同一条胶囊，两侧各留一个 48dp 的圆钮位，
         // 三个 Tab 用自绘的图标+标签项（Miuix 的 FloatingNavigationBarItem 只画图标，标签仅作描述）。
         // 底栏的系统栏让位仍由外层 Box 的 navigationBarsPadding 负责，故关掉组件自带的内边距处理。
-        // OS4 柔光玻璃开着时：组件底色改透明，胶囊面改由 glassPanel 采样页面 backdrop 绘制
+        // 玻璃开着时：组件底色改透明，胶囊面改由 coolBarGlassPanel 采样页面 backdrop 绘制
         // （组件链里调用方 modifier 位于 squircleBackground 之后、内容之前，正好盖住底色层）。
+        // 组件自带的 1dp dropShadow 在 squircleBackground 之前绘制、glassPanel 的 shadow=null
+        // 关不掉它，故在调用处把 shadowElevation 压到 0，胶囊外圈不留阴影。
         val backdrop = LocalBackdrop.current
         val glassActive = blurEffectsEnabled() && backdrop != null
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -2364,26 +2366,17 @@ fun FloatingBottomBar(
         ScaledBarDensity(barScale) {
         FloatingNavigationBar(
             horizontalOutSidePadding = (sideMargin / barScale).dp,
+            shadowElevation = 0.dp,
             modifier = if (glassActive) {
-                Modifier.glassPanel(
-                    backdrop = backdrop,
-                    shape = GlassShape(50.dp),
-                    style = GlassDefaults.style(isDark),
-                    alpha = App.settings.barGlassAlpha,
-                    material = GlassMaterials.puredThinGlass(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shadow = null,
-                    shading = false,
-                )
+                Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
             } else {
                 Modifier
             },
             color = if (glassActive) {
                 Color.Transparent
             } else {
-                MiuixTheme.colorScheme.surfaceContainer.copy(
-                    alpha = App.settings.barGlassAlpha,
-                )
+                // 玻璃不可用时回退实色胶囊：不带透明度，免得透出下层内容成残影。
+                MiuixTheme.colorScheme.surfaceContainer
             },
             horizontalAlignment = Alignment.Start,
             defaultWindowInsetsPadding = false,
@@ -2511,23 +2504,9 @@ private fun ProfileCircleButton(
         profilePopupPositionProvider(extraRightShiftPx)
     }
     val background = if (glassActive && backdrop != null) {
-        Modifier.glassPanel(
-            backdrop = backdrop,
-            shape = GlassShape(26.dp),
-            style = GlassDefaults.style(isDark),
-            alpha = App.settings.barGlassAlpha,
-            material = GlassMaterials.puredThinGlass(isDark),
-            stroke = GlassEdgeStrokes.forTheme(isDark),
-            shadow = null,
-            shading = false,
-        )
+        Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(
-            colorScheme.surfaceContainer.copy(
-                alpha = App.settings.barGlassAlpha,
-            ),
-            CircleShape,
-        )
+        Modifier.background(colorScheme.surfaceContainer, CircleShape)
     }
     Box(
         modifier = modifier
@@ -2598,23 +2577,9 @@ private fun ExpandCircleButton(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val background = if (glassActive && backdrop != null) {
-        Modifier.glassPanel(
-            backdrop = backdrop,
-            shape = GlassShape(26.dp),
-            style = GlassDefaults.style(isDark),
-            alpha = App.settings.barGlassAlpha,
-            material = GlassMaterials.puredThinGlass(isDark),
-            stroke = GlassEdgeStrokes.forTheme(isDark),
-            shadow = null,
-            shading = false,
-        )
+        Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(
-            colorScheme.surfaceContainer.copy(
-                alpha = App.settings.barGlassAlpha,
-            ),
-            CircleShape,
-        )
+        Modifier.background(colorScheme.surfaceContainer, CircleShape)
     }
     Box(
         modifier = modifier
@@ -2673,23 +2638,9 @@ private fun GlassCircleButton(
     val glassActive = blurEffectsEnabled() && backdrop != null
     val isDark = colorScheme.background.luminance() < 0.5f
     val background = if (glassActive && backdrop != null) {
-        Modifier.glassPanel(
-            backdrop = backdrop,
-            shape = GlassShape(26.dp),
-            style = GlassDefaults.style(isDark),
-            alpha = App.settings.barGlassAlpha,
-            material = GlassMaterials.puredThinGlass(isDark),
-            stroke = GlassEdgeStrokes.forTheme(isDark),
-            shadow = null,
-            shading = false,
-        )
+        Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(
-            colorScheme.surfaceContainer.copy(
-                alpha = App.settings.barGlassAlpha,
-            ),
-            CircleShape,
-        )
+        Modifier.background(colorScheme.surfaceContainer, CircleShape)
     }
     Box(
         modifier = modifier

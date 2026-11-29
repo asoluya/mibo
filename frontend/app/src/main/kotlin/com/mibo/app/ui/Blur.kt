@@ -28,8 +28,11 @@ import com.mibo.app.App
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassColorBlendMode
+import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -162,8 +165,51 @@ fun AppBarSurface(
 }
 
 /**
+ * 酷安式通透玻璃材质（底栏一家专用：悬浮底栏胶囊 + 展开钮 + 展开竖列三钮 + 「我的」圆钮）。
+ *
+ * 在 miuix 的 puredThinGlass 配方上往「通透」方向收：模糊半径 20dp → 12dp（磨砂感变轻，
+ * 身后内容滑动时轮廓隐约可辨），两层提亮染色各砍半（乳白感压淡，透光率上来）；
+ * 压暗的第一层不动，免得浅色内容滑过时图标对比度掉下去。总浓度仍由「顶栏与底栏透明度」
+ * 滑杆（barGlassAlpha）作乘子，不另设开关。
+ */
+private val CoolBarGlassLight = GlassMaterial(
+    blurRadius = 12.dp,
+    first = GlassColorLayer(Color(0x05000000), GlassColorBlendMode.PlusDarker),
+    second = GlassColorLayer(Color(0x4DFFFFFF), GlassColorBlendMode.SoftLight),
+    third = GlassColorLayer(Color(0x33FFFFFF), GlassColorBlendMode.HardLight),
+)
+
+private val CoolBarGlassDark = GlassMaterial(
+    blurRadius = 12.dp,
+    first = GlassColorLayer(Color(0x1A000000), GlassColorBlendMode.PlusDarker),
+    second = GlassColorLayer(Color(0x33565656), GlassColorBlendMode.Luminosity),
+    third = GlassColorLayer(Color(0x4D3F3F3F), GlassColorBlendMode.Overlay),
+)
+
+/** 按明暗取酷安通透材质（与 [GlassMaterials.puredThinGlass] 同为明暗成对的取法）。 */
+fun coolBarGlassMaterial(isDark: Boolean): GlassMaterial =
+    if (isDark) CoolBarGlassDark else CoolBarGlassLight
+
+/**
+ * 底栏一家的玻璃面：通透材质 + 细高光描边、无阴影，浓度跟随顶/底栏透明度滑杆。
+ * 玻璃不可用（模糊关或无 backdrop）时调用方不要挂这个 modifier，直接画实色。
+ */
+@Composable
+fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, cornerRadius: Dp): Modifier =
+    glassPanel(
+        backdrop = backdrop,
+        shape = GlassShape(cornerRadius),
+        style = GlassDefaults.style(isDark),
+        alpha = App.settings.barGlassAlpha,
+        material = coolBarGlassMaterial(isDark),
+        stroke = GlassEdgeStrokes.forTheme(isDark),
+        shadow = null,
+        shading = false,
+    )
+
+/**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。
- * 玻璃开着且有 backdrop 时用与底栏同一套 glassPanel（透明度跟随顶/底栏滑杆），否则实色胶囊。
+ * 玻璃开着且有 backdrop 时用 glassPanel（puredThinGlass 配方，透明度跟随顶/底栏滑杆），否则实色胶囊。
  */
 @Composable
 fun GlassToastPill(text: String, modifier: Modifier = Modifier) {
