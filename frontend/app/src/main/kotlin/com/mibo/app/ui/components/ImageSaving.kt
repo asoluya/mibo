@@ -94,25 +94,9 @@ fun originalSize(url: String): String {
     return SinaSizeSegment.replace(url) { "${it.groupValues[1]}/large${it.groupValues[2]}" }
 }
 
-/**
- * 无水印档：把尺寸段改写为 `oslarge`。微博的水印是生成各展示档时烧进图片的，
- * 实测（2026-11-27）`large` / `original` 原图档仍带水印，只有 `oslarge` 档无水印，
- * 代价是宽度封顶 690。签名地址与 [originalSize] 一样原样返回。
- */
-fun noWatermarkSize(url: String): String {
-    if (url.contains("ssig=", ignoreCase = true) ||
-        url.contains("KID=", ignoreCase = true) ||
-        url.contains("Expires=", ignoreCase = true) ||
-        url.contains("Signature=", ignoreCase = true)
-    ) {
-        return url
-    }
-    return SinaSizeSegment.replace(url) { "${it.groupValues[1]}/oslarge${it.groupValues[2]}" }
-}
-
-/** 保存候选地址链：无水印档优先，其次原图档，最后原始地址（去重保序）。 */
+/** 保存候选地址链：最高画质档优先，其次原始地址（去重保序）。 */
 fun imageSaveCandidates(url: String, preserveUrl: Boolean): List<String> =
-    if (preserveUrl) listOf(url) else listOf(noWatermarkSize(url), originalSize(url), url).distinct()
+    if (preserveUrl) listOf(url) else listOf(originalSize(url), url).distinct()
 
 private val ImageClient by lazy { OkHttpClient.Builder().followRedirects(true).build() }
 
