@@ -31,6 +31,13 @@ import kotlin.coroutines.coroutineContext
 /** 自动检查的节流窗口：启动时距上次检查不到这个间隔就跳过，免得每次冷启动都打一次接口。 */
 const val UpdateCheckInterval = 12 * 60 * 60 * 1000L
 
+/** 网盘更新通道：139 云盘分享，域名与分享 ID 分段存、地址拼出来。换分享时只改这几处，更新弹窗与设置页共用。 */
+const val UpdateCloudShareHost = "yun.139.com"
+const val UpdateCloudShareId = "2yA8PAXipxu83"
+const val UpdateCloudShareCode = "21yb"
+val UpdateCloudShareUrl: String
+    get() = "https://$UpdateCloudShareHost/shareweb/#/w/i/$UpdateCloudShareId"
+
 /**
  * GitHub 加速镜像前缀（公开数据专用，不带任何凭据）。GitHub 在部分网络上连不上、被限流，
  * release 资产更是只有几十 KB/s，套一层代理能快一到两个数量级。两处共用这一份名单：

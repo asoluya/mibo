@@ -1,5 +1,9 @@
 package com.mibo.app.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,20 +26,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mibo.app.App
+import com.mibo.app.data.UpdateCloudShareCode
+import com.mibo.app.data.UpdateCloudShareUrl
 import com.mibo.app.data.UpdateInfo
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -148,20 +148,19 @@ private fun formatSize(bytes: Long): String {
 
 /**
  * 更新提示。release notes 按 Markdown 渲染，可能有几十行，正文自己滚动、封顶 260dp，别把按钮顶出屏幕。
- * 「跳过本次更新」是个勾选框：勾上后不管点稍后还是点外面关掉，都记成跳过这个版本；点下载更新则照常下载。
- * 更新一律在弹窗内拉取 release 的 APK 并调起安装请求，不跳转浏览器。
- *
+ * 两个下载通道并列：「GitHub更新」在弹窗内拉取 release 的 APK 并调起安装请求，不跳转浏览器；
+ * 「网盘更新」点一下把 139 云盘分享地址复制到剪贴板（地址与提取码是 Update.kt 里的常量，
+ * 弹窗与设置页共用一份），提取码在按钮上方明示、点它也能单独复制。
+ * 没有「稍后 / 跳过本次更新」：关弹窗走点外面或返回手势，关掉就是本次不更新，不留跳过记录。
  */
 @Composable
 fun UpdateDialog(
     info: UpdateInfo,
     onDismiss: () -> Unit,
-    onSkip: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
-    var skip by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
 
     val inApp = !info.apkUrl.isNullOrBlank()
@@ -172,8 +171,12 @@ fun UpdateDialog(
     var downloadJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) { show = true }
-    val haptic = LocalHapticFeedback.current
     val textMargin = DialogDefaults.insideMargin.width
+
+    fun copyToClipboard(label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
 
     fun startInAppDownload() {
         val apkUrl = info.apkUrl ?: return
@@ -247,10 +250,7 @@ fun UpdateDialog(
         onDismissFinished = {
             if (!settled) {
                 settled = true
-                when {
-                    skip -> onSkip()
-                    else -> onDismiss()
-                }
+                onDismiss()
             }
         },
     ) {
@@ -325,36 +325,33 @@ fun UpdateDialog(
                         )
                     }
                     Row(
-                        // 和 COUI 安全对话框的勾选行一致：起点让圆圈的内环对齐上面正文的左缘。
+                        // 提取码明示在按钮上方：点「网盘更新」复制的是地址，打开链接要填的就是
+                        // 这个码；点这一行单独复制提取码。
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = textMargin, top = 12.dp)
-                            .toggleable(
-                                value = skip,
-                                interactionSource = null,
-                                indication = null,
-                                role = Role.Checkbox,
-                                onValueChange = {
-                                    skip = it
-                                    haptic.performHapticFeedback(
-                                        if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
-                                    )
-                                },
-                            ),
+                            .padding(start = textMargin, end = textMargin, top = 12.dp)
+                            .clickable {
+                                copyToClipboard("code", UpdateCloudShareCode)
+                                App.toast("提取码已复制")
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(state = ToggleableState(skip), onClick = null)
                         Text(
-                            "跳过本次更新",
+                            "提取码：$UpdateCloudShareCode",
                             fontSize = 14.sp,
                             color = MiuixTheme.colorScheme.onBackgroundVariant,
-                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                     DialogButtonBar(
-                        negative = DialogButtonBarAction(text = "稍后", onClick = { show = false }),
+                        negative = DialogButtonBarAction(
+                            text = "网盘更新",
+                            onClick = {
+                                copyToClipboard("url", UpdateCloudShareUrl)
+                                App.toast("更新地址已复制")
+                            },
+                        ),
                         positive = DialogButtonBarAction(
-                            text = "立即安装",
+                            text = "GitHub更新",
                             recommended = true,
                             onClick = {
                                 if (inApp) {

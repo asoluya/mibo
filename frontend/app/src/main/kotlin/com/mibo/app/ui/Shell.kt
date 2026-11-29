@@ -1081,7 +1081,7 @@ fun MainShell(nav: NavState) {
                     onSearchCancel = cancelFeedSearch,
                     onSearchSubmit = submitHomeSearch,
                     submitNonce = searchSubmitNonce,
-                    filtersVisible = searchTransition.filtersVisible,
+                    showingResults = searchShowingResults,
                     searchListState = searchListState,
                     panelAlpha = { panelAlpha.value },
                     onFilterMenuOpen = { searchFilterMenuOpen = true },
@@ -1337,7 +1337,6 @@ private const val SearchPanelFadeMillis = 220
 private class SearchResultsTransitionState {
     var shownResults by mutableStateOf(false)
     var resultsVisible by mutableStateOf(false)
-    var filtersVisible by mutableStateOf(false)
     var loading by mutableStateOf(false)
     val contentAlpha = Animatable(1f)
 }
@@ -1350,7 +1349,6 @@ private fun rememberSearchResultsTransitionState(
 ): SearchResultsTransitionState {
     val state = remember { SearchResultsTransitionState() }
     SideEffect {
-        state.filtersVisible = showingResults
         state.loading = loading
     }
     LaunchedEffect(showingResults, queryKey) {
@@ -1540,7 +1538,7 @@ private fun MainTitleRow(
     onSearchCancel: () -> Unit,
     onSearchSubmit: (String) -> Unit,
     submitNonce: Int,
-    filtersVisible: Boolean,
+    showingResults: Boolean,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
     onFilterMenuOpen: () -> Unit,
@@ -1565,7 +1563,7 @@ private fun MainTitleRow(
                 onSearchCancel = onSearchCancel,
                 onSearchSubmit = onSearchSubmit,
                 submitNonce = submitNonce,
-                filtersVisible = filtersVisible,
+                showingResults = showingResults,
                 searchListState = searchListState,
                 panelAlpha = panelAlpha,
                 onFilterMenuOpen = onFilterMenuOpen,
@@ -1633,7 +1631,7 @@ private fun FeedTitleRow(
     onSearchCancel: () -> Unit,
     onSearchSubmit: (String) -> Unit,
     submitNonce: Int,
-    filtersVisible: Boolean,
+    showingResults: Boolean,
     searchListState: LazyListState,
     panelAlpha: () -> Float,
     onFilterMenuOpen: () -> Unit,
@@ -1683,10 +1681,14 @@ private fun FeedTitleRow(
                 ),
             )
             Box(Modifier.fillMaxWidth().height(FeedTitleRowHeight)) {
-                if (searchExpanded && filtersVisible) {
+                if (searchExpanded && showingResults) {
                     // 结果态：这一页不再有页内改词入口——搜索框与「搜索」钮去掉，只剩
                     // 返回键与移到右上角的四宫格筛选钮（与返回键同一行对齐，功能不变：
                     // 点开分类/排序级联菜单）。
+                    // 判定必须用调用方当帧算出的 showingResults，不能用经 SideEffect
+                    // 滞后一帧的副本：热搜页点词是「开面板 + 提交」同一个点击，滞后副本会让
+                    // 结果页第一帧先挂上编辑态的 InputField（它一挂载就自动请求焦点），
+                    // 下一帧又被结果态摘掉，焦点/输入法的这一轮折腾会把面板误关。
                     Row(
                         Modifier
                             .fillMaxWidth()

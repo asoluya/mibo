@@ -81,6 +81,8 @@ import com.mibo.app.data.Account
 import com.mibo.app.data.FeedTabSelection
 import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.ProbeLog
+import com.mibo.app.data.UpdateCloudShareCode
+import com.mibo.app.data.UpdateCloudShareUrl
 import com.mibo.app.data.Updater
 import com.mibo.app.data.feedTabOptions
 import com.mibo.app.ui.AppBarSurface
@@ -497,6 +499,7 @@ private fun LazyListScope.updateSettingsItems(
         item { SectionTitle("更新") }
     }
     item {
+        val context = LocalContext.current
         Card(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = CardDefaults.CornerRadius,
@@ -507,6 +510,15 @@ private fun LazyListScope.updateSettingsItems(
                 modifier = Modifier.testTag("settings_update"),
                 summary = if (App.checkingUpdate) "正在检查…" else "当前版本 ${state.version}",
                 onClick = { scope.launch { App.checkUpdate(manual = true) } },
+            )
+            ArrowPreference(
+                title = "网盘更新",
+                summary = "点按复制 139 云盘下载地址 · 提取码 $UpdateCloudShareCode",
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("url", UpdateCloudShareUrl))
+                    App.toast("更新地址已复制")
+                },
             )
             SwitchPreference(
                 checked = state.autoCheckUpdate,

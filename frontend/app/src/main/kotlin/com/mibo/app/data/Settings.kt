@@ -263,10 +263,6 @@ class Settings(context: Context) {
     var updateCheckedAt by mutableLongStateOf(sp.getLong("update_checked_at", 0L))
         private set
 
-    /** 点过「跳过此版本」的版本号：自动检查时不再拿它打扰。 */
-    var skippedUpdate by mutableStateOf(sp.getString("skipped_update", "").orEmpty())
-        private set
-
     fun applyMainTab(value: Int) {
         mainTab = value
         sp.edit().putInt("main_tab", value).apply()
@@ -573,11 +569,6 @@ class Settings(context: Context) {
     fun applyUpdateCheckedAt(value: Long) {
         updateCheckedAt = value
         sp.edit().putLong("update_checked_at", value).apply()
-    }
-
-    fun applySkippedUpdate(value: String) {
-        skippedUpdate = value
-        sp.edit().putString("skipped_update", value).apply()
     }
 
     /** 超话签到没有状态查询接口，签成功/已签后把当地日期记下来，当天再进超话页直接显示已签到。 */

@@ -156,8 +156,6 @@ object App {
                 if (manual) toast("已是最新版本 $current")
                 return null
             }
-            // 用户明确跳过这个版本就别再拿自动检查烦他，手动检查照旧提示。
-            if (!manual && info.version == settings.skippedUpdate) return info
             pendingUpdate = info
             return info
         } catch (t: Throwable) {

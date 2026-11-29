@@ -442,10 +442,6 @@ private fun UpdatePrompt() {
     UpdateDialog(
         info = info,
         onDismiss = { App.dismissUpdate() },
-        onSkip = {
-            App.settings.applySkippedUpdate(info.version)
-            App.dismissUpdate()
-        },
     )
 }
 
