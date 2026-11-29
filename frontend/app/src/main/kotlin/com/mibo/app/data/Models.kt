@@ -1845,7 +1845,6 @@ data class Comment(
             val parsedPics = commentPicsOf(o)
                 .ifEmpty { picsFromUrlStruct(o.optJSONArray("url_struct")) }
                 .ifEmpty { inlinePicsFromHtml(textHtml) }
-            if (depth == 1) replyPicsProbe(o, parsedPics)
             return Comment(
                 id = id,
                 textHtml = textHtml,
@@ -1864,32 +1863,6 @@ data class Comment(
             )
         }
     }
-}
-
-private val replyPicsProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
-
-/**
- * 临时探针（评论详情二级回复串图 bug）：记录每条楼中楼回复的配图来源阶段与原始 JSON，
- * 分清是服务端下发就带图、还是某一层兜底解析串了。定位后删除。
- */
-private fun replyPicsProbe(o: JSONObject, parsedPics: List<Pic>) {
-    // v2：只记两种情况——图来自原生 pic 字段（客户端通道特征），或图凭空出现（各阶段都对不上）。
-    // 正文自带评论配图（stage_html）与 url_struct 来源已由 v1 探针证明清白，不再记，避免占满上限。
-    if (parsedPics.isEmpty()) return
-    val stage1 = commentPicsOf(o).size
-    if (stage1 == 0 && picsFromUrlStruct(o.optJSONArray("url_struct")).isNotEmpty()) return
-    if (stage1 == 0 && inlinePicsFromHtml(
-            formatContainerTextToHtml(o.str("text"), o.optJSONArray("url_struct"), o.optJSONArray("topic_struct")),
-        ).isNotEmpty()
-    ) {
-        return
-    }
-    if (replyPicsProbeCount.incrementAndGet() > 12) return
-    ProbeLog.appendText(
-        "reply_pics_probe",
-        "id=${o.str("id")} pics=${parsedPics.size} stage_pics=$stage1 " +
-            "first=${parsedPics.firstOrNull()?.large.orEmpty()}\nraw=${o.toString().take(1200)}",
-    )
 }
 
 private val commentLocationProbeFired = java.util.concurrent.atomic.AtomicBoolean(false)
