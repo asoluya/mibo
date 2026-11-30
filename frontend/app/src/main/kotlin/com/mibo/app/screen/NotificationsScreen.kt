@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -78,9 +81,10 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -94,6 +98,12 @@ import kotlinx.coroutines.launch
 /** 双行顶栏的行高（原 COUI TwoRowTopAppBarDefaults 的替代常量，三个双行顶栏页面共用）。 */
 internal val TwoRowFirstRowHeight = 56.dp
 internal val TwoRowSecondRowHeight = 44.dp
+
+/**
+ * 通知页第二行（页签横栏）的行高：照搜索发现页热搜分类横栏的版式——
+ * 40dp 全圆角胶囊（TabRowWithContour height = 40.dp、cornerRadius = 20.dp）加上下各 8dp 留白。
+ */
+private val NotificationTabsRowHeight = 56.dp
 
 @Stable
 private class NotificationTabState(private val tab: NotificationTab) {
@@ -198,7 +208,8 @@ fun NotificationsScreen(
     fun listStateFor(tab: NotificationTab): LazyListState =
         listStates.getOrPut(tab) { LazyListState() }
 
-    val topBarHeight = pinnedHeight(TwoRowFirstRowHeight, TwoRowSecondRowHeight)
+    // 第一行照详情页 SmallTopAppBar 的中心行高（返回/刷新钮与详情页同高），第二行是页签横栏行高。
+    val topBarHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight, NotificationTabsRowHeight)
 
     Box(Modifier.fillMaxSize().background(pageContainerColor()).testTag("notifications_page")) {
         Box(
@@ -344,10 +355,13 @@ fun NotificationsScreen(
                     },
                 ) {
                     Column(Modifier.fillMaxWidth()) {
+                        // 手排双行栏没有 SmallTopAppBar 的自动避让，自己补状态栏高度，
+                        // 否则第一行会压在时钟/电量上（超话页双行栏同款处理）。
+                        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(TwoRowFirstRowHeight)
+                                .height(TopAppBarDefaults.SmallTopAppBarCenterHeight)
                                 .padding(horizontal = horizontalPadding),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -367,23 +381,26 @@ fun NotificationsScreen(
                                 onClick = { scope.launch { stateFor(currentTab).refresh() } },
                                 modifier = Modifier.testTag("notifications_refresh"),
                             ) {
-                                Icon(MiuixIcons.Refresh, "刷新", Modifier.size(22.dp))
+                                Icon(MiuixIcons.Refresh, "刷新", Modifier.size(24.dp))
                             }
                         }
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(TwoRowSecondRowHeight)
-                                .padding(horizontal = horizontalPadding),
+                                .height(NotificationTabsRowHeight),
                             contentAlignment = Alignment.Center,
                         ) {
-                            TabRow(
+                            // 页签横栏照搜索发现页热搜分类横栏：全圆角胶囊 + 选中深灰药丸滑动指示，
+                            // 高度 40、圆角 20，与 HotSearchSectionHeader 同一组数值。
+                            TabRowWithContour(
                                 tabs = tabs.map { it.label },
                                 selectedTabIndex = selectedIdx,
                                 onTabSelected = { idx ->
                                     scope.launch { pagerState.animateScrollToPage(idx) }
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+                                height = 40.dp,
+                                cornerRadius = 20.dp,
                             )
                         }
                     }
