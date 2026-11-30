@@ -507,9 +507,14 @@ class NavState {
                 if (hasFlingOffset) {
                     launch {
                         if (entry.growsFromImage && !entry.hasReturnTarget) {
+                            val flingRemaining = entry.progress.value.coerceIn(0f, 1f)
+                            val flingMillis = maxOf(
+                                (ImageZoomMillis * flingRemaining).roundToInt().coerceAtLeast(1),
+                                MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS,
+                            )
                             entry.offset.animateTo(
                                 targetValue = entry.offset.value + initialVelocity * 0.14f,
-                                animationSpec = MiboPredictiveBackMotion.flingDecaySpec(millis),
+                                animationSpec = MiboPredictiveBackMotion.flingDecaySpec(flingMillis),
                             )
                         } else {
                             entry.offset.animateTo(
