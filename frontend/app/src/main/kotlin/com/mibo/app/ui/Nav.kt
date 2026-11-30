@@ -2,7 +2,6 @@ package com.mibo.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
@@ -45,10 +44,18 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 val ExpandEasing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
-const val ExpandEnterMillis = 420
-const val ExpandExitMillis = 280
 const val RouteSlideMillis = 320
 const val RouteParallaxDivisor = 4f
+
+/**
+ * The one motion of the card reveal (see ExpandLayer in Root.kt): a spring, shared by the
+ * way out of the card and the way back in, so the two directions are one physical motion
+ * read in opposite directions and a release mid-gesture hands its momentum to the settle
+ * instead of restarting from a curve's fixed first frame. Same values as the capsule
+ * reveal in Sonara (damping 0.86, stiffness 210), whose on-device feel is already proven.
+ */
+val ExpandRevealSpring: AnimationSpec<Float> =
+    spring(dampingRatio = 0.86f, stiffness = 210f, visibilityThreshold = 0.0005f)
 
 /**
  * The viewer's own growth out of a thumbnail and back into it. Both ways run at the same rate:
@@ -114,7 +121,6 @@ class ExpandOrigin(
  * 数值按手感取近似：fling 退出动画的最短时长、跟手速度上限与回弹弹簧。
  */
 internal object MiboPredictiveBackMotion {
-    const val MIN_CARD_FLING_EXIT_MILLIS = 240
     const val MIN_IMAGE_FLING_EXIT_MILLIS = 280
 
     /** 跟手拖动的速度上限（换算成 px/s 后再钳制）。 */
@@ -285,11 +291,9 @@ class NavEntry(
     val route: Route,
     val origin: ExpandOrigin? = null,
     initialProgress: Float = 1f,
-    initialFade: Float = 1f,
 ) {
     val id = nextId++
     val progress = Animatable(initialProgress)
-    val fade = Animatable(initialFade)
     val offset = Animatable(Offset.Zero, Offset.VectorConverter)
     var exiting by mutableStateOf(false)
 
@@ -387,7 +391,7 @@ class NavState {
         if (pane != null && route is Route.Detail) {
             pane.exiting = true
             stack.remove(pane)
-            stack.add(NavEntry(route, initialProgress = 1f, initialFade = 1f))
+            stack.add(NavEntry(route, initialProgress = 1f))
             return
         }
         // A page hosted in the pane is already on screen beside the list, so it arrives settled
@@ -399,7 +403,6 @@ class NavState {
             // The pane has no frame to grow from or return into; the card stays in the list.
             if (opensInPane) null else origin,
             initialProgress = if (opensInPane) 1f else 0f,
-            initialFade = if (opensInPane) 1f else 0f,
         )
         stack.add(entry)
         if (opensInPane) return
@@ -407,27 +410,23 @@ class NavState {
         scope.launch {
             withFrameNanos { }
             val expand = entry.expand
-            if (!expand) entry.fade.snapTo(1f)
-            val millis = when {
-                expand -> ExpandEnterMillis
-                entry.growsFromImage -> ImageZoomMillis
-                else -> RouteSlideMillis
-            }
-            coroutineScope {
-                launch {
-                    entry.progress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(millis, easing = ExpandEasing),
-                    )
+            if (expand) {
+                // The reveal is one spring from the card to the full screen; the page itself
+                // never moves or fades (see ExpandLayer in Root.kt), so progress is all
+                // there is to drive.
+                entry.progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = ExpandRevealSpring,
+                )
+            } else {
+                val millis = when {
+                    entry.growsFromImage -> ImageZoomMillis
+                    else -> RouteSlideMillis
                 }
-                if (expand) {
-                    launch {
-                        entry.fade.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(ExpandEnterMillis, easing = ExpandEasing),
-                        )
-                    }
-                }
+                entry.progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(millis, easing = ExpandEasing),
+                )
             }
             // The opening page covers the list by now, so moving the row out from under the bar
             // cannot be seen, and the row is already clear when the page shrinks back into it.
@@ -472,35 +471,36 @@ class NavState {
             // this one rect, however much the live bounds keep twitching underneath it.
             entry.exitBounds = entry.origin?.bounds
             val expand = entry.expand
-            val baseMillis = when {
-                expand -> ExpandExitMillis
-                entry.growsFromImage -> ImageZoomMillis
-                else -> RouteSlideMillis
-            }
-            val remaining = entry.progress.value.coerceIn(0f, 1f)
             val hasFlingOffset = entry.offset.value != Offset.Zero || initialVelocity != Offset.Zero
-            val baseRemaining = (baseMillis * remaining).roundToInt().coerceAtLeast(1)
-            val millis = when {
-                expand && hasFlingOffset -> maxOf(baseRemaining, MiboPredictiveBackMotion.MIN_CARD_FLING_EXIT_MILLIS)
-                entry.growsFromImage && hasFlingOffset -> maxOf(baseRemaining, MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS)
-                else -> baseRemaining
-            }
             coroutineScope {
-                launch {
-                    entry.progress.animateTo(
-                        targetValue = 0f,
-                        // The way back runs on the same curve as the way in. The card exit used
-                        // to take FastOutSlowIn: it hesitates off the mark, rushes the middle and
-                        // brakes into the card, which read as the return landing stiffly.
-                        // ExpandEasing leaves at once and spends its tail settling in.
-                        animationSpec = tween(millis, easing = ExpandEasing),
-                    )
-                }
                 if (expand) {
                     launch {
-                        entry.fade.animateTo(
+                        // The same spring as the way in, run in reverse: the window shrinks
+                        // back into the card on the motion it grew out with, and a fling
+                        // release hands the spring its starting point mid-flight instead of
+                        // restarting a fixed curve — the two stops and starts a tween used
+                        // to stitch together here were what read as the return catching.
+                        entry.progress.animateTo(
                             targetValue = 0f,
-                            animationSpec = tween(millis, easing = LinearEasing),
+                            animationSpec = ExpandRevealSpring,
+                        )
+                    }
+                } else {
+                    val baseMillis = when {
+                        entry.growsFromImage -> ImageZoomMillis
+                        else -> RouteSlideMillis
+                    }
+                    val remaining = entry.progress.value.coerceIn(0f, 1f)
+                    val baseRemaining = (baseMillis * remaining).roundToInt().coerceAtLeast(1)
+                    val millis = when {
+                        entry.growsFromImage && hasFlingOffset ->
+                            maxOf(baseRemaining, MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS)
+                        else -> baseRemaining
+                    }
+                    launch {
+                        entry.progress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(millis, easing = ExpandEasing),
                         )
                     }
                 }

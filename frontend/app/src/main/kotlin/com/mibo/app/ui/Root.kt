@@ -4,7 +4,6 @@ import android.os.Build
 import android.view.RoundedCorner
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,10 +13,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,13 +37,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.Color
@@ -62,7 +55,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.mibo.app.App
 import com.mibo.app.data.Pic
@@ -506,7 +498,6 @@ fun MiboPredictiveBackHandler(nav: NavState) {
                 if (value < 0.98f) moved = true
                 lastProgress = value
                 entry.progress.snapTo(value)
-                if (entry.expand) entry.fade.snapTo(value)
                 if (dragTracker != null) {
                     entry.offset.snapTo(dragTracker.record(event.touchX, event.touchY, event.frameTimeMillis))
                 }
@@ -531,15 +522,16 @@ fun MiboPredictiveBackHandler(nav: NavState) {
                 }
                 return@PredictiveBackHandler
             }
-            // Released early: ease the page back under the finger.
+            // Released early: ease the page back under the finger. A card page settles on
+            // the same spring as its reveal, so the ease-back is the growth read backwards
+            // from wherever the finger left it, not a separate fixed ease.
             withContext(NonCancellable) {
                 coroutineScope {
                     launch {
-                        entry.progress.animateTo(1f, tween(180, easing = ExpandEasing))
-                    }
-                    if (entry.expand) {
-                        launch {
-                            entry.fade.animateTo(1f, tween(180, easing = LinearEasing))
+                        if (entry.expand) {
+                            entry.progress.animateTo(1f, ExpandRevealSpring)
+                        } else {
+                            entry.progress.animateTo(1f, tween(180, easing = ExpandEasing))
                         }
                     }
                     if (entry.offset.value != Offset.Zero) {
@@ -636,7 +628,7 @@ private fun RouteLayer(
     ) {
         Box(layer) {
             if (entry.expand) {
-                ExpandLayer(entry, screenCorner, progress, { entry.fade.value }, { entry.offset.value }) {
+                ExpandLayer(entry, progress, { entry.offset.value }) {
                     RouteContent(entry.route, nav)
                 }
             } else {
@@ -646,32 +638,35 @@ private fun RouteLayer(
     }
 }
 
+/**
+ * The card reveal, modelled on Sonara's capsule reveal (r33): the page itself never
+ * moves. It sits at its final full-screen layout from the first frame — no scaling, no
+ * translation, no fade, no reflow — and the only thing progress drives is a clip window
+ * that grows out of the tapped card's rect on every side at once (up and down first of
+ * all, as the card's own width is already most of the screen's) until it is the full
+ * screen, its corner radius shrinking from the card's to zero. The way back is the same
+ * window shrinking onto the same card. Because the page's pixels are final at every
+ * moment, a long post's text is never drawn twice, never at two sizes, and never relaid
+ * out mid-flight — the overlap flash and the catching return of the old scaled frame
+ * have no mechanism left.
+ */
 @Composable
 private fun ExpandLayer(
     entry: NavEntry,
-    screenCorner: Dp,
     progress: () -> Float,
-    fade: () -> Float,
     offset: () -> Offset = { Offset.Zero },
     content: @Composable () -> Unit,
 ) {
     val origin = entry.origin ?: return
-    // A gesture pulling the page away is an exit too: the frame has to hand back to the card
-    // under the finger instead of waiting for the pop.
+    // A gesture pulling the page away is an exit too: the window has to hand back to the
+    // card under the finger instead of waiting for the pop.
     val exiting = entry.exiting || entry.previewing
-    // On the way out the frame aims at the rect frozen when the exit started, not the live
-    // bounds: the card's layout keeps reporting small movements while the list settles, and
-    // chasing them frame by frame is what made the returning page shake.
+    // On the way out the window aims at the rect frozen when the exit started, not the
+    // live bounds: the card's layout keeps reporting small movements while the list
+    // settles, and chasing them frame by frame is what made the returning page shake.
     val bounds = (if (exiting) entry.exitBounds else null) ?: origin.bounds ?: return
-    val density = LocalDensity.current
-    val statusBarTop = with(density) {
-        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
-    }
     val surface = pageContainerColor()
-    // On the way out the frame lands on the card this early in the gesture, so a finger held
-    // near the end of a back swipe already shows the page exactly as the release will leave it.
-    fun frameProgress(p: Float): Float =
-        if (exiting) ((p - LandedProgress) / (1f - LandedProgress)).coerceIn(0f, 1f) else p
+    val cardRadiusPx = with(LocalDensity.current) { origin.cornerRadius.toPx() }
 
     Box(
         Modifier
@@ -684,101 +679,129 @@ private fun ExpandLayer(
                     drawRect(Color.Black, alpha = 0.3f * progress())
                 }
             }
-            .graphicsLayer {
-                val p = frameProgress(progress())
-                val dragOffset = offset()
-                val left = lerp(bounds.left, 0f, p) + dragOffset.x
-                val top = lerp(bounds.top, 0f, p) + dragOffset.y
-                val width = lerp(bounds.width, size.width, p)
-                val height = lerp(bounds.height, size.height, p)
-                val scale = if (size.width > 0f && width > 0f) width / size.width else 1f
-                transformOrigin = TransformOrigin(0f, 0f)
-                translationX = left
-                translationY = top
-                scaleX = scale
-                scaleY = scale
-                val radius = lerp(
-                    origin.cornerRadius.toPx(),
-                    screenCorner.toPx(),
-                    p,
-                ) / scale
-                // 和 RouteLayer 一样：路径裁剪只在页面真的在缩放时才需要。铺满屏幕之后
-                // 这一页整屏不透明，四角落在物理屏幕的圆角之外，裁与不裁看不出区别。
-                if (p < 1f || dragOffset != Offset.Zero) {
-                    shape = ExpandShape(height / scale, radius)
-                    clip = true
-                } else {
-                    clip = false
-                }
-            }
-            // Drawn inside the frame's layer, so the card is clipped to the frame and travels
-            // with it instead of being painted over the list around it.
-            .drawWithContent {
-                val p = frameProgress(progress())
-                // On the way out the card fades back in over the page between these two points,
-                // cross-fading instead of leaving a gap: a back gesture can hold the frame
-                // anywhere, and a gap would show the bare fill for as long as the finger stays.
-                val cardAlpha = if (exiting) {
-                    ((0.4f - p) / 0.32f).coerceIn(0f, 1f)
-                } else {
-                    1f - (fade() / 0.25f).coerceIn(0f, 1f)
-                }
-                drawContent()
-                val layerSize = origin.layer.size
-                if (cardAlpha > 0f && layerSize.width > 0 && layerSize.height > 0 && bounds.width > 0f) {
-                    // Scaled by width alone and anchored at the frame's top-left: the card keeps
-                    // its own proportions, and a snapshot taller than the card is cropped by the
-                    // frame rather than squashed into it.
-                    val k = size.width / bounds.width
-                    withTransform({ scale(k, k, pivot = Offset.Zero) }) {
-                        clipRect(0f, 0f, bounds.width, bounds.height) {
-                            drawIntoCanvas { canvas ->
-                                canvas.saveLayer(
-                                    Rect(0f, 0f, bounds.width, bounds.height),
-                                    Paint().apply { alpha = cardAlpha },
-                                )
-                                // The card's surface is a translucent tint that the snapshot carries
-                                // without a base; filling the page tone behind it keeps the page from
-                                // showing through and keeps the card the same tone as in the list.
-                                drawRect(surface, size = bounds.size)
-                                drawLayer(origin.layer)
-                                canvas.restore()
-                            }
-                        }
-                    }
-                }
-            }
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                // The frame keeps the page's own tone whatever the page is doing: on the way out
-                // the list underneath would otherwise show through the shrinking frame.
-                .background(surface)
                 .graphicsLayer {
-                    // Give way to the card as it fades back in, so one of the two always covers
-                    // the frame and there is never a bare fill on screen.
-                    val p = frameProgress(progress())
-                    alpha = if (exiting) {
-                        1f - ((0.4f - p) / 0.32f).coerceIn(0f, 1f)
-                    } else {
-                        1f
+                    val p = progress()
+                    val anchor = visibleAnchor(bounds, size.width.toFloat(), size.height.toFloat())
+                    when {
+                        // The card is nowhere on screen (the list scrolled it away while
+                        // the page was open): there is no rect to grow from or land on,
+                        // so the page simply fades with progress instead of revealing.
+                        anchor == null -> alpha = p
+                        p < 1f || offset() != Offset.Zero -> {
+                            shape = RevealWindowShape(
+                                revealRect(anchor, size.width.toFloat(), size.height.toFloat(), p, offset()),
+                                cardRadiusPx * (1f - p),
+                            )
+                            clip = true
+                        }
+                        // Settled: the window is the whole screen and the page is opaque,
+                        // so the clip would cut nothing.
+                        else -> clip = false
+                    }
+                }
+                // Drawn inside the window's layer, over the page: the card as it stands in
+                // the list, at its own size in its own place. While the window is still
+                // close to the card, the card's rect shows the card and the rest of the
+                // window shows the page — no pixel ever shows both, and neither is ever
+                // scaled. Once the window has outgrown the card, the snapshot steps aside
+                // in one cut, the same line in both directions.
+                .drawWithContent {
+                    drawContent()
+                    val p = progress()
+                    val anchor = visibleAnchor(bounds, size.width, size.height)
+                    if (anchor != null && p < snapshotCutProgress(anchor, size.height)) {
+                        withTransform({ translate(bounds.left, bounds.top) }) {
+                            // The card's surface is a translucent tint that the snapshot
+                            // carries without a base; filling the page tone behind it
+                            // keeps the card the same tone as in the list.
+                            drawRect(surface, size = bounds.size)
+                            val layerSize = origin.layer.size
+                            if (layerSize.width > 0 && layerSize.height > 0) {
+                                drawLayer(origin.layer)
+                            }
+                        }
                     }
                 }
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val f = fade()
-                        val p = frameProgress(progress())
-                        alpha = if (exiting) 1f else ((f - 0.25f) / 0.3f).coerceIn(0f, 1f)
-                        translationY = -statusBarTop * (1f - p)
-                    }
+                    // The window keeps the page's own tone whatever the page is doing: on
+                    // the way out the list underneath would otherwise show through the
+                    // shrinking window.
+                    .background(surface)
             ) {
                 content()
             }
         }
+    }
+}
+
+/**
+ * The part of the card that can actually anchor a reveal: its rect clamped to the
+ * window. A card half scrolled off an edge or half under a floating bar hands the reveal
+ * its visible part; a card with no visible part at all returns null.
+ */
+private fun visibleAnchor(bounds: Rect, width: Float, height: Float): Rect? {
+    val left = bounds.left.coerceIn(0f, width)
+    val top = bounds.top.coerceIn(0f, height)
+    val right = bounds.right.coerceIn(0f, width)
+    val bottom = bounds.bottom.coerceIn(0f, height)
+    if (right - left <= 0f || bottom - top <= 0f) return null
+    return Rect(left, top, right, bottom)
+}
+
+/**
+ * The reveal window at [p]: every edge on its way from the card's edge to the screen's
+ * edge, the whole rect shifted by the finger's drag while a back gesture holds it. At
+ * p = 0 the window is the card; at p = 1 it is the full screen.
+ */
+private fun revealRect(anchor: Rect, width: Float, height: Float, p: Float, drag: Offset): Rect =
+    Rect(
+        left = anchor.left * (1f - p) + drag.x,
+        top = anchor.top * (1f - p) + drag.y,
+        right = anchor.right + (width - anchor.right) * p + drag.x,
+        bottom = anchor.bottom + (height - anchor.bottom) * p + drag.y,
+    )
+
+/**
+ * Where the card snapshot hands the window over to the page: once the window has grown
+ * a third of the card's height past the card on whichever vertical side has room to
+ * grow — one line for both directions, like the capsule handover this is modelled on.
+ */
+private fun snapshotCutProgress(anchor: Rect, height: Float): Float {
+    val rise = anchor.height / 3f
+    val byTop = if (anchor.top > 0f) rise / anchor.top else Float.POSITIVE_INFINITY
+    val byBottom = if (height - anchor.bottom > 0f) {
+        rise / (height - anchor.bottom)
+    } else {
+        Float.POSITIVE_INFINITY
+    }
+    return minOf(byTop, byBottom, 0.5f).coerceAtLeast(0.05f)
+}
+
+/** The reveal window's silhouette: the house squircle, standing at an arbitrary rect. */
+private class RevealWindowShape(
+    private val rect: Rect,
+    private val radiusPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val path = Path()
+        path.addSquircleRect(
+            width = rect.width,
+            height = rect.height,
+            cornerRadius = radiusPx.coerceIn(0f, minOf(rect.width, rect.height) / 2f),
+        )
+        path.translate(Offset(rect.left, rect.top))
+        return Outline.Generic(path)
     }
 }
 
@@ -846,27 +869,6 @@ private class SquircleClipShape(
     }
 }
 
-private class ExpandShape(
-    private val heightPx: Float,
-    private val radiusPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val height = heightPx.coerceIn(0f, size.height)
-        // Same smooth-corner silhouette as the resting frame: a circular corner here would
-        // pull away from the screen's squircle for the last stretch of the growth.
-        val path = Path()
-        path.addSquircleRect(
-            width = size.width,
-            height = height,
-            cornerRadius = radiusPx,
-        )
-        return Outline.Generic(path)
-    }
-}
 
 @Composable
 private fun rememberScreenCornerRadius(): Dp {

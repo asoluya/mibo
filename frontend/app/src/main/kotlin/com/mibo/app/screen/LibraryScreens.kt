@@ -66,6 +66,8 @@ import com.mibo.app.data.Account
 import com.mibo.app.data.HistoryItem
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.NavState
+import com.mibo.app.ui.expandOrigin
+import com.mibo.app.ui.rememberExpandOrigin
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.layerBackdropIf
 import com.mibo.app.ui.rememberListScrollFraction
@@ -228,14 +230,19 @@ fun HistoryScreen(nav: NavState) {
                     }
                 }
                 itemsIndexed(shown, key = { _, item -> item.id }) { index, item: HistoryItem ->
+                    // Same anchor as every other list: the detail reveal grows out of the
+                    // tapped row and shrinks back into it. The row's own corner radius, so
+                    // the window starts with the row's silhouette.
+                    val origin = rememberExpandOrigin(CardDefaults.CornerRadius)
                     HistoryRowBody(
                         item = item,
                         modifier = Modifier
                             .animateItem(fadeInSpec = null, placementSpec = HistoryPlacementSpec, fadeOutSpec = null)
+                            .expandOrigin(origin)
                             .clip(RoundedCornerShape(CardDefaults.CornerRadius))
                             .background(CardDefaults.defaultColors().color)
                             .combinedClickable(
-                                onClick = { nav.push(Route.Detail(item.id, item.mid)) },
+                                onClick = { nav.push(Route.Detail(item.id, item.mid), origin) },
                                 onLongClick = { pendingDelete = item },
                             )
                             .testTag("history_row_$index"),
