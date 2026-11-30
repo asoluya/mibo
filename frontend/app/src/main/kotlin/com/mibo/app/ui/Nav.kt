@@ -70,6 +70,21 @@ val ExpandRevealSpring: AnimationSpec<Float> =
 private const val ExpandExitLandedProgress = 0.04f
 
 /**
+ * Where an image viewer's exit counts as visually landed — the same line as
+ * [ExpandExitLandedProgress], read against the viewer's own shrink (see openFrame in
+ * MediaScreens.kt). The exit runs on [ExpandRevealSpring] like the card pages, but the
+ * entry still sits on top of the stack — and holds all input — until the spring's
+ * mathematical end (≈0.61s to its 0.0005 threshold), and a predictive-back commit
+ * additionally waits on the fling offset spring beside it (envelope ≈0.44s to 1%,
+ * ≈0.66s to 0.1%). Below this line the frame the viewer draws is within 4% of the
+ * thumbnail it is returning into — which reappears the moment the entry leaves — the
+ * black backdrop is 96% gone, and a thumbnail-less exit is down to a 4%-alpha fade, so
+ * removing the entry here unlocks the list at ≈0.26s instead of ≈0.61s. The spring
+ * itself is untouched: it still runs while the picture is visibly travelling.
+ */
+private const val ImageExitLandedProgress = 0.04f
+
+/**
  * The viewer's own growth out of a thumbnail and back into it. Both ways run at the same rate:
  * a shorter way back read as the picture snapping shut instead of folding away.
  */
@@ -520,22 +535,58 @@ class NavState {
                         entry.offset.stop()
                     }
                 } else {
-                    val baseMillis = when {
-                        entry.growsFromImage -> ImageZoomMillis
-                        else -> RouteSlideMillis
-                    }
-                    val remaining = entry.progress.value.coerceIn(0f, 1f)
-                    val baseRemaining = (baseMillis * remaining).roundToInt().coerceAtLeast(1)
-                    val millis = when {
-                        entry.growsFromImage && hasFlingOffset ->
-                            maxOf(baseRemaining, MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS)
-                        else -> baseRemaining
-                    }
-                    launch {
-                        entry.progress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(millis, easing = ExpandEasing),
-                        )
+                    if (entry.growsFromImage) {
+                        launch {
+                            // The exit runs on the same spring as the card reveal,
+                            // not the entrance's tween. The tween's easing starts
+                            // at zero velocity whatever speed the page already
+                            // has, so a release mid-gesture braked the window to
+                            // a standstill and re-accelerated it from the curve's
+                            // fixed first frame — the catch in the return that
+                            // the card pages fixed by handing the spring the
+                            // gesture's own speed (initialProgressVelocity).
+                            // From rest (the close button, a plain back press)
+                            // the spring is simply the house motion, and the
+                            // landed watcher below still cuts its settle tail.
+                            // The entrance keeps its tween: it starts from rest
+                            // under the finger legitimately, and it is not this
+                            // exit's business.
+                            entry.progress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = ExpandRevealSpring,
+                                initialVelocity = initialProgressVelocity,
+                            )
+                        }
+                        launch {
+                            // Input unlocks at visual landing, not at the tween's
+                            // mathematical end — the same watcher as the expand
+                            // branch above. Until this entry leaves the stack it
+                            // sits on top of the list, and a scroll that begins on
+                            // its full-screen gesture layer stays bound to the
+                            // dying viewer for the whole gesture; a fling offset
+                            // spring running beside it can hold the entry
+                            // ≈0.6s, long past the picture's landing. The first
+                            // frame is yielded unconditionally so both animations
+                            // are actually running before either is stopped (a pop
+                            // released already past the line would otherwise stop
+                            // an idle Animatable — a no-op — and leave the offset
+                            // spring to run out on its own).
+                            withFrameNanos { }
+                            while (entry.progress.value > ImageExitLandedProgress) {
+                                withFrameNanos { }
+                            }
+                            entry.progress.stop()
+                            entry.offset.stop()
+                        }
+                    } else {
+                        val remaining = entry.progress.value.coerceIn(0f, 1f)
+                        val millis = (RouteSlideMillis * remaining).roundToInt().coerceAtLeast(1)
+                        launch {
+                            entry.progress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(millis, easing = ExpandEasing),
+                            )
+                        }
                     }
                 }
                 if (hasFlingOffset) {

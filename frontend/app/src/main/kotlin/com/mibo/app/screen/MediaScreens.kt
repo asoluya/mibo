@@ -104,6 +104,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -201,7 +202,7 @@ import com.mibo.app.data.VideoQuality
 import com.mibo.app.data.WEIBO_PROFILE_EDIT_URL
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.MiboPredictiveBackHandler
-import com.mibo.app.ui.ExpandEasing
+import com.mibo.app.ui.ExpandRevealSpring
 import com.mibo.app.ui.ImageOrigins
 import com.mibo.app.ui.LocalImageOrigins
 import com.mibo.app.ui.LocalBackdrop
@@ -2485,6 +2486,14 @@ private const val LongImageScrollEnd = 0.72f
 private const val LongImageShrinkStart = 0.18f
 
 /**
+ * 拖拽退出的落位线（exitProgress 0→1）：到此画面已收回缩略图的 96%，与导航退场的落位线
+ * （Nav.kt 的 ImageExitLandedProgress = 0.04）同一口径。退场协程原本要等全部动画跑到数学
+ * 终点才 popImmediate，这期间看图页还整层盖在列表上、手势全归它，列表滑不动；到落位线
+ * 就停掉驱动动画提前撤层，剩下的只是与缩略图相差 4% 以内的残尾。
+ */
+private const val DismissExitLandedProgress = 0.96f
+
+/**
  * 长图退场（[exitProgress] 0→1）滚动阶段进度：平滑滚动到缩略图对应的中心裁切位置，
  * 与外层动画曲线保持一致不额外叠加缓动，避免在起始段跑得过快。
  */
@@ -2670,13 +2679,17 @@ private fun handleDismissRelease(
             dismiss.exitHasThumb = true
             dismiss.exitTranslation.snapTo(startTranslation)
 
-            val exitMillis = if (needsLongScroll) 460 else 320
             coroutineScope {
                 launch {
                     dismiss.exitBgAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
                 }
                 launch {
-                    dismiss.exitProgress.animateTo(1f, tween(exitMillis, easing = ExpandEasing))
+                    // 收缩与导航退场、详情页展开共用同一条弹簧，不再用定长时间的
+                    // tween：tween 的曲线从零速起步，手指甩出的速度接不上，退场
+                    // 头一段像被刹住再重新加速；弹簧的落定节奏是全 app 统一的
+                    // 那套。长图原先靠 460ms 拉长总时长，现在滚动/收缩仍按
+                    // exitProgress 的分段因子接力（先滚后缩），节奏由弹簧决定。
+                    dismiss.exitProgress.animateTo(1f, ExpandRevealSpring)
                 }
                 launch {
                     dismiss.exitTranslation.animateTo(
@@ -2688,6 +2701,19 @@ private fun handleDismissRelease(
                         ),
                         initialVelocity = clampedVel,
                     )
+                }
+                launch {
+                    // 落位即撤层，不等动画的数学终点：onPopImmediate 要等这个
+                    // coroutineScope 全部返回才执行，而条目在栈顶期间列表拿不到
+                    // 任何手势。exitProgress 到落位线时画面与缩略图只差 4% 以内，
+                    // 停掉三个驱动量让移除提前执行（平移弹簧刚度 700、落位时残差
+                    // 已在像素级，背景淡出 220ms 此时也已走完）。
+                    while (dismiss.exitProgress.value < DismissExitLandedProgress) {
+                        withFrameNanos { }
+                    }
+                    dismiss.exitProgress.stop()
+                    dismiss.exitTranslation.stop()
+                    dismiss.exitBgAlpha.stop()
                 }
             }
         } else {
@@ -2707,7 +2733,17 @@ private fun handleDismissRelease(
                     dismiss.exitBgAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
                 }
                 launch {
-                    dismiss.exitProgress.animateTo(1f, tween(240, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+                    // 同上：飞出淡出的进度也走全 app 统一的弹簧，不再单独一条贝塞尔。
+                    dismiss.exitProgress.animateTo(1f, ExpandRevealSpring)
+                }
+                launch {
+                    // 同上：落位即撤层。无缩略图分支到落位线时画面只剩 4% 透明度
+                    // 的淡出残尾，停掉后直接移除看不出断点。
+                    while (dismiss.exitProgress.value < DismissExitLandedProgress) {
+                        withFrameNanos { }
+                    }
+                    dismiss.exitProgress.stop()
+                    dismiss.exitBgAlpha.stop()
                 }
             }
         }
