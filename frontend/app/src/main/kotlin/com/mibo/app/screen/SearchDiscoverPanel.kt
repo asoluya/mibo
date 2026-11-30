@@ -736,7 +736,7 @@ private fun SearchHistoryChip(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Basic.Close,
+                                        imageVector = MiuixIcons.Close,
                                         contentDescription = null,
                                         modifier = Modifier.size(dismissIconSize),
                                         tint = contentColor,

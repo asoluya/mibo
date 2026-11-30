@@ -16,8 +16,8 @@ android {
         applicationId = "com.mibo.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 89
-        versionName = "1.99"
+        versionCode = 90
+        versionName = "2.00"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -43,11 +43,13 @@ android {
 
 dependencies {
     val miuix = "top.yukonga.miuix.kmp"
-    val miuixVersion = "0.9.5-rc02"
+    val miuixVersion = "0.9.5-rc03"
 
     implementation("$miuix:miuix-ui:$miuixVersion")
     implementation("$miuix:miuix-preference:$miuixVersion")
-    implementation("$miuix:miuix-icons:$miuixVersion")
+    // rc03 起旧 miuix-icons 模块被移除，改用 miuix-icons-symbol；旧图标名的兼容层
+    // 在 src/main/kotlin/top/yukonga/miuix/kmp/icon/{extended,basic}/ 下（符号图标转 ImageVector）。
+    implementation("$miuix:miuix-icons-symbol:$miuixVersion")
     implementation("$miuix:miuix-blur:$miuixVersion")
     implementation("$miuix:miuix-glass:$miuixVersion")
     implementation("$miuix:miuix-squircle:$miuixVersion")

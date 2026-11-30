@@ -894,7 +894,7 @@ private fun SheetCloseButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = MiuixIcons.Basic.Close,
+            imageVector = MiuixIcons.Close,
             contentDescription = "关闭",
             modifier = Modifier.size(14.dp),
             tint = MiuixTheme.colorScheme.onSurface,

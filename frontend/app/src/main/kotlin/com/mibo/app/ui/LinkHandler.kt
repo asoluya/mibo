@@ -356,10 +356,16 @@ private val JsLocationReplaceRegex =
  * HTTP 层跟不到底。这里只认「去掉脚本/样式/标签后正文为空」的纯跳转页，
  * 从 meta refresh 或 location 赋值/ replace 里取出目标地址；普通正文页一律不跟，
  * 避免把页面里正常的脚本赋值误当跳转。
+ *
+ * 「正文为空」按 body 的可见文字算：`<head>` 与 `<title>` 是页面元信息、不算正文——
+ * 中转页常带一个「加载中...」之类的标题，只剩标题文字时仍是纯跳转页（2026-11-30 回归：
+ * laichongzhi 中转页加了 `<title>加载中...</title>` 后，标题文字让旧口径误判成正文页而不再跟进）。
  */
 fun extractScriptRedirect(html: String): String? {
     if (html.length > 16384) return null
     val textOnly = html
+        .replace(Regex("(?is)<head.*?</head>"), " ")
+        .replace(Regex("(?is)<title.*?</title>"), " ")
         .replace(Regex("(?is)<script.*?</script>"), " ")
         .replace(Regex("(?is)<style.*?</style>"), " ")
         .replace(Regex("(?s)<[^>]+>"), " ")
