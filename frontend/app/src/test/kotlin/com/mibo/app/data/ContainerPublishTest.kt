@@ -168,6 +168,33 @@ class ContainerPublishTest {
     }
 
     @Test
+    fun parseUploadInitMssUploadUrlPreferenceIsVideoOnly() {
+        // v1.94：MSS 计划默认仍用 discovery 的 upload_url（图片口径不变）；
+        // preferInitUploadUrl=true（视频）时优先 init 响应自带的 upload_url，
+        // 因为视频的 auth 是 init 按其自有上传主机签发的。
+        val initJson = JSONObject(
+            """
+            {
+              "upload_id": "up_v",
+              "media_id": "2042018:v1",
+              "auth": "auth_tok",
+              "upload_url": "https://video-up.example.com/2/mss/upload.json",
+              "strategy": { "chunk_size": 4096, "upload_protocol": "binary" }
+            }
+            """.trimIndent(),
+        )
+        val fallback = "https://upload.api.weibo.com/2/mss/upload.json"
+        val picPlan = ContainerApi.parseUploadInit(initJson, fallback) as ContainerApi.PicUploadInit.Mss
+        assertEquals(fallback, picPlan.uploadUrl)
+        val videoPlan = ContainerApi.parseUploadInit(
+            initJson,
+            fallback,
+            preferInitUploadUrl = true,
+        ) as ContainerApi.PicUploadInit.Mss
+        assertEquals("https://video-up.example.com/2/mss/upload.json", videoPlan.uploadUrl)
+    }
+
+    @Test
     fun checkSuccessRejectsErrnoAndZeroOk() {
         val good = ContainerApi.checkSuccess(JSONObject("""{"id": "123456"}"""))
         assertEquals("123456", good.getString("id"))

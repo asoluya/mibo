@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.UpdateCloudShareCode
-import com.mibo.app.data.UpdateCloudShareUrl
 import com.mibo.app.data.UpdateInfo
+import com.mibo.app.data.openCloudShareUpdate
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -149,8 +149,9 @@ private fun formatSize(bytes: Long): String {
 /**
  * 更新提示。release notes 按 Markdown 渲染，可能有几十行，正文自己滚动、封顶 260dp，别把按钮顶出屏幕。
  * 两个下载通道并列：「GitHub更新」在弹窗内拉取 release 的 APK 并调起安装请求，不跳转浏览器；
- * 「网盘更新」点一下把 139 云盘分享地址复制到剪贴板（地址与提取码是 Update.kt 里的常量，
- * 弹窗与设置页共用一份），提取码在按钮上方明示、点它也能单独复制。
+ * 「网盘更新」点一下先把提取码复制到剪贴板并提示，再跳浏览器打开 139 云盘分享页
+ * （[openCloudShareUpdate]，地址与提取码是 Update.kt 里的常量，弹窗与设置页共用一份），
+ * 提取码在按钮上方明示、点它也能单独复制。
  * 没有「稍后 / 跳过本次更新」：关弹窗走点外面或返回手势，关掉就是本次不更新，不留跳过记录。
  */
 @Composable
@@ -325,8 +326,8 @@ fun UpdateDialog(
                         )
                     }
                     Row(
-                        // 提取码明示在按钮上方：点「网盘更新」复制的是地址，打开链接要填的就是
-                        // 这个码；点这一行单独复制提取码。
+                        // 提取码明示在按钮上方：点「网盘更新」会复制这个码并打开分享页；
+                        // 点这一行只单独复制提取码，不跳转。
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = textMargin, end = textMargin, top = 12.dp)
@@ -345,10 +346,7 @@ fun UpdateDialog(
                     DialogButtonBar(
                         negative = DialogButtonBarAction(
                             text = "网盘更新",
-                            onClick = {
-                                copyToClipboard("url", UpdateCloudShareUrl)
-                                App.toast("更新地址已复制")
-                            },
+                            onClick = { openCloudShareUpdate(context) },
                         ),
                         positive = DialogButtonBarAction(
                             text = "GitHub更新",

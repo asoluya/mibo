@@ -1,8 +1,11 @@
 package com.mibo.app.data
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import androidx.core.content.FileProvider
 import com.mibo.app.App
 import kotlinx.coroutines.CancellationException
@@ -37,6 +40,23 @@ const val UpdateCloudShareId = "2yA8PAXipxu83"
 const val UpdateCloudShareCode = "21yb"
 val UpdateCloudShareUrl: String
     get() = "https://$UpdateCloudShareHost/shareweb/#/w/i/$UpdateCloudShareId"
+
+/**
+ * 点「网盘更新」的统一行为（更新弹窗与设置页共用，用户 2026-11-30 令）：
+ * 先把提取码复制到剪贴板并提示，再跳系统浏览器打开分享页，用户到了页面直接粘贴即可。
+ */
+fun openCloudShareUpdate(context: Context) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText("code", UpdateCloudShareCode))
+    App.toast("提取码已复制")
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCloudShareUrl))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }.onFailure {
+        App.toast("没有可用的浏览器")
+    }
+}
 
 /**
  * GitHub 加速镜像前缀（公开数据专用，不带任何凭据）。GitHub 在部分网络上连不上、被限流，

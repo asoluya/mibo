@@ -486,7 +486,11 @@ object ContainerApi {
         )
     }
 
-    internal fun parseUploadInit(root: JSONObject, fallbackUploadUrl: String): PicUploadInit {
+    internal fun parseUploadInit(
+        root: JSONObject,
+        fallbackUploadUrl: String,
+        preferInitUploadUrl: Boolean = false,
+    ): PicUploadInit {
         checkSuccess(root)
         val auth = root.str("auth")
         val uploadId = root.str("upload_id")
@@ -496,14 +500,24 @@ object ContainerApi {
             val chunkKb = strategy?.int("chunk_size", 4096) ?: 4096
             val chunkBytes = if (chunkKb > 0) chunkKb * 1024 else DEFAULT_CHUNK_BYTES
             val uploadProtocol = strategy?.str("upload_protocol").orEmpty()
-            if (mediaId.isBlank() || fallbackUploadUrl.isBlank()) {
+            // Legacy 分支一直优先用 init 响应自带的 upload_url，MSS 此前一律用
+            // discovery 的兜底地址。视频分支的 auth 是 init 按其自有上传主机签发
+            // 的，兜底地址若指向另一台主机，分片必然 auth faild!（v1.94：仅视频
+            // 打开优先，图片/实况图行为不变）。
+            val initUploadUrl = root.str("upload_url")
+            val mssUploadUrl = if (preferInitUploadUrl && initUploadUrl.isNotBlank()) {
+                initUploadUrl
+            } else {
+                fallbackUploadUrl
+            }
+            if (mediaId.isBlank() || mssUploadUrl.isBlank()) {
                 throw ApiException("图片上传初始化失败")
             }
             return PicUploadInit.Mss(
                 uploadId = uploadId,
                 mediaId = mediaId,
                 uploadProtocol = uploadProtocol,
-                uploadUrl = fallbackUploadUrl,
+                uploadUrl = mssUploadUrl,
                 chunkBytes = chunkBytes,
                 auth = auth,
             )
@@ -658,6 +672,20 @@ object ContainerApi {
             }
             else -> discoverySet.pic
         }
+        if (mediaType == "video") {
+            // 分支摘要（主机 + bypass，URL 已去查询串）：与 upload_init 响应对照，
+            // 一眼确认 video 分支的 init/upload 落在哪台主机、bypass 原值是什么。
+            fun branchDesc(label: String, d: PicDiscovery?): String =
+                if (d == null) "$label=<absent>" else {
+                    "$label init=${d.initUrl.substringBefore('?')} upload=${d.uploadUrl.substringBefore('?')} bypass=${d.bypass}"
+                }
+            ProbeLog.appendText(
+                "upload_discovery",
+                branchDesc("pic", discoverySet.pic) + "\n" +
+                    branchDesc("livephoto", discoverySet.livephoto) + "\n" +
+                    branchDesc("video", discoverySet.video),
+            )
+        }
         val initProps = JSONObject().put("ori", ori).toString()
         val initQuery = buildUploadQueryBase(
             uid = uid,
@@ -671,11 +699,38 @@ object ContainerApi {
             put("name", fileName)
             put("length", source.length.toString())
             put("mediaprops", initProps)
+            // 统一文件服务文档口径：video 的 init 额外带 createtype（v1.94）。
+            if (mediaType == "video") put("createtype", "localfile")
         }
-        val initResp = Api.containerUrlGetShare(discovery.initUrl, initQuery, ClientLogin.validatorHeaders(uid))
-        ClientLogin.recordValidator(initResp.xValidator)
-        ProbeLog.append("upload_init type=" + mediaType, initResp.json)
-        val plan = parseUploadInit(initResp.json, discovery.uploadUrl)
+        if (mediaType == "video") {
+            ProbeLog.appendText(
+                "upload_init_request",
+                "type=$mediaType name=$fileName length=${source.length} check=$md5Hex " +
+                    "init=${discovery.initUrl.substringBefore('?')} mediaprops=$initProps createtype=localfile",
+            )
+        }
+        val plan = try {
+            val initResp = Api.containerUrlGetShare(discovery.initUrl, initQuery, ClientLogin.validatorHeaders(uid))
+            ClientLogin.recordValidator(initResp.xValidator)
+            ProbeLog.append("upload_init type=" + mediaType, initResp.json)
+            parseUploadInit(initResp.json, discovery.uploadUrl, preferInitUploadUrl = mediaType == "video")
+        } catch (e: ApiException) {
+            if (mediaType == "video") {
+                ProbeLog.appendText("upload_error", "type=video step=init msg=" + e.message)
+            }
+            throw e
+        }
+        if (mediaType == "video") {
+            val planDesc = when (plan) {
+                is PicUploadInit.Mss ->
+                    "plan=Mss protocol=${plan.uploadProtocol} chunkBytes=${plan.chunkBytes} " +
+                        "authPresent=${plan.auth.isNotBlank()} upload=${plan.uploadUrl.substringBefore('?')}"
+                is PicUploadInit.Legacy ->
+                    "plan=Legacy chunkBytes=${plan.chunkBytes} " +
+                        "authPresent=${plan.auth.isNotBlank()} upload=${plan.uploadUrl.substringBefore('?')}"
+            }
+            ProbeLog.appendText("upload_strategy type=video", planDesc)
+        }
         if (mediaType == "video" && plan is PicUploadInit.Mss &&
             plan.uploadProtocol.contains("sve", ignoreCase = true)
         ) {
@@ -716,6 +771,12 @@ object ContainerApi {
                     uploadQuery["upload_id"] = plan.uploadId
                     uploadQuery["media_id"] = plan.mediaId
                     uploadQuery["upload_protocol"] = plan.uploadProtocol
+                    if (mediaType == "video") {
+                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）。
+                        uploadQuery["createtype"] = "localfile"
+                        uploadQuery["raw_md5"] = md5Hex
+                        uploadQuery["watermark"] = "0"
+                    }
                     plan.uploadUrl
                 }
                 is PicUploadInit.Legacy -> {
@@ -737,6 +798,12 @@ object ContainerApi {
                     uploadQuery["type"] = mediaType
                     uploadQuery["file_source"] = "9"
                     uploadQuery["mediaprops"] = sendProps
+                    if (mediaType == "video") {
+                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）。
+                        uploadQuery["createtype"] = "localfile"
+                        uploadQuery["raw_md5"] = md5Hex
+                        uploadQuery["watermark"] = "0"
+                    }
                     plan.uploadUrl
                 }
             }
@@ -748,33 +815,50 @@ object ContainerApi {
                 longTimeout = mediaType == "video",
             )
             ClientLogin.recordValidator(resp.xValidator)
-            checkSuccess(resp.json)
-            resp.json.str("fid").takeIf { it.isNotBlank() }?.let { rawFid = it }
-            when (plan) {
-                is PicUploadInit.Mss -> {
-                    if (!resp.json.optBoolean("result", false)) {
-                        throw ApiException(ClientLogin.errorMessage(resp.json))
+            try {
+                checkSuccess(resp.json)
+                resp.json.str("fid").takeIf { it.isNotBlank() }?.let { rawFid = it }
+                when (plan) {
+                    is PicUploadInit.Mss -> {
+                        if (!resp.json.optBoolean("result", false)) {
+                            throw ApiException(ClientLogin.errorMessage(resp.json))
+                        }
+                    }
+                    is PicUploadInit.Legacy -> {
+                        val picId = resp.json.str("pic_id").ifBlank { resp.json.str("fid") }
+                            .ifBlank { resp.json.str("media_id") }.ifBlank { resp.json.str("file_id") }
+                            .ifBlank { resp.json.str("usid") }
+                        if (picId.isNotBlank()) legacyFid = picId
+                        lastChunkJson = resp.json
                     }
                 }
-                is PicUploadInit.Legacy -> {
-                    val picId = resp.json.str("pic_id").ifBlank { resp.json.str("fid") }
-                        .ifBlank { resp.json.str("media_id") }.ifBlank { resp.json.str("file_id") }
-                        .ifBlank { resp.json.str("usid") }
-                    if (picId.isNotBlank()) legacyFid = picId
-                    lastChunkJson = resp.json
+            } catch (e: ApiException) {
+                // 失败分片的响应原文 + 步位标记：与 upload_init 对照即可定死
+                // 「auth faild!」出在 init 还是某片分片（v1.94 探针补全）。
+                if (mediaType == "video") {
+                    ProbeLog.append("upload_chunk_error type=video index=" + index, resp.json)
+                    ProbeLog.appendText("upload_error", "type=video step=chunk index=$index msg=" + e.message)
                 }
+                throw e
+            }
+            if (mediaType == "video") {
+                if (index == 0L) ProbeLog.append("upload_chunk_first type=video", resp.json)
+                lastChunkJson = resp.json
             }
             sentBytes += chunk.size
             onProgress?.invoke(sentBytes, source.length)
             index++
         }
-        if (mediaType == "livephoto") {
+        if (mediaType == "livephoto" || mediaType == "video") {
             lastChunkJson?.let { ProbeLog.append("upload_chunk_last", it) }
         }
         if (plan is PicUploadInit.Legacy && legacyFid.isBlank()) {
             // The unistore-service branches (livephoto) do not inline the final id in
             // chunk responses (trial A2, 2026-11-27): finalize with act=check.
             legacyFid = finalizeLegacyUpload(plan, discovery, uid, gsid, resolvedAid, md5Hex, mediaType)
+            if (legacyFid.isBlank() && mediaType == "video") {
+                ProbeLog.appendText("upload_error", "type=video step=check msg=act=check 未返回媒体 id")
+            }
         }
         val fid = when (plan) {
             is PicUploadInit.Mss -> plan.mediaId
