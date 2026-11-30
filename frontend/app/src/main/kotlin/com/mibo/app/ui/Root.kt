@@ -486,6 +486,15 @@ fun MiboPredictiveBackHandler(nav: NavState) {
         val dragTracker = if (trackFinger) PredictiveBackDragTracker() else null
         var lastProgress = 1f
         var moved = false
+        // The page's own speed under the finger, in progress per second, estimated from
+        // the last two gesture events. snapTo leaves the Animatable's velocity at zero,
+        // so without this the spring that takes over on release — either way — starts
+        // from rest however fast the window was already travelling: a visible catch at
+        // the seam. The offset tracker cannot supply it; it measures pixels, not
+        // progress.
+        var prevProgressValue = 1f
+        var prevProgressTime = -1L
+        var progressVelocity = 0f
         val token = ++entry.previewGeneration
         entry.previewing = true
         entry.followFlingActive = trackFinger
@@ -497,6 +506,13 @@ fun MiboPredictiveBackHandler(nav: NavState) {
                 val value = (1f - event.progress).coerceIn(0f, 1f)
                 if (value < 0.98f) moved = true
                 lastProgress = value
+                val eventTime = event.frameTimeMillis
+                if (prevProgressTime >= 0L && eventTime - prevProgressTime in 1L..100L) {
+                    val instant = (value - prevProgressValue) / (eventTime - prevProgressTime) * 1000f
+                    progressVelocity = (0.6f * instant + 0.4f * progressVelocity).coerceIn(-10f, 10f)
+                }
+                prevProgressValue = value
+                prevProgressTime = eventTime
                 entry.progress.snapTo(value)
                 if (dragTracker != null) {
                     entry.offset.snapTo(dragTracker.record(event.touchX, event.touchY, event.frameTimeMillis))
@@ -507,7 +523,7 @@ fun MiboPredictiveBackHandler(nav: NavState) {
             if (lastProgress <= 0.02f && moved && entry.offset.value == Offset.Zero && commitVelocity == Offset.Zero) {
                 nav.completePredictivePop(entry)
             } else {
-                nav.pop(initialVelocity = commitVelocity)
+                nav.pop(initialVelocity = commitVelocity, initialProgressVelocity = progressVelocity)
             }
         } catch (cancelled: CancellationException) {
             // The page has already collapsed onto its card: the system calls that a cancelled
@@ -518,7 +534,7 @@ fun MiboPredictiveBackHandler(nav: NavState) {
                 if (entry.offset.value == Offset.Zero && cancelVelocity == Offset.Zero) {
                     nav.completePredictivePop(entry)
                 } else {
-                    nav.pop(initialVelocity = cancelVelocity)
+                    nav.pop(initialVelocity = cancelVelocity, initialProgressVelocity = progressVelocity)
                 }
                 return@PredictiveBackHandler
             }
@@ -529,7 +545,9 @@ fun MiboPredictiveBackHandler(nav: NavState) {
                 coroutineScope {
                     launch {
                         if (entry.expand) {
-                            entry.progress.animateTo(1f, ExpandRevealSpring)
+                            // Same seam as the commit: the spring takes the page over at
+                            // the speed the finger left it travelling, not from rest.
+                            entry.progress.animateTo(1f, ExpandRevealSpring, initialVelocity = progressVelocity)
                         } else {
                             entry.progress.animateTo(1f, tween(180, easing = ExpandEasing))
                         }
@@ -645,10 +663,12 @@ private fun RouteLayer(
  * The window is as wide as the screen from the first frame and grows out of the tapped
  * card's vertical span only — up and down, never sideways — until it is the full
  * screen, its corner radius shrinking from the card's to zero. The way back is the same
- * window settling back onto the same span. Because the page's pixels are final at every
- * moment, a long post's text is never drawn twice, never at two sizes, and never relaid
- * out mid-flight — the overlap flash and the catching return of the old scaled frame
- * have no mechanism left.
+ * window settling back onto the same span. The page's pixels are final at every moment
+ * it is drawn — never at two sizes, never relaid out mid-flight. It is not, however,
+ * drawn from the first frame: the frozen card snapshot holds the window alone for the
+ * first beat (see the draw block below), because the page's own copy of the post would
+ * otherwise sit beside the card's copy for the whole growth. The handover between the
+ * two is a one-frame cut, the same line in both directions.
  */
 @Composable
 private fun ExpandLayer(
@@ -703,14 +723,18 @@ private fun ExpandLayer(
                         else -> clip = false
                     }
                 }
-                // Drawn inside the window's layer, over the page: the card as it stands in
-                // the list, at its own size in its own place. While the window is still
-                // close to the card, the card's rect shows the card and the rest of the
-                // window shows the page — no pixel ever shows both, and neither is ever
-                // scaled. Once the window has outgrown the card, the snapshot steps aside
-                // in one cut, the same line in both directions.
+                // One of two faces, decided by a single progress read in this one draw
+                // block, so the swap lands inside one frame in both directions: while the
+                // frozen card snapshot lives, the page is not drawn at all — the window
+                // shows the snapshot at the card's own size in its own place, and the
+                // window's margins around it stay transparent so the page underneath
+                // shows through. Once the window has outgrown the card, the snapshot is
+                // gone and the window shows the page alone. The two faces never share a
+                // frame: the detail page lays the same post out again near the top of
+                // the screen, so any growth of the window past the card exposed that
+                // second copy beside the frozen card for as long as both were drawn —
+                // the same text readable twice in one frame, in both directions.
                 .drawWithContent {
-                    drawContent()
                     val p = progress()
                     val anchor = visibleAnchor(bounds, size.width, size.height)
                     if (anchor != null && p < snapshotCutProgress(anchor, size.height)) {
@@ -724,6 +748,8 @@ private fun ExpandLayer(
                                 drawLayer(origin.layer)
                             }
                         }
+                    } else {
+                        drawContent()
                     }
                 }
         ) {
@@ -775,18 +801,26 @@ private fun revealRect(anchor: Rect, width: Float, height: Float, p: Float, drag
 
 /**
  * Where the card snapshot hands the window over to the page: once the window has grown
- * a third of the card's height past the card on whichever vertical side has room to
+ * a twelfth of the card's height past the card on whichever vertical side has room to
  * grow — one line for both directions, like the capsule handover this is modelled on.
+ * The growth is kept small on purpose: the page is not drawn at all while the snapshot
+ * lives (its own copy of the post sits near the top of the screen, so any growth past
+ * the card would expose it beside the frozen card), so the frozen face is only the
+ * first beat of the motion — long enough to acknowledge the tap and to land on, short
+ * enough that the one-frame swap to the page happens while the window is still close
+ * to the card. It used to sit at a third of the card's height with the page drawn
+ * underneath throughout, which is what left both copies of the text on screen for
+ * half the spring's travel.
  */
 private fun snapshotCutProgress(anchor: Rect, height: Float): Float {
-    val rise = anchor.height / 3f
+    val rise = anchor.height / 12f
     val byTop = if (anchor.top > 0f) rise / anchor.top else Float.POSITIVE_INFINITY
     val byBottom = if (height - anchor.bottom > 0f) {
         rise / (height - anchor.bottom)
     } else {
         Float.POSITIVE_INFINITY
     }
-    return minOf(byTop, byBottom, 0.5f).coerceAtLeast(0.05f)
+    return minOf(byTop, byBottom, 0.2f).coerceAtLeast(0.05f)
 }
 
 /** The reveal window's silhouette: the house squircle, standing at an arbitrary rect. */

@@ -444,7 +444,7 @@ class NavState {
         navigationVersion++
     }
 
-    fun pop(initialVelocity: Offset = Offset.Zero) {
+    fun pop(initialVelocity: Offset = Offset.Zero, initialProgressVelocity: Float = 0f) {
         if (stack.size <= 1) return
         val entry = stack.last()
         if (entry.exiting) return
@@ -480,9 +480,14 @@ class NavState {
                         // release hands the spring its starting point mid-flight instead of
                         // restarting a fixed curve — the two stops and starts a tween used
                         // to stitch together here were what read as the return catching.
+                        // A gesture release also hands over the page's own speed
+                        // (initialProgressVelocity): gesture frames arrive through
+                        // snapTo, which leaves the Animatable's velocity at zero, so
+                        // without it the spring would still start from rest at the seam.
                         entry.progress.animateTo(
                             targetValue = 0f,
                             animationSpec = ExpandRevealSpring,
+                            initialVelocity = initialProgressVelocity,
                         )
                     }
                 } else {
