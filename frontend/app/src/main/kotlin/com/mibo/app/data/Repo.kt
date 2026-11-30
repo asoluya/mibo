@@ -1052,14 +1052,24 @@ class Repo(private val context: Context, private val store: Store) {
         }
     }
 
-    private suspend fun fetchLongTextExtend(id: String, mid: String): JSONObject? {
+    /**
+     * extend 三级通道（容器 extend → 移动端 extend → 桌面 longtext），按 [accept]
+     * 逐级验内容：某一级回的是截断版冒充的「假全文」时不停在那一级，继续下一级；
+     * 都不过则回第一级的原始结果，交给调用方按自己的口径处置（与旧行为一致）。
+     * 默认 [accept] 只看非空，保持既有调用方的行为不变。
+     */
+    private suspend fun fetchLongTextExtend(
+        id: String,
+        mid: String,
+        accept: (String) -> Boolean = { it.isNotBlank() },
+    ): JSONObject? {
         val containerExt = try {
             containerGet("statuses/extend", mapOf("id" to id))
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             null
         }
-        if (extractExtendLongContent(containerExt).isNotBlank()) return containerExt
+        if (accept(extractExtendLongContent(containerExt))) return containerExt
 
         val cookieStr = cookie()
         if (!cookieStr.isNullOrBlank()) {
@@ -1069,7 +1079,7 @@ class Repo(private val context: Context, private val store: Store) {
                 if (e is CancellationException) throw e
                 null
             }
-            if (extractExtendLongContent(mobileExt).isNotBlank()) return mobileExt
+            if (accept(extractExtendLongContent(mobileExt))) return mobileExt
         }
 
         val deskCookie = desktopCookieOrNull()
@@ -1084,7 +1094,7 @@ class Repo(private val context: Context, private val store: Store) {
                 if (e is CancellationException) throw e
                 null
             }
-            if (extractExtendLongContent(deskExt).isNotBlank()) return deskExt
+            if (accept(extractExtendLongContent(deskExt))) return deskExt
         }
         return containerExt
     }
@@ -1100,17 +1110,18 @@ class Repo(private val context: Context, private val store: Store) {
         if (id.isBlank()) return null
         var payload: JSONObject? = null
         var content = ""
-        // 某一级通道回来的若不比手里这份截断版更长，说明它给的也是截断版，弃掉继续下一级；
-        // 留 8 字余量抵消两边 HTML 渲染（表情图/实体）的长度差。
-        fun usable(c: String): Boolean =
-            c.isNotBlank() && stripHtml(c).length > status.plainText.length + 8
+        // 某一级通道回来的若是截断版冒充的「假全文」，弃掉继续下一级。判别走
+        // isGenuineFullText 的形态判别（候选带截断尾巴、或剥掉尾巴后不比手里这份长），
+        // 不再用「须长出 8 字」的长度余量——真全文离截断处只差几个字时会被余量误杀，
+        // 表现就是点「展开全文」恒报加载失败。
+        fun usable(c: String): Boolean = isGenuineFullText(c, status.textHtml)
         fun rejectIfFake(stage: String) {
             if (content.isNotBlank() && !usable(content)) {
                 content = ""
                 payload = null
             }
         }
-        val ext = fetchLongTextExtend(id, status.mid)
+        val ext = fetchLongTextExtend(id, status.mid) { c -> usable(c) }
         if (ext != null) {
             content = extractExtendLongContent(ext)
             if (content.isNotBlank()) payload = ext.optJSONObject("data") ?: ext
@@ -2188,7 +2199,8 @@ class Repo(private val context: Context, private val store: Store) {
         val payload = ext.optJSONObject("data") ?: ext
         fun swap(current: Status, content: String, holder: JSONObject): Status {
             if (content.isBlank()) return current
-            if (stripHtml(content).length <= current.plainText.length + 8) return current
+            // 与补拉同一套形态判别：截断版冒充的过不了，真全文只长几个字也不误杀。
+            if (!isGenuineFullText(content, current.textHtml)) return current
             val urlStruct = holder.optJSONArray("url_struct")
                 ?: holder.optJSONObject("longText")?.optJSONArray("url_struct")
             val topicStruct = holder.optJSONArray("topic_struct")

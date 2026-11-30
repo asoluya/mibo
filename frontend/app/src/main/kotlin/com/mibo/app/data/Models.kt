@@ -871,11 +871,10 @@ data class Status(
             var longContent = longTextObj?.str("longTextContent")?.takeIf { it.isNotBlank() }
             // 服务端偶尔把截断版正文原样塞进 longTextContent（与 text 等长），只认非空就会
             // 把截断版当全文、再也不补拉（转发链长文在详情页只剩前半截）。标了长文时，
-            // longTextContent 必须比截断版更长才算真全文，否则按全文未到手处理。
+            // 用 isGenuineFullText 判别：候选还带截断尾巴、或剥掉尾巴后不比截断版长，
+            // 都按全文未到手处理；只长几个字的真全文不再被长度门槛误杀。
             if (longContent != null && longTextFlag) {
-                val fullPlainLen = stripHtml(longContent).length
-                val truncatedPlainLen = stripHtml(stripServerTruncationMarker(serverText)).length
-                if (fullPlainLen <= truncatedPlainLen) {
+                if (!isGenuineFullText(longContent, serverText)) {
                     longContent = null
                 }
             }
@@ -1528,6 +1527,39 @@ private fun stripServerTruncationMarker(html: String): String {
         "",
     )
     return withoutExpand.trimEnd { it == '\u200b' || it == '.' || it == '…' || it.isWhitespace() }
+}
+
+/** 服务端截断尾巴的另一种形态：正文以 `<span class="expand">展开</span>` 收尾（容忍其后零宽/空白）。 */
+private val ExpandSpanTailRegex = Regex(
+    """<span[^>]*class="expand"[^>]*>.*?</span>[\s\u200B\uFEFF]*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * 截断版正文的纯文本基线：把尾部的截断家具（「展开」span、「全文」锚点、截断省略号）
+ * 都剥掉再量长度，免得家具本身的字符数混进长短比较。
+ */
+private fun truncatedBodyPlain(truncated: String): String {
+    val body = stripServerTruncationMarker(truncated)
+        .replace(TrailingFullTextAnchorRegex, "")
+    return stripHtml(body)
+        .trimEnd { it == '.' || it == '…' || it == '\u200b' || it == '\ufeff' || it.isWhitespace() }
+}
+
+/**
+ * 候选文本是不是真全文。服务端会把截断版原样塞进 longTextContent 冒充全文，
+ * 以往靠「必须比截断版长出 N 字」防它，但真全文离截断处只差几个字时会被误杀
+ * （信息流点「展开全文」恒报加载失败就是这一类）。改用形态判别：
+ * 1. 候选自身还带着截断尾巴（尾部「全文」锚点或「展开」span）→ 必是截断版，假；
+ * 2. 两边都剥掉截断家具后，候选纯文本必须严格长于截断版基线——假全文与截断版
+ *    等长，过不了这一关；真全文哪怕只多一个字也算数。
+ */
+internal fun isGenuineFullText(candidate: String, truncated: String): Boolean {
+    if (candidate.isBlank()) return false
+    if (TrailingFullTextAnchorRegex.containsMatchIn(candidate)) return false
+    if (ExpandSpanTailRegex.containsMatchIn(candidate)) return false
+    val candidatePlain = stripHtml(stripServerTruncationMarker(candidate)).trim()
+    return candidatePlain.length > truncatedBodyPlain(truncated).length
 }
 
 internal fun enrichSuperTopicLinks(textHtml: String, urlStruct: JSONArray?): String {

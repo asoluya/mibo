@@ -1200,7 +1200,11 @@ private fun FoldableWeiboText(
     }
     WeiboText(
         html = fullHtml ?: when {
-            folding -> if (hasFolded) folded!! else status.textHtml
+            // 折叠时若直接渲染带「全文」尾链的 textHtml（服务端 HTML 路径没有折叠版，
+            // 尾链是锚点形态、「展开」span 的防重复处理盖不住），WeiboText 再叠一个
+            // 「展开全文」就会出现两个入口。与详情页同口径先摘尾链，只留「展开全文」
+            // 一个入口，点它就地补拉。
+            folding -> if (hasFolded) folded!! else stripTrailingFullTextLink(status.textHtml)
             detailPending -> stripTrailingFullTextLink(status.textHtml)
             else -> status.textHtml
         },
