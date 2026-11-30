@@ -981,7 +981,12 @@ data class Status(
             // 全文未到手时，正文尾部必须留一个「全文」入口，且一律归一到 /status/<本条id>：
             // 服务端自带的尾链形态不一（t.cn 短链、m.weibo.cn/status/<mid> 等），不归一的话
             // t.cn 形态点开会被短链兜底送进 WebView 撞登录墙。
-            val htmlText = if (longTextFlag && longContent == null) {
+            // 但入口只在有真实截断证据时才留：服务端会给并没截断的长文也打 isLongText
+            // 标记（正文完整下发、结尾是媒体链接），仅凭标记补尾链会造出一个假按钮——
+            // 补拉拿回的还是同一份正文，只会被判假全文、永远消不掉。
+            val pendingLongText = longTextFlag && longContent == null &&
+                hasTruncationEvidence(serverText, htmlTextBase)
+            val htmlText = if (pendingLongText) {
                 normalizeFullTextLink(htmlTextBase, id)
             } else {
                 htmlTextBase
@@ -1023,7 +1028,7 @@ data class Status(
                 visibility = parseStatusVisibility(o),
                 isLongText = longTextFlag || foldedHtml != null,
                 foldedTextHtml = foldedHtml,
-                longTextPending = longTextFlag && longContent == null,
+                longTextPending = pendingLongText,
             )
         }
     }
@@ -1560,6 +1565,54 @@ internal fun isGenuineFullText(candidate: String, truncated: String): Boolean {
     if (ExpandSpanTailRegex.containsMatchIn(candidate)) return false
     val candidatePlain = stripHtml(stripServerTruncationMarker(candidate)).trim()
     return candidatePlain.length > truncatedBodyPlain(truncated).length
+}
+
+/**
+ * 正文有没有真实截断证据：尾部带「全文」锚点、「展开」span 或截断省略号
+ * （即 [stripServerTruncationMarker] 识别的那几种截断尾巴）。服务端对长文统一
+ * 打 isLongText 标记，其中一部分正文根本没被截断（完整下发、结尾是媒体链接
+ * 之类），仅凭标记判断会给它们造出假的待补状态。
+ */
+private fun hasTruncationEvidence(serverText: String, html: String): Boolean {
+    if (TrailingFullTextAnchorRegex.containsMatchIn(html)) return true
+    if (TrailingFullTextAnchorRegex.containsMatchIn(serverText)) return true
+    if (ExpandSpanTailRegex.containsMatchIn(serverText)) return true
+    val tail = serverText.trimEnd { it == '\u200B' || it == '\uFEFF' || it.isWhitespace() }
+    return tail.endsWith("...") || tail.endsWith("…")
+}
+
+private val AnchorElementRegex = Regex(
+    """<a\b[^>]*>.*?</a>""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+)
+
+/** 两边都把锚点连文本整段剥掉后的纯文本：比对时容忍媒体链接等锚点家具的差异。 */
+private fun plainIgnoringLinks(html: String): String {
+    val noLinks = html.replace(AnchorElementRegex, "")
+    return stripHtml(stripServerTruncationMarker(noLinks))
+        .trimEnd { it == '.' || it == '…' || it == '\u200b' || it == '\ufeff' || it.isWhitespace() }
+}
+
+/**
+ * 补拉候选与手里这份是不是同一份完整正文——补拉的第三种结局「已是全文」：
+ * 有真实截断证据的长文被误判待补（证据只是作者自己的省略号标点等）时，补拉
+ * 拿回的就是同一份正文，按 [isGenuineFullText] 判它「不比手里这份长」只会
+ * 误报加载失败、按钮永远消不掉。这里判已完整：候选自身不带截断尾巴，且两边
+ * 剥掉截断家具后的纯文本相同；媒体链接等家具差异再放宽一档，两边连锚点文本
+ * 一起剥掉后正文一致也算。带截断尾巴的候选（服务端拿截断版冒充全文的旧案）
+ * 在尾巴检查处就过不了，不会被误判成已完整。调用方应先把候选按其 url_struct
+ * 格式化成与正文同口径的 HTML 再比，免得短链原文与锚点文本对不上。
+ */
+internal fun isAlreadyCompleteText(candidate: String, current: String): Boolean {
+    if (candidate.isBlank()) return false
+    if (TrailingFullTextAnchorRegex.containsMatchIn(candidate)) return false
+    if (ExpandSpanTailRegex.containsMatchIn(candidate)) return false
+    val candidatePlain = truncatedBodyPlain(candidate)
+    if (candidatePlain.isEmpty()) return false
+    if (candidatePlain == truncatedBodyPlain(current)) return true
+    val candidateNoLinks = plainIgnoringLinks(candidate)
+    if (candidateNoLinks.isEmpty()) return false
+    return candidateNoLinks == plainIgnoringLinks(current)
 }
 
 internal fun enrichSuperTopicLinks(textHtml: String, urlStruct: JSONArray?): String {

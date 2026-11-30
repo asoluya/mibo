@@ -365,7 +365,7 @@ class WebStatusParseTest {
               "id": "5370000000000002",
               "mid": "5370000000000002",
               "isLongText": true,
-              "text": "被截断的正文内容"
+              "text": "被截断的正文内容..."
             }
             """.trimIndent(),
         )

@@ -1115,8 +1115,12 @@ class Repo(private val context: Context, private val store: Store) {
         // 不再用「须长出 8 字」的长度余量——真全文离截断处只差几个字时会被余量误杀，
         // 表现就是点「展开全文」恒报加载失败。
         fun usable(c: String): Boolean = isGenuineFullText(c, status.textHtml)
+        // 被判「假全文」弃掉的候选先留着：里面可能混着第三种结局——正文其实已是
+        // 全文，补拉拿回的就是同一份（见函数末尾的已完整判定）。
+        val rejected = ArrayList<Pair<String, JSONObject?>>()
         fun rejectIfFake(stage: String) {
             if (content.isNotBlank() && !usable(content)) {
+                rejected.add(content to payload)
                 content = ""
                 payload = null
             }
@@ -1161,7 +1165,30 @@ class Repo(private val context: Context, private val store: Store) {
             }
         }
         rejectIfFake("mobile")
-        if (content.isBlank()) return null
+        if (content.isBlank()) {
+            // 第三种结局「已是全文」：某一级候选与手里这份是同一份完整正文
+            // （待补是误判：标记假截断漏网、或截断证据只是作者的省略号标点）。
+            // 把候选按其 url_struct 格式化后交回调用方换上，入口随之消失、不再
+            // 报加载失败；带截断尾巴的假候选在 isAlreadyCompleteText 里过不了，
+            // 仍回 null 走原来的失败提示。
+            for ((raw, pl) in rejected) {
+                val uStruct = pl?.optJSONArray("url_struct")
+                    ?: pl?.optJSONObject("longText")?.optJSONArray("url_struct")
+                val tStruct = pl?.optJSONArray("topic_struct")
+                    ?: pl?.optJSONObject("longText")?.optJSONArray("topic_struct")
+                val formatted = enrichSuperTopicLinks(
+                    formatContainerTextToHtml(raw, uStruct, tStruct),
+                    uStruct,
+                )
+                if (!isAlreadyCompleteText(formatted, status.textHtml)) continue
+                if (longTextCache[id] == null) {
+                    if (longTextCache.size > 200) longTextCache.clear()
+                    longTextCache[id] = JSONObject().put("longTextContent", raw)
+                }
+                return formatted
+            }
+            return null
+        }
         if (longTextCache[id] == null) {
             if (longTextCache.size > 200) longTextCache.clear()
             longTextCache[id] = JSONObject().put("longTextContent", content)
