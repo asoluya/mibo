@@ -197,6 +197,7 @@ import com.mibo.app.data.VideoQuality
 import com.mibo.app.data.WEIBO_PROFILE_EDIT_URL
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.MiboPredictiveBackHandler
+import com.mibo.app.ui.ImageExitLandedProgress
 import com.mibo.app.ui.ImageOrigins
 import com.mibo.app.ui.LocalImageOrigins
 import com.mibo.app.ui.LocalBackdrop
@@ -263,6 +264,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -611,7 +613,9 @@ fun ImageViewerScreen(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val bgAlpha = progress()
+                    // 退场按重映射后的绘制进度走：落位线处黑底恰好归零，
+                    // 不在条目移除那一帧留下 0.04 的整屏亮度台阶。
+                    val bgAlpha = if (transitionExiting) exitVisualProgress(progress()) else progress()
                     if (bgAlpha > 0f) drawRect(Color.Black, alpha = bgAlpha)
                 },
         )
@@ -1528,15 +1532,18 @@ private fun ZoomableImage(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val exitingNow = transition?.exiting?.invoke() == true
+                    val rawProgress = progress()
+                    // 退场绘制走重映射进度：落位线处画面已到终点，移除帧不跳（见 exitVisualProgress）。
+                    val p = if (exitingNow) exitVisualProgress(rawProgress) else rawProgress
                     if (!isCurrent) {
-                        if (progress() < 1f) {
+                        if (p < 1f) {
                             alpha = 0f
                         } else {
                             settle()
                         }
                         return@graphicsLayer
                     }
-                    val p = progress()
                     val off = transitionOffset()
                     if (p >= 1f && off == Offset.Zero) {
                         settle()
@@ -1554,8 +1561,7 @@ private fun ZoomableImage(
                             val rest = shown()
                             val restPos = if (box != IntSize.Zero && effectiveAspect != null) restPosition() else Offset.Zero
                             val baseOffset = if (isCurrent && !placed && effectiveAspect != null) restPos else offset
-                            val isExiting = transition?.exiting?.invoke() == true
-                            val needsScroll = isExiting &&
+                            val needsScroll = exitingNow &&
                                 box != IntSize.Zero &&
                                 rest.height > box.height + 0.5f &&
                                 (baseOffset - restPos).getDistance() > LongImageScrollEpsilon
@@ -1564,6 +1570,7 @@ private fun ZoomableImage(
                                 thumb = thumb,
                                 aspect = frame.aspects[url] ?: origins.aspectOf(url) ?: thumb?.aspect,
                                 needsScroll = needsScroll,
+                                exiting = exitingNow,
                             )
                         }
                         translationX += off.x
@@ -1582,6 +1589,8 @@ private fun ZoomableImage(
                         val isLong = rest.height > box.height + 0.5f
                         val displayOffset = when {
                             isCurrent && progress() < 1f && transition?.exiting?.invoke() == true -> {
+                                // 与外层同一条重映射进度：长图滚动收尾与窗口收缩在落位线处同时到终点。
+                                val exitP = exitVisualProgress(progress())
                                 val host = frame.host
                                 val hasTargetThumb = !frame.zoomed && (
                                     (host != null && origins.boundsOf(url, host, density.density) != null) ||
@@ -1591,7 +1600,7 @@ private fun ZoomableImage(
                                     isLong &&
                                     (baseOffset - restPos).getDistance() > LongImageScrollEpsilon
                                 if (hasTargetThumb && needsScroll) {
-                                    val tScroll = longImageScrollFactor(1f - progress(), needsScroll = true)
+                                    val tScroll = longImageScrollFactor(1f - exitP, needsScroll = true)
                                     Offset(
                                         lerp(baseOffset.x, restPos.x, tScroll),
                                         lerp(baseOffset.y, restPos.y, tScroll),
@@ -2367,6 +2376,23 @@ private const val LongImageScrollEnd = 0.72f
 private const val LongImageShrinkStart = 0.18f
 
 /**
+ * 退场绘制进度：把落位线（[ImageExitLandedProgress]）以上的原始进度重映射为完整的 1→0。
+ * 条目在原始进度 0.04 时就被移除（解锁优先，见 Nav 的落位 watcher），若按原始进度绘制，
+ * 移除前最后一帧的窗口还差 4% 跨度、圆角还差 4%、黑底还剩 0.04，全部要在移除那一帧
+ * 一步归零——就是落位顿感的来源。重映射后弹簧走到落位线时画面已严格等于缩略图终点
+ * （窗口、圆角、黑底全对齐），移除帧无任何属性突变；代价只是全程速度均匀放大 1/0.96，
+ * 无感。解锁时点仍按原始进度判定，不受影响。仅退场用，进场仍走原始进度。
+ */
+private fun exitVisualProgress(raw: Float): Float =
+    ((raw - ImageExitLandedProgress) / (1f - ImageExitLandedProgress)).coerceIn(0f, 1f)
+
+/**
+ * 退场圆角接入行程：静止态是方角（settle 不裁剪），等比圆角在退场第一帧不能直接跳到
+ * 满值，故在 shrink 的前这一段内平滑接入，之后全程按窗口/缩略图宽度比等比走。
+ */
+private const val ExitRadiusBlendSpan = 0.25f
+
+/**
  * 长图退场（[exitProgress] 0→1）滚动阶段进度：平滑滚动到缩略图对应的中心裁切位置，
  * 与外层动画曲线保持一致不额外叠加缓动，避免在起始段跑得过快。
  */
@@ -2421,6 +2447,7 @@ private fun GraphicsLayerScope.openFrame(
     thumb: ThumbBounds?,
     aspect: Float?,
     needsScroll: Boolean = false,
+    exiting: Boolean = false,
 ) {
     if (size.width <= 0f || size.height <= 0f) {
         settle()
@@ -2448,6 +2475,7 @@ private fun GraphicsLayerScope.openFrame(
         startScale = 1f,
         trans = trans,
         shrink = shrink,
+        exiting = exiting,
     )
 }
 
@@ -2458,12 +2486,22 @@ private fun GraphicsLayerScope.applyThumbReturnFrame(
     startScale: Float,
     trans: Offset,
     shrink: Float,
+    exiting: Boolean = false,
 ) {
     val cover = max(source.width / rest.width, source.height / rest.height)
     val curScale = lerp(startScale, cover, shrink).coerceAtLeast(0.001f)
     val destW = lerp(size.width * startScale, source.width, shrink)
     val destH = lerp(size.height * startScale, source.height, shrink)
-    val radius = lerp(0f, cornerRadius, shrink) / curScale
+    val radius = if (exiting) {
+        // 退场圆角：半径随窗口宽度与缩略图宽度的比值等比缩放——飞行帧的相对圆度
+        // 全程与缩略图一致，落位（shrink=1）时恰好是缩略图圆角真值，不在收尾集中出现。
+        // 开头一段是接入行程：静止态为方角，半径从 0 平滑接入等比轨迹（见 ExitRadiusBlendSpan）。
+        val widthRatio = if (source.width > 0f) destW / source.width else 1f
+        val blend = (shrink / ExitRadiusBlendSpan).coerceIn(0f, 1f)
+        cornerRadius * widthRatio * blend / curScale
+    } else {
+        lerp(0f, cornerRadius, shrink) / curScale
+    }
     alpha = 1f
     if (rest.height > size.height + 0.5f) {
         val destLeft = size.width / 2f + trans.x - destW / 2f
@@ -2483,9 +2521,16 @@ private fun GraphicsLayerScope.applyThumbReturnFrame(
         scaleY = curScale
         translationX = trans.x
         translationY = trans.y
+        // 退场时窗口不得超出图片自身的范围：窗口尺寸是整屏→格子的插值，图片尺寸是
+        // rest→格子的插值，非驱动维上窗口长期比图片大一截，窗口的圆角悬在图片之外、
+        // 咬不到图片的角——圆度只在最后一段行程才突然出现（落位顿感的主因）。
+        // 把窗口收进图片范围后，四角从第一帧起就咬合，圆角才谈得上全程等比。
+        // 落位（shrink=1）时两组值严格相等，终点不变。进场维持原窗口。
+        val winW = if (exiting) min(destW, rest.width * curScale) else destW
+        val winH = if (exiting) min(destH, rest.height * curScale) else destH
         shape = CenteredWindow(
-            width = destW / curScale,
-            height = destH / curScale,
+            width = winW / curScale,
+            height = winH / curScale,
             radius = radius,
         )
     }

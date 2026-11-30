@@ -81,8 +81,11 @@ private const val ExpandExitLandedProgress = 0.04f
  * black backdrop is 96% gone, and a thumbnail-less exit is down to a 4%-alpha fade, so
  * removing the entry here unlocks the list at ≈0.26s instead of ≈0.61s. The spring
  * itself is untouched: it still runs while the picture is visibly travelling.
+ * Internal rather than private: the viewer's visual layer (MediaScreens.kt) maps its
+ * drawn progress against this same line, so the frame it draws reaches the thumbnail's
+ * exact end state at the moment of removal instead of cutting the last 4% in one frame.
  */
-private const val ImageExitLandedProgress = 0.04f
+internal const val ImageExitLandedProgress = 0.04f
 
 /**
  * The viewer's own growth out of a thumbnail and back into it. Both ways run at the same rate:
