@@ -481,8 +481,23 @@ fun MiboPredictiveBackHandler(nav: NavState) {
             return@PredictiveBackHandler
         }
 
-        // 跟手轨迹恒定开启（原预测性返回设置已去掉）：图片页与卡片详情返回都跟手。
-        val trackFinger = entry.growsFromImage || entry.expand
+        // 图片查看器不跟手（用户裁决）：预测性手势在这里只负责「提交返回」这一个
+        // 决定——手势进行中既不把 event.progress 压进 entry.progress，也不把手指
+        // 轨迹压进 entry.offset，画面纹丝不动；系统判定提交（事件流正常收完）才调
+        // pop()，退场由 pop 自己那条大图缩回小图的弹簧自主播完；手势中途取消
+        // （事件流抛 CancellationException）时页面从没动过，无需回弹，取消原样
+        // 透传。详情页（expand）与滑页路由的跟手路径在下面原样保留，不走此分支。
+        if (entry.growsFromImage) {
+            events.collect { }
+            if (nav.stack.lastOrNull() === entry && !entry.exiting) {
+                nav.pop()
+            }
+            return@PredictiveBackHandler
+        }
+
+        // 跟手轨迹恒定开启（原预测性返回设置已去掉）：卡片详情返回跟手；
+        // 图片查看器已在上面摘掉手势驱动，滑页路由只跟进度、不跟轨迹。
+        val trackFinger = entry.expand
         val dragTracker = if (trackFinger) PredictiveBackDragTracker() else null
         var lastProgress = 1f
         var moved = false
