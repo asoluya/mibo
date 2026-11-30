@@ -489,10 +489,11 @@ class NavState {
                 launch {
                     entry.progress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(
-                            millis,
-                            easing = if (expand) FastOutSlowInEasing else ExpandEasing,
-                        ),
+                        // The way back runs on the same curve as the way in. The card exit used
+                        // to take FastOutSlowIn: it hesitates off the mark, rushes the middle and
+                        // brakes into the card, which read as the return landing stiffly.
+                        // ExpandEasing leaves at once and spends its tail settling in.
+                        animationSpec = tween(millis, easing = ExpandEasing),
                     )
                 }
                 if (expand) {
