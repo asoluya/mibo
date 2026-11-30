@@ -72,6 +72,8 @@ object ContainerApi {
         val pic: PicDiscovery,
         val livephoto: PicDiscovery?,
         val video: PicDiscovery?,
+        /** multidiscovery 根部下发的水印 JSON（本账号专属，含 nick/uid），video 上传透传用。 */
+        val watermark: String = "",
     )
 
     /**
@@ -486,6 +488,13 @@ object ContainerApi {
         )
     }
 
+    /**
+     * multidiscovery 根部的 `watermark` 字段：服务端按账号下发的水印 JSON 串
+     * （真机探针 2026-11-30 确有此字段，形如 {"logo":1,...,"nick":"@…","url":"weibo.com/u/<uid>"}）。
+     * video 的 init/分片要带 watermark 时以这串为准，不用本地猜测值。
+     */
+    internal fun parseDiscoveryWatermark(root: JSONObject): String = root.str("watermark")
+
     internal fun parseUploadInit(
         root: JSONObject,
         fallbackUploadUrl: String,
@@ -562,6 +571,7 @@ object ContainerApi {
             pic = parsePicDiscovery(root),
             livephoto = parseLivephotoDiscovery(root),
             video = parseVideoDiscovery(root),
+            watermark = parseDiscoveryWatermark(root),
         )
         picDiscoveryCache = PicDiscoveryCache(uid = uid, fetchedAtMs = now, info = info)
         return info
@@ -692,21 +702,34 @@ object ContainerApi {
             gsid = gsid,
             aid = resolvedAid,
             includeGsid = true,
-            includeSource = false,
+            // video 的 init 落在 fileplatform 系主机：该服务的鉴权按 (source, 登录态)
+            // 定位应用与用户，已知调用方（网页 multi-uploader、开放平台文件接口、本
+            // 服务的分片请求）都带 source；v1.93/1.94 的 init 唯独漏了它，真机回
+            // 20304「auth faild!」（v1.95）。pic/livephoto 的 init 在 unistore 系、
+            // 靠 gsid+s+from 识别，保持不带 source 的原口径。
+            includeSource = mediaType == "video",
         ).apply {
             put("type", mediaType)
             put("check", md5Hex)
             put("name", fileName)
             put("length", source.length.toString())
             put("mediaprops", initProps)
-            // 统一文件服务文档口径：video 的 init 额外带 createtype（v1.94）。
-            if (mediaType == "video") put("createtype", "localfile")
+            if (mediaType == "video") {
+                // 统一文件服务文档口径：video 的 init 额外带 createtype（v1.94）。
+                put("createtype", "localfile")
+                // 与 MSS 分片同口径补显式 uid（分片一直有、init 一直漏）。
+                put("uid", uid)
+                // watermark 透传 discovery 根部按账号下发的 JSON（v1.95），
+                // 服务端没下发时不带此参数。
+                if (discoverySet.watermark.isNotBlank()) put("watermark", discoverySet.watermark)
+            }
         }
         if (mediaType == "video") {
             ProbeLog.appendText(
                 "upload_init_request",
                 "type=$mediaType name=$fileName length=${source.length} check=$md5Hex " +
-                    "init=${discovery.initUrl.substringBefore('?')} mediaprops=$initProps createtype=localfile",
+                    "init=${discovery.initUrl.substringBefore('?')} mediaprops=$initProps createtype=localfile " +
+                    "source=$SHARE_SOURCE uid=$uid watermarkLen=${discoverySet.watermark.length}",
             )
         }
         val plan = try {
@@ -772,10 +795,11 @@ object ContainerApi {
                     uploadQuery["media_id"] = plan.mediaId
                     uploadQuery["upload_protocol"] = plan.uploadProtocol
                     if (mediaType == "video") {
-                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）。
+                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）；
+                        // watermark 改透传 discovery 下发值，缺失才回退 "0"（v1.95）。
                         uploadQuery["createtype"] = "localfile"
                         uploadQuery["raw_md5"] = md5Hex
-                        uploadQuery["watermark"] = "0"
+                        uploadQuery["watermark"] = discoverySet.watermark.ifBlank { "0" }
                     }
                     plan.uploadUrl
                 }
@@ -799,10 +823,11 @@ object ContainerApi {
                     uploadQuery["file_source"] = "9"
                     uploadQuery["mediaprops"] = sendProps
                     if (mediaType == "video") {
-                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）。
+                        // docs/01 §5.2 分片协议：视频额外带这三项（v1.94）；
+                        // watermark 改透传 discovery 下发值，缺失才回退 "0"（v1.95）。
                         uploadQuery["createtype"] = "localfile"
                         uploadQuery["raw_md5"] = md5Hex
-                        uploadQuery["watermark"] = "0"
+                        uploadQuery["watermark"] = discoverySet.watermark.ifBlank { "0" }
                     }
                     plan.uploadUrl
                 }

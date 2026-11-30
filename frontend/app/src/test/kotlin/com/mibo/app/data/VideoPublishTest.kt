@@ -38,6 +38,26 @@ class VideoPublishTest {
     }
 
     @Test
+    fun parseDiscoveryWatermarkReadsRootField() {
+        // 形状照真机探针（2026-11-30）的 multidiscovery 根字段，nick/uid 为测试值。
+        val root = JSONObject(
+            """
+            {
+              "video": {"init_url": "https://u.example/init"},
+              "watermark": "{\"logo\":1,\"version\":1,\"markpos\":1,\"nick\":\"@测试\",\"url\":\"weibo.com/u/1234567890\"}"
+            }
+            """.trimIndent(),
+        )
+        assertEquals(
+            "{\"logo\":1,\"version\":1,\"markpos\":1,\"nick\":\"@测试\",\"url\":\"weibo.com/u/1234567890\"}",
+            ContainerApi.parseDiscoveryWatermark(root),
+        )
+        // 缺失时回退空串（调用方据此决定不带参数/回退默认值）。
+        assertEquals("", ContainerApi.parseDiscoveryWatermark(JSONObject("""{"pic": {}}""")))
+        assertEquals("", ContainerApi.parseDiscoveryWatermark(JSONObject("""{"watermark": null}""")))
+    }
+
+    @Test
     fun chunkMathCoversExactRemainderAndEmpty() {
         val chunk = 4 * 1024 * 1024
         assertEquals(0L, ContainerApi.chunkCount(0, chunk))
