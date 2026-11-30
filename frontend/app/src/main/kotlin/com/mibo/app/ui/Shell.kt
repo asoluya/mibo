@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -86,6 +88,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -2281,6 +2284,13 @@ fun FloatingBottomBar(
         // 所以放大时左右边距按 barSideMarginDp 让出空间，间隔恒 12dp、永不重叠。
         val barScale = App.settings.barScale
         val sideMargin = barSideMarginDp(maxWidth.value, barScale)
+        // 底栏横滑切换（v1.99）：在胶囊条目行上按住左右滑，手指下条目实时高亮，
+        // 抬手落在哪个条目就打开哪个。结算走与点击完全相同的回调（下方 onActivate），
+        // 滑动期间条目的视觉选中态由 swipeHover 覆盖（见 FloatingTabItem.highlightOverride），
+        // 无障碍语义仍报真实选中项。展开圆钮在胶囊之外，不纳入横滑。
+        val swipeHover = remember { mutableStateOf<Int?>(null) }
+        val settleTab by rememberUpdatedState(onTab)
+        val settleSearch by rememberUpdatedState(onSearch)
         ScaledBarDensity(barScale) {
         FloatingNavigationBar(
             horizontalOutSidePadding = (sideMargin / barScale).dp,
@@ -2300,6 +2310,19 @@ fun FloatingBottomBar(
             defaultWindowInsetsPadding = false,
         ) {
             Row(
+                modifier = Modifier.bottomBarSwipeSelect(
+                    itemCount = 3,
+                    onHoverChange = { swipeHover.value = it },
+                    onActivate = { index ->
+                        // 与三项各自的 onClick 一一对应（行内顺序：消息、微博、搜索），
+                        // 搜索是动作项，滑停在它上面松手与点它完全相同。
+                        when (index) {
+                            0 -> settleTab(1)
+                            1 -> settleTab(0)
+                            else -> settleSearch()
+                        }
+                    },
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -2311,6 +2334,7 @@ fun FloatingBottomBar(
                     icon = MiboIcons.MessagesOutline,
                     selectedIcon = MiboIcons.MessagesFilled,
                     label = "消息",
+                    highlightOverride = swipeHover.value?.let { it == 0 },
                     modifier = Modifier.testTag("bottom_tab_messages"),
                 )
                 FloatingTabItem(
@@ -2319,6 +2343,7 @@ fun FloatingBottomBar(
                     icon = MiboIcons.FeedOutline,
                     selectedIcon = MiboIcons.FeedFilled,
                     label = "微博",
+                    highlightOverride = swipeHover.value?.let { it == 1 },
                     modifier = Modifier.testTag("bottom_tab_feed"),
                 )
                 // 胶囊内顺序：消息、微博、搜索（「我的」已拆到右侧独立圆钮）。搜索是动作不是 Tab，点了切到微博页并打开搜索面板。
@@ -2328,6 +2353,7 @@ fun FloatingBottomBar(
                     icon = MiuixIcons.Search,
                     selectedIcon = MiuixIcons.Search,
                     label = "搜索",
+                    highlightOverride = swipeHover.value?.let { it == 2 },
                     modifier = Modifier.testTag("bottom_tab_search"),
                 )
             }
@@ -2357,6 +2383,77 @@ fun FloatingBottomBar(
 }
 
 /**
+ * 底栏条目行横滑选择（v1.99）：在 Initial pass 观察手势——普通点按一概不碰（不消费
+ * 任何变化），条目自身的 combinedClickable 照常结算；一旦横向位移过 touch slop 且
+ * 横向占优，本手势接管：后续变化全部在 Initial pass 消费（条目的待发 click 会因
+ * up 被消费而自行取消，一次手势只结算一次），手指下条目经 [onHoverChange] 实时
+ * 高亮；抬手时落点仍在某条目内才以该条目 [onActivate] 结算，落在条目间隙、行外
+ * 或纵向滑出条目行都不动作。快速甩动不看速度、只按最终落点结算。
+ *
+ * 条目几何与行内排布同源：每项等宽，项间 [itemGap] 间隔（与 Row 的 spacedBy 一致）。
+ */
+private fun Modifier.bottomBarSwipeSelect(
+    itemCount: Int,
+    itemGap: Dp = 4.dp,
+    onHoverChange: (Int?) -> Unit,
+    onActivate: (Int) -> Unit,
+): Modifier = pointerInput(itemCount) {
+    val gapPx = itemGap.toPx()
+    // 位置 → 条目序号：x 落在某条目的横向区间且 y 仍在行高内才算中；
+    // 间隙与行外一律 null（不高亮、不结算）。
+    fun itemIndexAt(position: Offset, width: Int, height: Int): Int? {
+        if (position.x < 0f || position.x > width || position.y < 0f || position.y > height) {
+            return null
+        }
+        val itemWidth = (width - gapPx * (itemCount - 1)) / itemCount
+        if (itemWidth <= 0f) return null
+        for (index in 0 until itemCount) {
+            val start = index * (itemWidth + gapPx)
+            if (position.x >= start && position.x <= start + itemWidth) return index
+        }
+        return null
+    }
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var dragging = false
+        var hover: Int? = null
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                if (dragging) {
+                    change.consume()
+                    val target = itemIndexAt(change.position, size.width, size.height)
+                    if (hover != null) onHoverChange(null)
+                    if (target != null) onActivate(target)
+                }
+                break
+            }
+            if (!dragging) {
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                if (abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
+                    dragging = true
+                    change.consume()
+                    hover = itemIndexAt(change.position, size.width, size.height)
+                    onHoverChange(hover)
+                }
+                // 未过 slop 或纵向占优：什么都不消费，点按/其余手势照旧。
+            } else {
+                change.consume()
+                val next = itemIndexAt(change.position, size.width, size.height)
+                if (next != hover) {
+                    hover = next
+                    onHoverChange(next)
+                }
+            }
+        }
+        // 手势被系统取消等异常路径下高亮可能残留，统一清掉（正常抬手已在上面清过，幂等）。
+        if (hover != null) onHoverChange(null)
+    }
+}
+
+/**
  * 悬浮底栏的普通 Tab 项（仅图标，文字只作无障碍描述）。自绘；未选色用
  * FloatingNavigationBarDefaults.UnselectedAlpha 的透明度约定。
  */
@@ -2368,11 +2465,15 @@ private fun FloatingTabItem(
     icon: ImageVector,
     selectedIcon: ImageVector,
     label: String,
+    // 底栏横滑期间的视觉高亮覆盖（v1.99）：非 null 时图标/tint 按它画，
+    // 让用户预知松手会打开哪个；无障碍语义仍用真实的 selected，不受覆盖影响。
+    highlightOverride: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
+    val shownSelected = highlightOverride ?: selected
     // 选中项图标与文字都按强调色（与顶栏分段一致，参考微信底栏选中即变色）。
-    val tint = if (selected) {
+    val tint = if (shownSelected) {
         colorScheme.primary
     } else {
         colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.UnselectedAlpha)
@@ -2394,7 +2495,7 @@ private fun FloatingTabItem(
     ) {
         // 底栏只留图标不留文字（用户 2026-11-29 定）；label 只作无障碍描述。
         Image(
-            imageVector = if (selected) selectedIcon else icon,
+            imageVector = if (shownSelected) selectedIcon else icon,
             contentDescription = label,
             modifier = Modifier.size(26.dp),
             colorFilter = ColorFilter.tint(tint),
