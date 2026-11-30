@@ -321,6 +321,10 @@ class SearchResultsState(
         discoverState?.clearEditing()
         App.settings.pushSearchHistory(q)
         resetAllTabs()
+        // 每次新搜索都从默认分类（微博）开始：分类只在一次结果会话内由 selectTab
+        // 切换，不跨搜索保留。否则在结果页切过「用户」后，从热搜页/历史/联想点词
+        // 进来的下一次搜索会跟着停在「用户」，与点词入口无关的类型被串带过来。
+        tab = SearchTab.Weibo
         submitted = q
         // 「加载中」要在这一次组合里就摆上：结果容器下一帧才读得到 loading，
         // 否则会先按「已有数据」把结果推上来，再被转圈打断。

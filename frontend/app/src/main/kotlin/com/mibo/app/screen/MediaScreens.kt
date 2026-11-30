@@ -655,6 +655,7 @@ fun ImageViewerScreen(
                     frame = frame,
                     chromeVisible = chrome,
                     onTap = { chrome = !chrome },
+                    onExit = { nav.pop() },
                     onLongPress = { local ->
                         if (!pagePic.isVideo && !saver.saving) {
                             menuPress = pageAnchor + local
@@ -1020,6 +1021,7 @@ private fun ZoomableImage(
     frame: ViewerFrame,
     chromeVisible: Boolean,
     onTap: () -> Unit,
+    onExit: () -> Unit,
     onLongPress: (Offset) -> Unit,
     onFeedback: (String) -> Unit = {},
     onFallbackVideoRoute: () -> Unit = {},
@@ -1798,7 +1800,10 @@ private fun ZoomableImage(
                     if (live.isBlank()) {
                         detectTapGestures(
                             onTap = {
-                                if (hasInlineVideo) handleVideoPageTap() else onTap()
+                                // 静图单击 = 返回（与返回键/✕ 同一个 pop）。detectTapGestures
+                                // 在设有 onDoubleTap 时会等双击窗口过去才报单击，双击缩放
+                                // 不会误触返回；视频页单击仍是播放/暂停，走 handleVideoPageTap。
+                                if (hasInlineVideo) handleVideoPageTap() else onExit()
                             },
                             onDoubleTap = {
                                 if (!hasInlineVideo) {
@@ -1809,7 +1814,9 @@ private fun ZoomableImage(
                         )
                     } else {
                         detectLivePress(
-                            onTap = { onTap() },
+                            // 实况图单击同样是返回：detectLivePress 自己等双击窗口
+                            // 再分发单击/双击，与静图口径一致。
+                            onTap = { onExit() },
                             onDoubleTap = { toggleZoom(it) },
                             onPlay = { playback.onLongPressStart() },
                             onStop = { playback.onLongPressEnd() },
@@ -1818,15 +1825,23 @@ private fun ZoomableImage(
                 }
                 .pointerInput(Unit) {
                     var mode = GestureMode.UNDECIDED
+                    // 竖拖返回的累计位移与触发阈值：只记账、不驱动画面（不跟手）。
+                    var dragExitDy = 0f
+                    val dragExitThresholdPx = 40.dp.toPx()
                     detectZoomAndPan(
                         onStart = {
                             mode = GestureMode.UNDECIDED
+                            dragExitDy = 0f
                             glide.value?.cancel()
                             // 手指已经在滑了，这次按住不算实况。
                             playback.onLongPressEnd()
                         },
                         onRelease = { velocity, taken ->
-                            if (scale < 1f - ZoomEpsilon) {
+                            if (mode == GestureMode.DRAG_EXIT) {
+                                // 竖拖只负责触发：过阈值就走与返回键/✕ 同一个 pop，
+                                // 退场动画自己走完；不过阈值什么都不发生。
+                                if (abs(dragExitDy) > dragExitThresholdPx) onExit()
+                            } else if (scale < 1f - ZoomEpsilon) {
                                 rebound()
                             } else if (taken) {
                                 flingBy(velocity.y)
@@ -1846,10 +1861,14 @@ private fun ZoomableImage(
                                 val longStripScrolls = abs(direction.y) > abs(direction.x) && moved.y != offset.y
                                 if (longStripScrolls) {
                                     mode = GestureMode.ZOOM_PAN
+                                } else if (abs(direction.y) > abs(direction.x) && !isPagerScrolling()) {
+                                    // 未缩放、图本身又滚不动的竖拖：只记账不跟手（画面纹丝
+                                    // 不动），松手过阈值才触发返回（见 onRelease）。长图能滚
+                                    // 的方向仍归滚动，滚到边缘再往外拖才落到这里。
+                                    mode = GestureMode.DRAG_EXIT
+                                    dragExitDy = direction.y - pan.y
                                 } else {
-                                    // 未缩放时拖动不跟手、也不触发关闭（拖拽关闭已按用户裁决
-                                    // 摘除）：手势不接管，水平方向留给分页器，其余方向无响应，
-                                    // 返回只走返回键/✕ 的大图缩小回原位动画。
+                                    // 水平拖动不接管，留给分页器翻页。
                                     mode = GestureMode.PAGER
                                     return@detectZoomAndPan false
                                 }
@@ -1858,6 +1877,11 @@ private fun ZoomableImage(
 
                         when (mode) {
                             GestureMode.PAGER -> false
+                            GestureMode.DRAG_EXIT -> {
+                                // 只累计位移供松手判定，绝不写 scale/offset——不跟手。
+                                dragExitDy += pan.y
+                                true
+                            }
                             GestureMode.ZOOM_PAN -> {
                                 val current = scale
                                 val target = (current * zoom).coerceIn(MinZoom, MaxZoom)
@@ -2307,6 +2331,9 @@ private enum class GestureMode {
     UNDECIDED,
     ZOOM_PAN,
     PAGER,
+
+    /** 未缩放竖拖：只累计位移，松手过阈值触发返回，过程不跟手。 */
+    DRAG_EXIT,
 }
 
 private suspend fun PointerInputScope.detectZoomAndPan(
