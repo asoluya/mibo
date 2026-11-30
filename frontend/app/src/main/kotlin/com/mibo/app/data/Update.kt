@@ -41,16 +41,30 @@ const val UpdateCloudShareCode = "21yb"
 val UpdateCloudShareUrl: String
     get() = "https://$UpdateCloudShareHost/shareweb/#/w/i/$UpdateCloudShareId"
 
+/** 夸克网盘更新通道：与 139 云盘并列的第二个网盘渠道，同样分段存、地址拼出来，落点与 139 一一对应。 */
+const val UpdateQuarkShareHost = "pan.quark.cn"
+const val UpdateQuarkShareId = "b578051889b8"
+const val UpdateQuarkShareCode = "mibo"
+val UpdateQuarkShareUrl: String
+    get() = "https://$UpdateQuarkShareHost/s/$UpdateQuarkShareId"
+
 /**
- * 点「网盘更新」的统一行为（更新弹窗与设置页共用，用户 2026-11-30 令）：
+ * 点「139网盘更新」的统一行为（更新弹窗与设置页共用，用户 2026-11-30 令）：
  * 先把提取码复制到剪贴板并提示，再跳系统浏览器打开分享页，用户到了页面直接粘贴即可。
  */
-fun openCloudShareUpdate(context: Context) {
+fun openCloudShareUpdate(context: Context) =
+    openShareUpdate(context, UpdateCloudShareCode, UpdateCloudShareUrl)
+
+/** 点夸克网盘更新：与 139 渠道同一套行为，只是换成夸克的提取码与分享页。 */
+fun openQuarkShareUpdate(context: Context) =
+    openShareUpdate(context, UpdateQuarkShareCode, UpdateQuarkShareUrl)
+
+private fun openShareUpdate(context: Context, code: String, url: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    clipboard?.setPrimaryClip(ClipData.newPlainText("code", UpdateCloudShareCode))
+    clipboard?.setPrimaryClip(ClipData.newPlainText("code", code))
     App.toast("提取码已复制")
     runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCloudShareUrl))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }.onFailure {

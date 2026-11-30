@@ -82,8 +82,10 @@ import com.mibo.app.data.FeedTabSelection
 import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.UpdateCloudShareCode
+import com.mibo.app.data.UpdateQuarkShareCode
 import com.mibo.app.data.Updater
 import com.mibo.app.data.openCloudShareUpdate
+import com.mibo.app.data.openQuarkShareUpdate
 import com.mibo.app.data.feedTabOptions
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.LocalBackdrop
@@ -519,9 +521,14 @@ private fun LazyListScope.updateSettingsItems(
                 onClick = { scope.launch { App.checkUpdate(manual = true) } },
             )
             ArrowPreference(
-                title = "网盘更新",
+                title = "139网盘更新",
                 summary = "点按复制提取码并打开 139 云盘 · 提取码 $UpdateCloudShareCode",
                 onClick = { openCloudShareUpdate(context) },
+            )
+            ArrowPreference(
+                title = "夸克网盘更新",
+                summary = "点按复制提取码并打开夸克网盘 · 提取码 $UpdateQuarkShareCode",
+                onClick = { openQuarkShareUpdate(context) },
             )
             SwitchPreference(
                 checked = state.autoCheckUpdate,

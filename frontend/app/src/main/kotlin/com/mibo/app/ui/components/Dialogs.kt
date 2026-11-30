@@ -33,7 +33,9 @@ import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.UpdateCloudShareCode
 import com.mibo.app.data.UpdateInfo
+import com.mibo.app.data.UpdateQuarkShareCode
 import com.mibo.app.data.openCloudShareUpdate
+import com.mibo.app.data.openQuarkShareUpdate
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -149,9 +151,11 @@ private fun formatSize(bytes: Long): String {
 /**
  * 更新提示。release notes 按 Markdown 渲染，可能有几十行，正文自己滚动、封顶 260dp，别把按钮顶出屏幕。
  * 两个下载通道并列：「GitHub更新」在弹窗内拉取 release 的 APK 并调起安装请求，不跳转浏览器；
- * 「网盘更新」点一下先把提取码复制到剪贴板并提示，再跳浏览器打开 139 云盘分享页
+ * 「139网盘更新」点一下先把提取码复制到剪贴板并提示，再跳浏览器打开 139 云盘分享页
  * （[openCloudShareUpdate]，地址与提取码是 Update.kt 里的常量，弹窗与设置页共用一份），
  * 提取码在按钮上方明示、点它也能单独复制。
+ * 夸克网盘是并列的第二个网盘渠道（[openQuarkShareUpdate]），同样的交互：自己的提取码行
+ * 明示在按钮上方、点它单独复制，按钮在原按钮栏下方单独一行。
  * 没有「稍后 / 跳过本次更新」：关弹窗走点外面或返回手势，关掉就是本次不更新，不留跳过记录。
  */
 @Composable
@@ -326,7 +330,7 @@ fun UpdateDialog(
                         )
                     }
                     Row(
-                        // 提取码明示在按钮上方：点「网盘更新」会复制这个码并打开分享页；
+                        // 提取码明示在按钮上方：点「139网盘更新」会复制这个码并打开分享页；
                         // 点这一行只单独复制提取码，不跳转。
                         modifier = Modifier
                             .fillMaxWidth()
@@ -343,9 +347,26 @@ fun UpdateDialog(
                             color = MiuixTheme.colorScheme.onBackgroundVariant,
                         )
                     }
+                    Row(
+                        // 夸克渠道的提取码行，与 139 那行同款：点它只单独复制夸克提取码，不跳转。
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = textMargin, end = textMargin, top = 4.dp)
+                            .clickable {
+                                copyToClipboard("code", UpdateQuarkShareCode)
+                                App.toast("提取码已复制")
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "夸克提取码：$UpdateQuarkShareCode",
+                            fontSize = 14.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                    }
                     DialogButtonBar(
                         negative = DialogButtonBarAction(
-                            text = "网盘更新",
+                            text = "139网盘更新",
                             onClick = { openCloudShareUpdate(context) },
                         ),
                         positive = DialogButtonBarAction(
@@ -360,6 +381,15 @@ fun UpdateDialog(
                             },
                         ),
                         modifier = Modifier.padding(top = 8.dp),
+                    )
+                    DialogButtonBar(
+                        // 夸克渠道与 139 并列：原按钮栏是两颗等宽钮，第三颗放不下，
+                        // 单独一行整宽，样式与上方「139网盘更新」同为普通 TextButton。
+                        negative = DialogButtonBarAction(
+                            text = "夸克网盘更新",
+                            onClick = { openQuarkShareUpdate(context) },
+                        ),
+                        positive = null,
                     )
                 }
             }
