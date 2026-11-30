@@ -66,6 +66,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.mibo.app.App
 import com.mibo.app.data.Pic
+import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.normalizeWeiboMediaUrl
 import com.mibo.app.data.superTopicId
 import com.mibo.app.screen.AboutScreen
@@ -135,6 +136,18 @@ private const val WideLayoutMinWidthDp = 600
  */
 private const val ListPaneWeight = 0.72f
 private const val DetailPaneWeight = 1f
+
+/**
+ * 链接指向的正是当前详情页这一条时为 true：不要再压一层相同详情，改走刷新补拉。
+ * 路由里的 id 可能是 Base62 mid、链接里可能是数字 id（反之亦然），除路由字段外
+ * 再按 [StatusMemory] 里登记过的那条核对 id / mid 两种形态。
+ */
+private fun isCurrentDetail(route: Route.Detail, statusId: String): Boolean {
+    if (route.id == statusId || (route.mid.isNotBlank() && route.mid == statusId)) return true
+    val status = StatusMemory.find(route.id)
+        ?: route.mid.takeIf { it.isNotBlank() }?.let { StatusMemory.find(it) }
+    return status != null && (status.id == statusId || status.mid == statusId)
+}
 
 @Composable
 fun MiboRoot() {
@@ -228,9 +241,7 @@ fun MiboRoot() {
                         App.toast("微博小程序（wbox）依赖官方客户端内核，第三方客户端暂不支持打开")
                     url.contains("containerid=231601_", ignoreCase = true) ->
                         App.toast("该微博卡片详情暂不支持在第三方客户端打开，可直接查看上方卡片图")
-                    statusId != null -> if (current is Route.Detail &&
-                        (current.id == statusId || (current.mid.isNotBlank() && current.mid == statusId))
-                    ) {
+                    statusId != null -> if (current is Route.Detail && isCurrentDetail(current, statusId)) {
                         App.requestDetailRefresh(current.id)
                     } else {
                         nav.push(Route.Detail(statusId, "", readOnly))

@@ -979,11 +979,11 @@ data class Status(
                 mergedUrlStruct,
                 mergedTopicStruct,
             )
-            val truncatedWithoutLink = longTextFlag &&
-                longContent == null &&
-                !htmlTextBase.contains("全文")
-            val htmlText = if (truncatedWithoutLink) {
-                "$htmlTextBase...<a href=\"/status/${escapeHtmlAttr(id)}\">全文</a>"
+            // 全文未到手时，正文尾部必须留一个「全文」入口，且一律归一到 /status/<本条id>：
+            // 服务端自带的尾链形态不一（t.cn 短链、m.weibo.cn/status/<mid> 等），不归一的话
+            // t.cn 形态点开会被短链兜底送进 WebView 撞登录墙。
+            val htmlText = if (longTextFlag && longContent == null) {
+                normalizeFullTextLink(htmlTextBase, id)
             } else {
                 htmlTextBase
             }
@@ -1503,6 +1503,25 @@ private fun isWideCodePoint(codePoint: Int): Boolean = when (codePoint) {
  * 服务端截断的长文尾部是 ` \u200b ...<span class="expand">展开</span>`，把这段标记去掉，
  * 免得后面再补「全文」入口时出现「…展开…全文」。
  */
+/** 正文尾部的「全文」锚点（任意 href 形态）：只认锚文本恰好是「全文」且收在正文末尾的那一个。 */
+private val TrailingFullTextAnchorRegex = Regex(
+    "<a\\b[^>]*>[\\s\\u200B\\uFEFF]*全文[\\s\\u200B\\uFEFF]*</a>[\\s\\u200B\\uFEFF]*$",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * 待补全文的截断正文：尾部「全文」入口一律换成本条的 `/status/<id>` 规范形态
+ * （链接分发必命中、进应用内详情，不落 WebView）；本来没有尾链就补一个。
+ */
+private fun normalizeFullTextLink(html: String, id: String): String {
+    val link = "<a href=\"/status/${escapeHtmlAttr(id)}\">全文</a>"
+    return if (TrailingFullTextAnchorRegex.containsMatchIn(html)) {
+        html.replace(TrailingFullTextAnchorRegex, link)
+    } else {
+        "$html...$link"
+    }
+}
+
 private fun stripServerTruncationMarker(html: String): String {
     val withoutExpand = html.replace(
         Regex("""<span[^>]*class="expand"[^>]*>.*?</span>""", RegexOption.IGNORE_CASE),

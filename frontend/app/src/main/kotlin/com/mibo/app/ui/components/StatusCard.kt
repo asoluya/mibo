@@ -1178,36 +1178,67 @@ private fun FoldableWeiboText(
     val pending = status.longTextPending && fullHtml == null
     val canFold = fold && (hasFolded || pending)
     val folding = canFold && !expanded
-    // 详情页不折叠，但待补的全文也要自动拉齐，不能停在截断版。
-    LaunchedEffect(status.id, fold, pending) {
-        if (!fold && pending && !loading) {
-            loading = true
+    // 详情页不折叠：待补全文的尾链不渲染成链接（点它只会绕回本页详情、等于没反应），
+    // 摘掉后改走 WeiboText 的尾部入口就地补拉，失败有提示，也能反复点重试。
+    val detailPending = !fold && pending
+    fun loadFullText(markExpanded: Boolean, notifyFailure: Boolean) {
+        if (loading) return
+        loading = true
+        scope.launch {
             fullHtml = App.repo.loadLongTextHtml(status)
             loading = false
+            if (fullHtml != null) {
+                if (markExpanded) expanded = true
+            } else if (notifyFailure) {
+                App.toast("全文加载失败，请重试")
+            }
         }
     }
+    // 详情页不折叠，但待补的全文也要自动拉齐，不能停在截断版。
+    LaunchedEffect(status.id, fold, pending) {
+        if (!fold && pending) loadFullText(markExpanded = false, notifyFailure = false)
+    }
     WeiboText(
-        html = fullHtml ?: if (folding) (if (hasFolded) folded!! else status.textHtml) else status.textHtml,
+        html = fullHtml ?: when {
+            folding -> if (hasFolded) folded!! else status.textHtml
+            detailPending -> stripTrailingFullTextLink(status.textHtml)
+            else -> status.textHtml
+        },
         fontSize = fontSize,
         lineHeight = lineHeight,
         expandLabel = when {
-            !folding -> null
-            loading -> "加载中…"
-            else -> "展开全文"
+            folding -> if (loading) "加载中…" else "展开全文"
+            detailPending -> if (loading) "加载中…" else "全文"
+            else -> null
         },
-        onExpand = if (folding && !loading) ({
-            if (pending) {
-                loading = true
-                scope.launch {
-                    fullHtml = App.repo.loadLongTextHtml(status)
-                    loading = false
-                    if (fullHtml != null) expanded = true else App.toast("全文加载失败，请重试")
+        onExpand = when {
+            loading -> null
+            folding -> ({
+                if (pending) {
+                    loadFullText(markExpanded = true, notifyFailure = true)
+                } else {
+                    expanded = true
                 }
-            } else {
-                expanded = true
-            }
-        }) else null,
+            })
+            detailPending -> ({ loadFullText(markExpanded = false, notifyFailure = true) })
+            else -> null
+        },
     )
+}
+
+/** 「全文」尾链（解析层已归一到本条 /status/<id>）：详情页就地补拉时先摘掉，免得渲染成绕回本页的死链。 */
+private val TrailingFullTextLinkRegex = Regex(
+    "<a\\b[^>]*>[\\s\\u200B\\uFEFF]*全文[\\s\\u200B\\uFEFF]*</a>[\\s\\u200B\\uFEFF]*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun stripTrailingFullTextLink(html: String): String {
+    if (!TrailingFullTextLinkRegex.containsMatchIn(html)) return html
+    // 入口前面的截断省略号一并摘掉：WeiboText 追加「全文」入口时自己会补一个 "…"。
+    return html.replace(TrailingFullTextLinkRegex, "")
+        .trimEnd { it == ' ' || it == '\u200B' || it == '\uFEFF' || it == '\n' }
+        .removeSuffix("...")
+        .removeSuffix("…")
 }
 
 @Composable
