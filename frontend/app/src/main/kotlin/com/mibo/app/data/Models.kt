@@ -1925,6 +1925,10 @@ data class Comment(
     val replies: List<Comment> = emptyList(),
     /** How many replies the comment has in total; [replies] is only a preview. */
     val replyCount: Int = 0,
+    /** 服务端标了 isLongText 且正文有硬截断证据（尾部「全文」锚点/「展开」span）：正文是截断版，全文不在载荷里。 */
+    val longTextPending: Boolean = false,
+    /** 尾部「全文」锚点的 href 原文（已去查询串）；没有锚点时为空串。 */
+    val fullTextAnchorId: String = "",
 ) {
     companion object {
         fun from(o: JSONObject?, depth: Int = 0): Comment? {
@@ -1946,7 +1950,16 @@ data class Comment(
                 o.optJSONArray("url_struct"),
                 o.optJSONArray("topic_struct"),
             )
-            probeTruncatedComment(o, textHtml)
+            // 硬截断证据与「全文」锚点 href 只算一次：被动探针记值、longTextPending /
+            // fullTextAnchorId 供 Repo 的主动通道试拉探针用，判据三处保持一致。
+            val rawText = o.str("text")
+            val truncated = TrailingFullTextAnchorRegex.containsMatchIn(rawText) ||
+                TrailingFullTextAnchorRegex.containsMatchIn(textHtml) ||
+                ExpandSpanTailRegex.containsMatchIn(rawText)
+            val anchorHref = (FullTextAnchorHrefRegex.find(textHtml)?.groupValues?.get(1)
+                ?: FullTextAnchorHrefRegex.find(rawText)?.groupValues?.get(1)
+                ?: "").substringBefore('?')
+            probeTruncatedComment(o, truncated, anchorHref)
             val parsedPics = commentPicsOf(o)
                 .ifEmpty { picsFromUrlStruct(o.optJSONArray("url_struct")) }
                 .ifEmpty { inlinePicsFromHtml(textHtml) }
@@ -1965,6 +1978,8 @@ data class Comment(
                 reply = if (depth < 1) from(o.optJSONObject("reply") ?: o.optJSONObject("reply_comment"), depth + 1) else null,
                 replies = replies,
                 replyCount = o.optInt("total_number", replies.size),
+                longTextPending = truncated && o.optBoolean("isLongText"),
+                fullTextAnchorId = anchorHref,
             )
         }
     }
@@ -1986,26 +2001,34 @@ private val FullTextAnchorHrefRegex = Regex(
  * text 尾 200 字、「全文」锚点的 href。触发只认硬截断证据（尾部「全文」锚点或
  * 「展开」span 尾巴），不认裸省略号收尾，免得一次性额度被普通评论抢掉。
  * 落盘走 appendText：append 的脱敏会把超 100 字的字符串截到 60 字，尾巴会丢。
+ * 第二轮（PROBE-DBG2）起除键名外还记关键字段的**值**：上一轮只记键名，导出后
+ * 无法判定「全文」锚点的纯数字 href 到底等于 id / associate_status_id / 还是独立
+ * 的全文 id；本轮把 id、mid、bid、rootid、associate_status_id、isLongText 的值与
+ * cmt_ext / analysis_extra 原文一并记下，与锚点值同屏比对即可定案。
+ * [truncated] 与 [anchorHref] 由 Comment.from 算好传入，与 longTextPending 的
+ * 判据共用同一份结果，不在这里重算。
  */
-private fun probeTruncatedComment(o: JSONObject, textHtml: String) {
-    val rawText = o.str("text")
-    val truncated = TrailingFullTextAnchorRegex.containsMatchIn(rawText) ||
-        TrailingFullTextAnchorRegex.containsMatchIn(textHtml) ||
-        ExpandSpanTailRegex.containsMatchIn(rawText)
+private fun probeTruncatedComment(o: JSONObject, truncated: Boolean, anchorHref: String) {
     if (!truncated) return
     if (!commentFullTextProbeFired.compareAndSet(false, true)) return
     val keys = ArrayList<String>()
     val iter = o.keys()
     while (iter.hasNext()) keys.add(iter.next())
-    val href = FullTextAnchorHrefRegex.find(textHtml)?.groupValues?.get(1)
-        ?: FullTextAnchorHrefRegex.find(rawText)?.groupValues?.get(1)
-        ?: ""
     ProbeLog.appendText(
         "comment_fulltext_probe",
         JSONObject()
             .put("keys", JSONArray(keys))
-            .put("text_tail", rawText.takeLast(200))
-            .put("anchor_href", href.substringBefore('?'))
+            .put("id", o.str("id").ifBlank { o.str("idstr") })
+            .put("mid", o.str("mid"))
+            .put("bid", o.str("bid"))
+            .put("rootid", o.str("rootid"))
+            .put("rootidstr", o.str("rootidstr"))
+            .put("associate_status_id", o.str("associate_status_id"))
+            .put("isLongText", o.optBoolean("isLongText"))
+            .put("text_tail", o.str("text").takeLast(200))
+            .put("anchor_href", anchorHref)
+            .put("cmt_ext", o.str("cmt_ext").take(200))
+            .put("analysis_extra", o.str("analysis_extra").take(200))
             .toString(2),
     )
 }
