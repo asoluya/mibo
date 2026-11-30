@@ -58,6 +58,18 @@ val ExpandRevealSpring: AnimationSpec<Float> =
     spring(dampingRatio = 0.86f, stiffness = 210f, visibilityThreshold = 0.0005f)
 
 /**
+ * Where a card page's exit counts as visually landed. The reveal window is back on the
+ * card and the layer has long cut to the frozen snapshot — the cut's floor is 0.05 (see
+ * snapshotCutProgress in Root.kt) — so below this line the snapshot on screen and the
+ * card underneath it are the same pixels in the same place, and the exiting entry can
+ * leave the stack instead of holding input until the spring settles at its 0.0005
+ * threshold (≈0.6s; the landed point is reached at ≈0.26s). Kept below the cut's floor
+ * so the removal always happens on the snapshot face. The spring itself is untouched:
+ * it still runs while the page is visibly travelling.
+ */
+private const val ExpandExitLandedProgress = 0.04f
+
+/**
  * The viewer's own growth out of a thumbnail and back into it. Both ways run at the same rate:
  * a shorter way back read as the picture snapping shut instead of folding away.
  */
@@ -489,6 +501,23 @@ class NavState {
                             animationSpec = ExpandRevealSpring,
                             initialVelocity = initialProgressVelocity,
                         )
+                    }
+                    launch {
+                        // Input unlocks at visual landing, not at the spring's
+                        // mathematical end. Until this entry leaves the stack it sits
+                        // on top of the list, and a scroll that begins on its window
+                        // stays bound to the dying page for the whole gesture — so
+                        // the settle tail (progress 0.04 → 0.0005, ≈0.35s) read as
+                        // "the list won't scroll for a while after returning". Once
+                        // landed, stop both animatables (a fling offset spring can
+                        // outlive the progress spring) and let the removal below run:
+                        // the card underneath reappears in the same place with the
+                        // same pixels, so nothing on screen changes.
+                        while (entry.progress.value > ExpandExitLandedProgress) {
+                            withFrameNanos { }
+                        }
+                        entry.progress.stop()
+                        entry.offset.stop()
                     }
                 } else {
                     val baseMillis = when {
