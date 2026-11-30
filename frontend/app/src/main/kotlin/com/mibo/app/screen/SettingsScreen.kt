@@ -480,6 +480,13 @@ private fun LazyListScope.feedSettingsItems(
                 summary = "点赞时先弹柔光玻璃确认框，防误触",
                 modifier = Modifier.testTag("settings_like_confirm"),
             )
+            SwitchPreference(
+                checked = App.settings.searchHideHotSearch,
+                onCheckedChange = { App.settings.applySearchHideHotSearch(it) },
+                title = "搜索隐藏热搜",
+                summary = "打开后搜索页只显示搜索框与搜索历史，不再显示热搜榜",
+                modifier = Modifier.testTag("settings_search_hide_hot_search"),
+            )
             ArrowPreference(
                 title = "屏蔽的博主",
                 summary = if (App.blockedAuthors.isEmpty()) "在微博菜单里点「屏蔽博主」添加" else "已屏蔽 ${App.blockedAuthors.size} 位",

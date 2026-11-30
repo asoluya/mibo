@@ -584,7 +584,9 @@ fun MainShell(nav: NavState) {
         }
     }
     val discoverState = rememberSearchDiscoverState()
-    LaunchedEffect(Unit) { discoverState.ensureHotLoaded() }
+    LaunchedEffect(Unit) {
+        if (!App.settings.searchHideHotSearch) discoverState.ensureHotLoaded()
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -663,7 +665,9 @@ fun MainShell(nav: NavState) {
 
     LaunchedEffect(feedSearchExpanded) {
         if (feedSearchExpanded) {
-            scope.launch { discoverState.ensureHotLoaded() }
+            if (!App.settings.searchHideHotSearch) {
+                scope.launch { discoverState.ensureHotLoaded() }
+            }
             // 整块面板淡入，没有几何变化。
             panelAlpha.animateTo(
                 targetValue = 1f,
@@ -1071,7 +1075,9 @@ fun MainShell(nav: NavState) {
                         feedSearchQuery = next
                         if (next.isBlank()) {
                             homeResultsState.clearResults()
-                            scope.launch { discoverState.ensureHotLoaded() }
+                            if (!App.settings.searchHideHotSearch) {
+                                scope.launch { discoverState.ensureHotLoaded() }
+                            }
                         }
                     },
                     searchExpanded = feedSearchExpanded,
@@ -1505,6 +1511,7 @@ private fun HomeSearchOverlay(
                                 onSelectKeyword = activeSelectKeyword,
                                 onRetryHot = onRetryHot,
                                 onSelectUser = { user -> nav.push(Route.Profile(user.id)) },
+                                hideHotSearch = App.settings.searchHideHotSearch,
                             )
                         } else if (resultsVisible) {
                             searchResultsItems(

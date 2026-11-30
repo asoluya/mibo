@@ -217,6 +217,7 @@ fun LazyListScope.searchDiscoverItems(
     onSelectKeyword: (String) -> Unit,
     onRetryHot: () -> Unit,
     onSelectUser: (User) -> Unit = { onSelectKeyword(it.name) },
+    hideHotSearch: Boolean = false,
 ) {
     if (suggesting) {
         itemsIndexed(
@@ -262,7 +263,9 @@ fun LazyListScope.searchDiscoverItems(
             )
         }
     }
-    if (state.boards.isEmpty()) return
+    // 「搜索隐藏热搜」打开时整个热搜区（分段栏 + 榜单）不进列表，
+    // 头部的 ensureHotLoaded 也随之不组合，隐藏即不拉。
+    if (hideHotSearch || state.boards.isEmpty()) return
     item(key = "hot_search_header") {
         HotSearchSectionHeader(state)
     }

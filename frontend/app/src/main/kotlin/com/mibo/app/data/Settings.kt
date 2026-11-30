@@ -251,6 +251,10 @@ class Settings(context: Context) {
     var likeConfirm by mutableStateOf(sp.getBoolean("like_confirm", true))
         private set
 
+    /** 搜索隐藏热搜：开启后搜索页只显示搜索框与搜索历史，热搜区不显示也不再请求热搜数据。默认关。 */
+    var searchHideHotSearch by mutableStateOf(sp.getBoolean("search_hide_hot_search", false))
+        private set
+
     /** 后台通知总开关：开启后前台服务定时轮询新的赞 / 评论 / @，有新的就发系统通知。默认关。 */
     var notifyEnabled by mutableStateOf(sp.getBoolean("notify_enabled", false))
         private set
@@ -524,6 +528,11 @@ class Settings(context: Context) {
     fun applyLikeConfirm(value: Boolean) {
         likeConfirm = value
         sp.edit().putBoolean("like_confirm", value).apply()
+    }
+
+    fun applySearchHideHotSearch(value: Boolean) {
+        searchHideHotSearch = value
+        sp.edit().putBoolean("search_hide_hot_search", value).apply()
     }
 
     /** 后台通知是否也推关注新帖：默认关；开了之后每轮轮询顺带查关注流，有新帖发通知。 */
