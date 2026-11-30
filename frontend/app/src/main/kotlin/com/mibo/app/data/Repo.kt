@@ -21,7 +21,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2597,197 +2596,35 @@ class Repo(private val context: Context, private val store: Store) {
         )
     }
 
-    private val commentFullTextChannelsProbeFired = java.util.concurrent.atomic.AtomicBoolean(false)
-
     /**
-     * 一次性主动探针（v2.04 调试包第二轮，见 PROBE-DBG2.md）：评论列表里出现第一条
-     * [Comment.longTextPending] 的截断长评论时，依次试拉候选通道，定案哪条通道能按
-     * 哪个 id（「全文」锚点 href / 评论自身 id）给出全文。纯取证：整体 runCatching、
-     * 单候选 8 秒超时、失败只记 error，绝不影响评论加载本身。结果汇总成一条写进
-     * 实验数据的 `comment_fulltext_channels` 节：每条候选记用的 id、响应键名、
-     * longTextContent / text 的纯文本长度与尾 120 字，与截断版纯文本长度同屏比对——
-     * 哪条给出的文本更长且尾巴不再带「全文」锚点，哪条就是可用通道。
+     * 按需补拉一条截断长评论的全文（v2.04 定案通道，见 COMMENT-FULLTEXT-FIX.md）：
+     * [anchorId] 是评论尾部「全文」锚点的 href，实测等于该评论的 associate_status_id，
+     * 全文挂在它名下——用评论自身 id 查各通道只会回「该微博不存在」。
+     * 主通道 H5 statuses/show(id=anchorId) 的 data.text 即完整正文；拿不到时备选
+     * H5 statuses/extend 的 data.longTextContent（可能是字符串，也可能是含 content
+     * 字段的对象）。全程 runCatching，失败/为空返回 null，调用方保持截断版展示，
+     * 绝不抛异常影响评论加载。返回的是可直接喂 WeiboText 的正文（与评论 textHtml 同形态）。
      */
-    private suspend fun probeCommentFullTextChannels(statusId: String, comment: Comment) {
-        if (!commentFullTextChannelsProbeFired.compareAndSet(false, true)) return
-        runCatching {
-            val truncatedPlain = stripHtml(comment.textHtml)
-            val report = JSONObject()
-                .put("status_id", statusId)
-                .put("comment_id", comment.id)
-                .put("anchor_id", comment.fullTextAnchorId)
-                .put("truncated_plain_len", truncatedPlain.length)
-                .put("truncated_plain_tail", truncatedPlain.takeLast(120))
-            val candidates = JSONArray()
-
-            // 单条候选的响应摘要：顶层/data 键名（各截 30 个）、longTextContent 与
-            // text 的纯文本长度 + 尾 120 字。
-            fun summarize(root: JSONObject?): JSONObject {
-                val out = JSONObject()
-                if (root == null) return out.put("error", "null_response")
-                val topKeys = ArrayList<String>()
-                val ti = root.keys()
-                while (ti.hasNext() && topKeys.size < 30) topKeys.add(ti.next())
-                out.put("top_keys", JSONArray(topKeys))
-                val data = root.optJSONObject("data") ?: root
-                val dataKeys = ArrayList<String>()
-                val di = data.keys()
-                while (di.hasNext() && dataKeys.size < 30) dataKeys.add(di.next())
-                out.put("data_keys", JSONArray(dataKeys))
-                val longContent = data.optJSONObject("longText")?.str("longTextContent").orEmpty()
-                if (longContent.isNotBlank()) {
-                    val plain = stripHtml(longContent)
-                    out.put("longTextContent_len", plain.length)
-                    out.put("longTextContent_tail", plain.takeLast(120))
-                }
-                val text = data.str("text")
-                if (text.isNotBlank()) {
-                    val plain = stripHtml(text)
-                    out.put("text_len", plain.length)
-                    out.put("text_tail", plain.takeLast(120))
-                }
-                return out
-            }
-
-            suspend fun attempt(name: String, idUsed: String, block: suspend () -> JSONObject?) {
-                val entry = JSONObject().put("candidate", name).put("id_used", idUsed)
-                try {
-                    val root = withTimeoutOrNull(8_000L) { block() }
-                    entry.put(
-                        "result",
-                        if (root == null) JSONObject().put("error", "timeout_or_null") else summarize(root),
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    entry.put("result", JSONObject().put("error", (e.message ?: e.javaClass.simpleName).take(200)))
-                }
-                candidates.put(entry)
-            }
-
-            fun skip(name: String, idUsed: String, reason: String) {
-                candidates.put(
-                    JSONObject().put("candidate", name).put("id_used", idUsed)
-                        .put("result", JSONObject().put("error", reason)),
-                )
-            }
-
-            // 交叉比对用：在评论列表响应里按 id 找同一条评论，记它 text 的纯文本
-            // 长度与尾 120 字；找不到记 not_found。
-            fun findCommentText(root: JSONObject?, arrayKeys: List<String>): JSONObject {
-                val out = JSONObject()
-                if (root == null) return out.put("error", "null_response")
-                val data = root.optJSONObject("data") ?: root
-                var arr: JSONArray? = null
-                for (k in arrayKeys) {
-                    arr = data.optJSONArray(k) ?: root.optJSONArray(k)
-                    if (arr != null) break
-                }
-                if (arr == null) return out.put("found", "no_array")
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val itemId = item.str("id").ifBlank { item.str("idstr") }
-                    if (itemId == comment.id) {
-                        val plain = stripHtml(item.str("text"))
-                        return out.put("found", true)
-                            .put("text_len", plain.length)
-                            .put("text_tail", plain.takeLast(120))
-                    }
-                }
-                return out.put("found", "not_found").put("array_len", arr.length())
-            }
-
-            // 候选 1–5：同一组接口分别用锚点 id 与评论 id 各试一遍。
-            val ids = LinkedHashMap<String, String>()
-            if (comment.fullTextAnchorId.isNotBlank()) ids["anchor"] = comment.fullTextAnchorId
-            ids["comment"] = comment.id
-            for ((label, x) in ids) {
-                attempt("container_extend/$label", x) {
-                    containerGet("statuses/extend", mapOf("id" to x))
-                }
-                attempt("container_show_longtext/$label", x) {
-                    containerGet("statuses/show", mapOf("id" to x, "isGetLongText" to "1"))
-                }
-                val ck = cookie()
-                if (ck.isNullOrBlank()) {
-                    skip("h5_extend/$label", x, "skip_no_cookie")
-                    skip("h5_show/$label", x, "skip_no_cookie")
-                } else {
-                    attempt("h5_extend/$label", x) {
-                        get(Api.url("https://m.weibo.cn/statuses/extend", mapOf("id" to x)), ck, force = true)
-                    }
-                    attempt("h5_show/$label", x) {
-                        get(Api.url("https://m.weibo.cn/statuses/show", mapOf("id" to x)), ck, true)
-                    }
-                }
-                val desk = desktopCookieOrNull()
-                if (desk.isNullOrBlank()) {
-                    skip("desktop_longtext/$label", x, "skip_no_desktop_cookie")
-                } else {
-                    attempt("desktop_longtext/$label", x) {
-                        Api.getDesktop(Api.url("https://weibo.com/ajax/statuses/longtext", mapOf("id" to x)), desk)
-                    }
-                }
-            }
-            // 候选 6/7：换一条评论列表通道重拉同一页，看同一条评论在那边是不是全文。
-            if (statusId.isBlank()) {
-                skip("desktop_buildComments", "", "skip_no_status_id")
-                skip("container_build_comments", "", "skip_no_status_id")
-            } else {
-                val desk = desktopCookieOrNull()
-                if (desk.isNullOrBlank()) {
-                    skip("desktop_buildComments", statusId, "skip_no_desktop_cookie")
-                } else {
-                    val entry = JSONObject().put("candidate", "desktop_buildComments").put("id_used", statusId)
-                    try {
-                        val root = withTimeoutOrNull(8_000L) {
-                            Api.getDesktop(
-                                "https://weibo.com/ajax/statuses/buildComments?flow=0&is_reload=1&id=$statusId&is_show_bulletin=2&is_mix=0&count=20&fetch_level=0",
-                                desk,
-                            )
-                        }
-                        entry.put("result", findCommentText(root, listOf("data")))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        entry.put("result", JSONObject().put("error", (e.message ?: e.javaClass.simpleName).take(200)))
-                    }
-                    candidates.put(entry)
-                }
-                val entry = JSONObject().put("candidate", "container_build_comments").put("id_used", statusId)
-                try {
-                    val root = withTimeoutOrNull(8_000L) {
-                        containerGet(
-                            "comments/build_comments",
-                            mapOf(
-                                "id" to statusId,
-                                "fetch_level" to "0",
-                                "count" to "20",
-                                "is_show_bulletin" to "2",
-                            ),
-                        )
-                    }
-                    entry.put("result", findCommentText(root, listOf("root_comments", "comments")))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    entry.put("result", JSONObject().put("error", (e.message ?: e.javaClass.simpleName).take(200)))
-                }
-                candidates.put(entry)
-            }
-            report.put("candidates", candidates)
-            ProbeLog.appendText("comment_fulltext_channels", report.toString(2))
+    suspend fun fetchCommentFullText(anchorId: String): String? {
+        if (anchorId.isBlank()) return null
+        val ck = cookie()
+        if (ck.isNullOrBlank()) return null
+        val shown = runCatching {
+            get(Api.url("https://m.weibo.cn/statuses/show", mapOf("id" to anchorId)), ck, true)
+        }.getOrNull()
+        val showText = shown?.optJSONObject("data")?.str("text").orEmpty()
+        if (showText.isNotBlank()) return showText
+        val ext = runCatching {
+            get(Api.url("https://m.weibo.cn/statuses/extend", mapOf("id" to anchorId)), ck, force = true)
+        }.getOrNull() ?: return null
+        val data = ext.optJSONObject("data") ?: ext
+        val raw = data.opt("longTextContent")
+        val content = when (raw) {
+            is JSONObject -> raw.str("content").ifBlank { raw.str("longTextContent") }
+            is String -> raw
+            else -> extractExtendLongContent(ext)
         }
-    }
-
-    /**
-     * 返回前挂钩：列表里有第一条截断长评论且探针未触发过，就在返回前试拉一轮
-     * 候选通道。探针自带一次性与全量兜底，这里只管找目标、传参。
-     * [statusId] 是这页评论所属的微博 id；楼中楼场景没有就传空串（候选 6/7 记 skip）。
-     */
-    private suspend fun maybeProbeCommentFullText(statusId: String, items: List<Comment>) {
-        val target = items.firstOrNull { it.longTextPending } ?: return
-        probeCommentFullTextChannels(statusId, target)
+        return content.ifBlank { null }
     }
 
     suspend fun comments(
@@ -2813,7 +2650,6 @@ class Repo(private val context: Context, private val store: Store) {
                 }
                 val total = root.optInt("total_number", 0)
                 val hasMore = items.isNotEmpty() && (root.optLong("next_cursor", 0L) > 0L || curPage * 20 < total)
-                maybeProbeCommentFullText(id, items)
                 return CommentPage(
                     items = items,
                     maxId = "",
@@ -2827,7 +2663,6 @@ class Repo(private val context: Context, private val store: Store) {
                 val hotflowPage = tryHotflowComments(id, mid, maxId, maxIdType, force, cookie())
                 if (hotflowPage != null) {
                     hotflowCommentIds.add(id)
-                    maybeProbeCommentFullText(id, hotflowPage.items)
                     return hotflowPage
                 }
                 hotflowCommentIds.remove(id)
@@ -2850,7 +2685,6 @@ class Repo(private val context: Context, private val store: Store) {
                 Comment.from(arr.optJSONObject(i))?.let(items::add)
             }
             val nextMax = root.str("max_id_str").ifBlank { root.str("max_id") }.let { if (it == "0") "" else it }
-            maybeProbeCommentFullText(id, items)
             return CommentPage(
                 items = items,
                 maxId = nextMax,
@@ -2875,7 +2709,6 @@ class Repo(private val context: Context, private val store: Store) {
                 Comment.from(arr.optJSONObject(i))?.let(items::add)
             }
             val last = data.optInt("max", 0)
-            maybeProbeCommentFullText(id, items)
             return CommentPage(
                 items = items,
                 maxId = "",
@@ -2901,7 +2734,6 @@ class Repo(private val context: Context, private val store: Store) {
         for (i in 0 until arr.length()) {
             Comment.from(arr.optJSONObject(i))?.let(items::add)
         }
-        maybeProbeCommentFullText(id, items)
         return CommentPage(
             items = items,
             maxId = data.str("max_id"),
@@ -2924,7 +2756,6 @@ class Repo(private val context: Context, private val store: Store) {
                 val hotflowPage = tryHotflowReplies(cid, maxId, maxIdType, force, cookie())
                 if (hotflowPage != null) {
                     hotflowReplyCids.add(cid)
-                    maybeProbeCommentFullText("", hotflowPage.items)
                     return hotflowPage
                 }
                 hotflowReplyCids.remove(cid)
@@ -2944,7 +2775,6 @@ class Repo(private val context: Context, private val store: Store) {
             }
             val total = root.optInt("total_number", 0)
             val nextMax = root.str("max_id_str").ifBlank { root.str("max_id") }.let { if (it == "0") "" else it }
-            maybeProbeCommentFullText("", items)
             return CommentPage(
                 items = items,
                 maxId = nextMax,
@@ -2967,7 +2797,6 @@ class Repo(private val context: Context, private val store: Store) {
             Comment.from(arr.optJSONObject(i), depth = 1)?.let(items::add)
         }
         val total = root.optInt("total_number", 0)
-        maybeProbeCommentFullText("", items)
         return CommentPage(
             items = items,
             maxId = root.str("max_id"),

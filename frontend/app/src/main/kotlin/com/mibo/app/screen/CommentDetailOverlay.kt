@@ -68,7 +68,6 @@ import com.mibo.app.ui.components.ComposerBottomSheet
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
-import com.mibo.app.ui.components.WeiboText
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.layerBackdropIf
 import com.mibo.app.ui.listScrollAlpha
@@ -412,8 +411,8 @@ private fun CommentDetailSheetContent(
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    WeiboText(
-                                        html = rootComment.textHtml,
+                                    CommentBodyText(
+                                        comment = rootComment,
                                         fontSize = 15.sp,
                                         lineHeight = 21.sp,
                                     )
@@ -436,8 +435,8 @@ private fun CommentDetailSheetContent(
                                                     indication = null,
                                                 ) { quoted.user?.let(onUser) },
                                             )
-                                            WeiboText(
-                                                html = quoted.textHtml,
+                                            CommentBodyText(
+                                                comment = quoted,
                                                 fontSize = 13.sp,
                                                 lineHeight = 18.sp,
                                             )

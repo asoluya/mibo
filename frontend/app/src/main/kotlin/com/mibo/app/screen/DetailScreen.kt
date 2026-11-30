@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -1180,8 +1181,8 @@ private fun CommentCard(    comment: Comment,
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                WeiboText(
-                    html = comment.textHtml,
+                CommentBodyText(
+                    comment = comment,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                 )
@@ -1206,8 +1207,8 @@ private fun CommentCard(    comment: Comment,
                                 indication = null,
                             ) { reply.user?.let(onUser) },
                         )
-                        WeiboText(
-                            html = reply.textHtml,
+                        CommentBodyText(
+                            comment = reply,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                         )
@@ -1305,6 +1306,68 @@ private fun CommentCard(    comment: Comment,
     }
 }
 
+/** 「全文」尾链：评论就地补拉时先摘掉，免得渲染成跳网页登录页的死链（与帖子侧同口径）。 */
+private val CommentTrailingFullTextLinkRegex = Regex(
+    "<a\\b[^>]*>[\\s\\u200B\\uFEFF]*全文[\\s\\u200B\\uFEFF]*</a>[\\s\\u200B\\uFEFF]*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun stripCommentTrailingFullTextLink(html: String): String {
+    if (!CommentTrailingFullTextLinkRegex.containsMatchIn(html)) return html
+    // 入口前面的截断省略号一并摘掉：WeiboText 追加「全文」入口时自己会补一个 "…"。
+    return html.replace(CommentTrailingFullTextLinkRegex, "")
+        .trimEnd { it == ' ' || it == '\u200B' || it == '\uFEFF' || it == '\n' }
+        .removeSuffix("...")
+        .removeSuffix("…")
+}
+
+/**
+ * 评论正文（CommentCard / ReplyRow / 评论详情页根评论共用）。普通评论与改前完全一致，
+ * 直接渲染 textHtml；截断长评论（[Comment.longTextPending]）先摘掉尾部「全文」死链，
+ * 改走 WeiboText 的尾部入口：点「全文」按 fullTextAnchorId 就地补拉（Repo.fetchCommentFullText），
+ * 拉到就换上全文、入口随之消失，拉不到保持截断版并提示、可再点重试。
+ * 展开状态按评论 id 记忆，与帖子侧 FoldableWeiboText 的口径一致。
+ */
+@Composable
+internal fun CommentBodyText(
+    comment: Comment,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+) {
+    var fullHtml by remember(comment.id) { mutableStateOf<String?>(null) }
+    var loading by remember(comment.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val pending = comment.longTextPending && fullHtml == null && comment.fullTextAnchorId.isNotBlank()
+    if (!pending) {
+        WeiboText(
+            html = fullHtml ?: comment.textHtml,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+        )
+        return
+    }
+    fun loadFullText() {
+        if (loading) return
+        loading = true
+        scope.launch {
+            val fetched = App.repo.fetchCommentFullText(comment.fullTextAnchorId)
+            loading = false
+            if (fetched != null) {
+                fullHtml = fetched
+            } else {
+                App.toast("全文加载失败，请重试")
+            }
+        }
+    }
+    WeiboText(
+        html = stripCommentTrailingFullTextLink(comment.textHtml),
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        expandLabel = if (loading) "加载中…" else "全文",
+        onExpand = if (loading) null else ({ loadFullText() }),
+    )
+}
+
 @Composable
 internal fun ReplyRow(
     reply: Comment,
@@ -1380,8 +1443,8 @@ internal fun ReplyRow(
                 }
             }
             Spacer(Modifier.height(bodyGap))
-            WeiboText(
-                html = reply.textHtml,
+            CommentBodyText(
+                comment = reply,
                 fontSize = bodySize,
                 lineHeight = bodyLineHeight,
             )

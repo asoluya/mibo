@@ -1950,8 +1950,9 @@ data class Comment(
                 o.optJSONArray("url_struct"),
                 o.optJSONArray("topic_struct"),
             )
-            // 硬截断证据与「全文」锚点 href 只算一次：被动探针记值、longTextPending /
-            // fullTextAnchorId 供 Repo 的主动通道试拉探针用，判据三处保持一致。
+            // 硬截断证据与「全文」锚点 href 只算一次：longTextPending / fullTextAnchorId
+            // 供 UI 就地展开与 Repo.fetchCommentFullText 补拉全文用。锚点 href 实测等于
+            // 该评论的 associate_status_id（全文挂在它名下，不是评论自身 id）。
             val rawText = o.str("text")
             val truncated = TrailingFullTextAnchorRegex.containsMatchIn(rawText) ||
                 TrailingFullTextAnchorRegex.containsMatchIn(textHtml) ||
@@ -1959,7 +1960,6 @@ data class Comment(
             val anchorHref = (FullTextAnchorHrefRegex.find(textHtml)?.groupValues?.get(1)
                 ?: FullTextAnchorHrefRegex.find(rawText)?.groupValues?.get(1)
                 ?: "").substringBefore('?')
-            probeTruncatedComment(o, truncated, anchorHref)
             val parsedPics = commentPicsOf(o)
                 .ifEmpty { picsFromUrlStruct(o.optJSONArray("url_struct")) }
                 .ifEmpty { inlinePicsFromHtml(textHtml) }
@@ -1987,51 +1987,11 @@ data class Comment(
 
 private val commentLocationProbeFired = java.util.concurrent.atomic.AtomicBoolean(false)
 
-private val commentFullTextProbeFired = java.util.concurrent.atomic.AtomicBoolean(false)
-
 /** 尾部「全文」锚点的 href 捕获：属性顺序不定，只认锚文本恰好是「全文」的那一个。 */
 private val FullTextAnchorHrefRegex = Regex(
     "<a\\b[^>]*?href=[\"']([^\"']*)[\"'][^>]*>[\\s\\u200B\\uFEFF]*全文[\\s\\u200B\\uFEFF]*</a>",
     RegexOption.IGNORE_CASE,
 )
-
-/**
- * 一次性探针（v2.04 调试包）：截断长评论的原始载荷形态。评论没有按 id 取全文的
- * 现成通道（见 COMMENT-FULLTEXT.md），定案先看清服务端到底下发了什么——键名全集、
- * text 尾 200 字、「全文」锚点的 href。触发只认硬截断证据（尾部「全文」锚点或
- * 「展开」span 尾巴），不认裸省略号收尾，免得一次性额度被普通评论抢掉。
- * 落盘走 appendText：append 的脱敏会把超 100 字的字符串截到 60 字，尾巴会丢。
- * 第二轮（PROBE-DBG2）起除键名外还记关键字段的**值**：上一轮只记键名，导出后
- * 无法判定「全文」锚点的纯数字 href 到底等于 id / associate_status_id / 还是独立
- * 的全文 id；本轮把 id、mid、bid、rootid、associate_status_id、isLongText 的值与
- * cmt_ext / analysis_extra 原文一并记下，与锚点值同屏比对即可定案。
- * [truncated] 与 [anchorHref] 由 Comment.from 算好传入，与 longTextPending 的
- * 判据共用同一份结果，不在这里重算。
- */
-private fun probeTruncatedComment(o: JSONObject, truncated: Boolean, anchorHref: String) {
-    if (!truncated) return
-    if (!commentFullTextProbeFired.compareAndSet(false, true)) return
-    val keys = ArrayList<String>()
-    val iter = o.keys()
-    while (iter.hasNext()) keys.add(iter.next())
-    ProbeLog.appendText(
-        "comment_fulltext_probe",
-        JSONObject()
-            .put("keys", JSONArray(keys))
-            .put("id", o.str("id").ifBlank { o.str("idstr") })
-            .put("mid", o.str("mid"))
-            .put("bid", o.str("bid"))
-            .put("rootid", o.str("rootid"))
-            .put("rootidstr", o.str("rootidstr"))
-            .put("associate_status_id", o.str("associate_status_id"))
-            .put("isLongText", o.optBoolean("isLongText"))
-            .put("text_tail", o.str("text").takeLast(200))
-            .put("anchor_href", anchorHref)
-            .put("cmt_ext", o.str("cmt_ext").take(200))
-            .put("analysis_extra", o.str("analysis_extra").take(200))
-            .toString(2),
-    )
-}
 
 /**
  * 评论的 IP 属地。各通道字段不一：H5/网页版形态的评论把属地放在 `source` 里
