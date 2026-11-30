@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,10 +87,28 @@ fun Avatar(
                 .background(scheme.surfaceContainerHigh),
         ) {
             if (!url.isNullOrBlank()) {
+                // 同一个人的头像在不同接口里地址形态会变（列表与详情是两个接口，
+                // CDN 域名 / 尺寸 / 裁剪形式不同），地址一变 AsyncImage 就清空
+                // painter 重拉：详情页种子换成详情数据那一刻，头像会空一帧再
+                // 回来。下面常驻一层「上次成功加载的地址」：它从首帧就以种子
+                // 地址入场并保持 Success，地址切换时新图在上面重拉的那一帧由
+                // 它顶着，新图到位后它再跟到新地址（此时已被新图盖住，跟换的
+                // 空帧看不见）。显示的始终是已解码的那张，不空帧。
+                var settledUrl by remember { mutableStateOf(url) }
+                val under = settledUrl
+                if (!under.isNullOrBlank()) {
+                    AsyncImage(
+                        model = under,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 AsyncImage(
                     model = url,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { settledUrl = url },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
