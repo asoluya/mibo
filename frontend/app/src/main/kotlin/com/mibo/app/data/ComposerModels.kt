@@ -105,6 +105,22 @@ fun applyComposerReplacement(
     return next to (start + token.length)
 }
 
+/**
+ * 发布媒体互斥归一（官方口径：1 个视频或多张图片，不能同发）：本次新选了视频则
+ * 清空图片；新选了图片则清掉视频；本次什么都没选则保持现状。
+ * 返回 (图片列表, 视频)。
+ */
+fun <T> resolveMediaPick(
+    images: List<T>,
+    video: T?,
+    newImages: List<T>,
+    newVideo: T?,
+): Pair<List<T>, T?> = when {
+    newVideo != null -> emptyList<T>() to newVideo
+    newImages.isNotEmpty() -> newImages to null
+    else -> images to video
+}
+
 fun parseHotspotTopics(root: JSONObject?): List<TopicSuggestion> {
     if (root == null || root.optInt("ok", 0) != 1) return emptyList()
     val arr = root.optJSONArray("data") ?: return emptyList()

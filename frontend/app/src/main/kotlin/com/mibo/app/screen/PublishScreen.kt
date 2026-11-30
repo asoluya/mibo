@@ -1,10 +1,13 @@
 package com.mibo.app.screen
 
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
@@ -48,6 +53,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.mibo.app.data.applyComposerReplacement
 import com.mibo.app.data.detectComposerTrigger
+import com.mibo.app.data.resolveMediaPick
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.pageContainerColor
@@ -71,6 +77,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Image
+import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -83,6 +90,10 @@ fun PublishScreen(nav: NavState, draft: String) {
         mutableStateOf(TextFieldValue(draft, TextRange(draft.length)))
     }
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    // 视频与图片互斥（官方口径：1 个视频或多张图片）；video 非空时 images 必为空。
+    var video by remember { mutableStateOf<Uri?>(null) }
+    var videoThumb by remember { mutableStateOf<Bitmap?>(null) }
+    var videoDurationMs by remember { mutableStateOf(0L) }
     var publishing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -130,7 +141,48 @@ fun PublishScreen(nav: NavState, draft: String) {
         ActivityResultContracts.PickMultipleVisualMedia(9)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            images = (images + uris).distinct().take(9)
+            val (nextImages, nextVideo) = resolveMediaPick(
+                images, video, (images + uris).distinct().take(9), null,
+            )
+            images = nextImages
+            video = nextVideo
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val (nextImages, nextVideo) = resolveMediaPick(images, video, emptyList(), uri)
+            images = nextImages
+            video = nextVideo
+        }
+    }
+
+    LaunchedEffect(video) {
+        videoThumb = null
+        videoDurationMs = 0L
+        val uri = video ?: return@LaunchedEffect
+        val meta = withContext(Dispatchers.IO) {
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(App.context, uri)
+                    val duration = retriever
+                        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    val frame = retriever.getFrameAtTime(
+                        0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    )
+                    duration to frame
+                } finally {
+                    retriever.release()
+                }
+            }.getOrNull()
+        }
+        if (meta != null) {
+            videoDurationMs = meta.first
+            videoThumb = meta.second
         }
     }
 
@@ -155,16 +207,26 @@ fun PublishScreen(nav: NavState, draft: String) {
                         TextButton(
                             text = if (publishing) "发布中…" else "发布",
                             modifier = Modifier.testTag("publish_send"),
-                            enabled = !publishing && (field.text.isNotBlank() || images.isNotEmpty()),
+                            enabled = !publishing && (field.text.isNotBlank() || images.isNotEmpty() || video != null),
                             onClick = {
                                 scope.launch {
                                     publishing = true
                                     error = null
                                     try {
                                         val ids = ArrayList<String>()
-                                        images.forEachIndexed { index, uri ->
-                                            progress = "上传图片 ${index + 1}/${images.size}"
-                                            ids.add(App.repo.uploadImage(uri, livephoto = livePhoto))
+                                        val selectedVideo = video
+                                        if (selectedVideo != null) {
+                                            progress = "上传视频 0%"
+                                            ids.add(
+                                                App.repo.uploadVideo(selectedVideo) { pct ->
+                                                    progress = "上传视频 $pct%"
+                                                },
+                                            )
+                                        } else {
+                                            images.forEachIndexed { index, uri ->
+                                                progress = "上传图片 ${index + 1}/${images.size}"
+                                                ids.add(App.repo.uploadImage(uri, livephoto = livePhoto))
+                                            }
                                         }
                                         progress = "正在发布…"
                                         App.repo.publish(field.text.trim(), ids, visibility.code)
@@ -220,7 +282,13 @@ fun PublishScreen(nav: NavState, draft: String) {
                 )
             }
             Spacer(Modifier.height(10.dp))
-            if (images.isNotEmpty()) {
+            if (video != null) {
+                VideoPreviewBlock(
+                    thumb = videoThumb,
+                    durationMs = videoDurationMs,
+                    onRemove = { video = null },
+                )
+            } else if (images.isNotEmpty()) {
                 ImagePickerGrid(images, onRemove = { uri -> images = images - uri }) {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
@@ -241,8 +309,23 @@ fun PublishScreen(nav: NavState, draft: String) {
                         Icon(MiuixIcons.Image, "添加图片", Modifier.size(28.dp))
                     }
                     Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                            .clickable {
+                                videoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(MiuixIcons.Play, "添加视频", Modifier.size(28.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Text(
-                        "最多 9 张图片",
+                        "图片最多 9 张，视频限 1 个，二选一",
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
                     )
@@ -310,6 +393,73 @@ fun PublishScreen(nav: NavState, draft: String) {
             },
             onDismiss = { visibilityDialog = false },
         )
+    }
+}
+
+private fun formatVideoDuration(ms: Long): String {
+    val totalSec = ms / 1000
+    return "%d:%02d".format(totalSec / 60, totalSec % 60)
+}
+
+@Composable
+private fun VideoPreviewBlock(
+    thumb: Bitmap?,
+    durationMs: Long,
+    onRemove: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        if (thumb != null) {
+            Image(
+                bitmap = thumb.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(52.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MiuixTheme.colorScheme.background.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(MiuixIcons.Play, "视频", Modifier.size(26.dp), tint = Color.White)
+        }
+        if (durationMs > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MiuixTheme.colorScheme.background.copy(alpha = 0.85f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    formatVideoDuration(durationMs),
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(22.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(MiuixTheme.colorScheme.background.copy(alpha = 0.85f))
+                .clickable { onRemove() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(MiuixIcons.Close, "移除视频", Modifier.size(14.dp))
+        }
     }
 }
 

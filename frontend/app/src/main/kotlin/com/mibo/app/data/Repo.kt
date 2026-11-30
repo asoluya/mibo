@@ -2,6 +2,7 @@ package com.mibo.app.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -25,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -3209,9 +3211,13 @@ class Repo(private val context: Context, private val store: Store) {
             val mediaList = picIds.map { fid ->
                 uploadedContainerMedia.remove(fid) ?: ContainerApi.UploadedMedia(fid = fid)
             }
+            // 图文与视频互斥的兜底校验：UI 已互斥，这里防其他调用方混传。
+            if (mediaList.size > 1 && mediaList.any { it.type == "video" }) {
+                throw ApiException("视频不能与图片一起发布")
+            }
             val parts = ContainerApi.buildPublishParts(text, visible, mediaList)
             val sendResp = containerPostMultipart("statuses/send", parts = parts)
-            if (mediaList.any { it.type == "livephoto" }) {
+            if (mediaList.any { it.type == "livephoto" || it.type == "video" }) {
                 ProbeLog.append("publish_send_response", sendResp)
             }
             true
@@ -3486,6 +3492,60 @@ class Repo(private val context: Context, private val store: Store) {
         val id = root.str("pic_id")
         if (id.isBlank()) throw ApiException(root.str("msg", "图片上传失败"))
         return id
+    }
+
+    /**
+     * 发布视频（v1.93）：把所选视频流式拷进 cache 临时文件（一遍拷贝同时增量算
+     * MD5，禁止整文件 readBytes），再走 [ContainerApi.uploadVideo] 的 video 分支
+     * 分片上传拿 media_id，登记进 [uploadedContainerMedia] 后由 [publish] 以
+     * type=video 条目发布。[onProgress] 回报 0..100 的上传百分比。
+     * 仅客户端登录通道可用——网页/游客登录态没有这条链路，提前明确失败，
+     * 不要让用户等传完才报错。
+     */
+    suspend fun uploadVideo(uri: Uri, onProgress: (Int) -> Unit = {}): String {
+        if (!isClientChannel()) throw ApiException("发布视频需要使用客户端登录")
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri).orEmpty()
+        val displayName = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull().orEmpty()
+        val fileName = displayName.ifBlank {
+            if (mime.contains("quicktime")) "video.mov" else "video.mp4"
+        }
+        val tmp = File(context.cacheDir, "publish_video_${System.currentTimeMillis()}.tmp")
+        try {
+            val md5Hex = withContext(Dispatchers.IO) {
+                val md5 = MessageDigest.getInstance("MD5")
+                val length = resolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().buffered().use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            md5.update(buf, 0, n)
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                        total
+                    }
+                } ?: throw ApiException("无法读取视频")
+                if (length <= 0L) throw ApiException("视频内容为空")
+                md5.digest().joinToString("") { "%02x".format(it) }
+            }
+            onProgress(0)
+            val uploaded = withContainerAuth { uid, gsid, aid ->
+                ContainerApi.uploadVideo(uid, gsid, aid, tmp, fileName, md5Hex) { sent, total ->
+                    onProgress(if (total > 0L) (sent * 100L / total).toInt().coerceIn(0, 100) else 0)
+                }
+            }
+            uploadedContainerMedia[uploaded.fid] = uploaded
+            return uploaded.fid
+        } finally {
+            tmp.delete()
+        }
     }
 
     /** 把动态照片字节拆成 (静图 JPEG, 尾部 MP4 视频段)；拆不出返回 null。 */

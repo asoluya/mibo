@@ -64,6 +64,14 @@ object Api {
         .addInterceptor(capture)
         .build()
 
+    /** 视频分片上传专用：单片可达数 MB，慢网络下按服务端 strategy 的 120s 量级放宽读写超时。 */
+    private val uploadClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .addInterceptor(capture)
+        .build()
+
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
     fun url(base: String, params: Map<String, String?> = emptyMap()): String {
@@ -660,15 +668,17 @@ object Api {
         contentType: String = "application/octet-stream",
         headers: Map<String, String> = emptyMap(),
         ua: String = clientHeaderUa(),
+        longTimeout: Boolean = false,
     ): ContainerResponse = withContext(Dispatchers.IO) {
         val target = url(fullUrl, query)
         val body = bytes.toRequestBody(contentType.toMediaType())
         val request = buildContainerShareRequest(target, headers, ua) { post(body) }
-        executeContainerShare(request)
+        executeContainerShare(request, longTimeout)
     }
 
-    private fun executeContainerShare(request: Request): ContainerResponse {
-        return client.newCall(request).execute().use { response ->
+    private fun executeContainerShare(request: Request, longTimeout: Boolean = false): ContainerResponse {
+        val http = if (longTimeout) uploadClient else client
+        return http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val setCookie = response.headers.values("Set-Cookie")
             val xValidator = response.header("X-Validator")?.takeIf { it.isNotBlank() }

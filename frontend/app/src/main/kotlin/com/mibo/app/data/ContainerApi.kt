@@ -2,6 +2,8 @@ package com.mibo.app.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 /**
@@ -69,7 +71,53 @@ object ContainerApi {
     private data class DiscoverySet(
         val pic: PicDiscovery,
         val livephoto: PicDiscovery?,
+        val video: PicDiscovery?,
     )
+
+    /**
+     * 按偏移取片的字节来源：图片走内存 [ByteArray]，视频走文件随机读，
+     * 避免几十 MB～数 GB 的视频整读入内存（v1.93）。
+     */
+    internal interface ChunkSource {
+        val length: Long
+        fun readChunk(offset: Long, maxLen: Int): ByteArray
+    }
+
+    internal class ByteArrayChunkSource(private val bytes: ByteArray) : ChunkSource {
+        override val length: Long get() = bytes.size.toLong()
+
+        override fun readChunk(offset: Long, maxLen: Int): ByteArray {
+            val start = offset.toInt()
+            val end = minOf(bytes.size, start + maxLen)
+            return if (start == 0 && end == bytes.size) bytes else bytes.copyOfRange(start, end)
+        }
+    }
+
+    internal class FileChunkSource(private val file: File) : ChunkSource {
+        override val length: Long get() = file.length()
+
+        override fun readChunk(offset: Long, maxLen: Int): ByteArray {
+            val size = minOf(maxLen.toLong(), length - offset).toInt()
+            if (size <= 0) return ByteArray(0)
+            val buf = ByteArray(size)
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(offset)
+                raf.readFully(buf)
+            }
+            return buf
+        }
+    }
+
+    internal fun chunkCount(totalBytes: Long, chunkBytes: Int): Long =
+        if (totalBytes <= 0L || chunkBytes <= 0) 0L else (totalBytes + chunkBytes - 1L) / chunkBytes
+
+    /** 第 [index] 片的 (起点偏移, 字节长度)；越界返回 null。 */
+    internal fun chunkRange(totalBytes: Long, chunkBytes: Int, index: Long): Pair<Long, Int>? {
+        if (index < 0 || index >= chunkCount(totalBytes, chunkBytes)) return null
+        val start = index * chunkBytes
+        val len = minOf(chunkBytes.toLong(), totalBytes - start).toInt()
+        return start to len
+    }
 
     private data class PicDiscoveryCache(
         val uid: String,
@@ -335,7 +383,7 @@ object ContainerApi {
             arr.put(obj)
         }
         val json = arr.toString()
-        if (media.any { it.isLivePhoto }) {
+        if (media.any { it.isLivePhoto || it.type == "video" }) {
             ProbeLog.appendText("publish_media", json)
         }
         return json
@@ -422,6 +470,22 @@ object ContainerApi {
         )
     }
 
+    /**
+     * The multidiscovery video branch (v1.93); null when the server does not offer
+     * one for this account/source. The unified file-service doc puts the video
+     * bypass at `multimedia.video`; the branch value wins when present.
+     */
+    internal fun parseVideoDiscovery(root: JSONObject): PicDiscovery? {
+        val v = root.optJSONObject("video") ?: return null
+        val initUrl = v.str("init_url").orEmpty()
+        if (initUrl.isBlank()) return null
+        return PicDiscovery(
+            initUrl = initUrl,
+            uploadUrl = v.str("upload_url").orEmpty(),
+            bypass = v.str("bypass").orEmpty().ifBlank { "multimedia.video" },
+        )
+    }
+
     internal fun parseUploadInit(root: JSONObject, fallbackUploadUrl: String): PicUploadInit {
         checkSuccess(root)
         val auth = root.str("auth")
@@ -480,7 +544,11 @@ object ContainerApi {
             ),
         )
         ProbeLog.append("multidiscovery", root)
-        val info = DiscoverySet(pic = parsePicDiscovery(root), livephoto = parseLivephotoDiscovery(root))
+        val info = DiscoverySet(
+            pic = parsePicDiscovery(root),
+            livephoto = parseLivephotoDiscovery(root),
+            video = parseVideoDiscovery(root),
+        )
         picDiscoveryCache = PicDiscoveryCache(uid = uid, fetchedAtMs = now, info = info)
         return info
     }
@@ -525,17 +593,70 @@ object ContainerApi {
         md5Hex: String,
         mediaType: String = "pic",
         ori: String = "0",
+    ): UploadedMedia = uploadMedia(
+        uid = uid,
+        gsid = gsid,
+        aid = aid,
+        source = ByteArrayChunkSource(bytes),
+        fileName = fileName,
+        md5Hex = md5Hex,
+        mediaType = mediaType,
+        ori = ori,
+    )
+
+    /**
+     * 视频上传（v1.93）：走 multidiscovery 的 video 分支，文件按偏移流式取片，
+     * 拿到 media_id 后由发布 media 条目以 type=video 引用。discovery 未下发
+     * video 分支、或 init 的 strategy.upload_protocol 是 sve（按 GOP 切片、
+     * 现有字节分片机不适用）时明确失败，并把原始响应记入 ProbeLog 待适配——
+     * 不硬编猜测协议。
+     */
+    suspend fun uploadVideo(
+        uid: String,
+        gsid: String,
+        aid: String = "",
+        file: File,
+        fileName: String,
+        md5Hex: String,
+        onProgress: ((sentBytes: Long, totalBytes: Long) -> Unit)? = null,
+    ): UploadedMedia = uploadMedia(
+        uid = uid,
+        gsid = gsid,
+        aid = aid,
+        source = FileChunkSource(file),
+        fileName = fileName,
+        md5Hex = md5Hex,
+        mediaType = "video",
+        ori = "0",
+        onProgress = onProgress,
+    )
+
+    private suspend fun uploadMedia(
+        uid: String,
+        gsid: String,
+        aid: String = "",
+        source: ChunkSource,
+        fileName: String,
+        md5Hex: String,
+        mediaType: String = "pic",
+        ori: String = "0",
+        onProgress: ((sentBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): UploadedMedia {
-        if (bytes.isEmpty()) throw ApiException("图片内容为空")
+        if (source.length <= 0L) {
+            throw ApiException(if (mediaType == "video") "视频内容为空" else "图片内容为空")
+        }
         val resolvedAid = aid.ifBlank { ClientLogin.ensureAid() }
         val discoverySet = discoverUploadEndpoints(uid, gsid, resolvedAid)
         // A livephoto upload must go to the discovery livephoto branch (uniupload +
         // bypass unistore.video); the pic branch accepts the init but the stored media
         // is then unresolvable (trial A, 2026-11-27: post had no image at all).
-        val discovery = if (mediaType == "livephoto" && discoverySet.livephoto != null) {
-            discoverySet.livephoto
-        } else {
-            discoverySet.pic
+        val discovery = when {
+            mediaType == "livephoto" && discoverySet.livephoto != null -> discoverySet.livephoto
+            mediaType == "video" -> discoverySet.video ?: run {
+                ProbeLog.appendText("upload_video", "multidiscovery 未下发 video 分支")
+                throw ApiException("服务端未下发视频上传通道，暂时无法发布视频")
+            }
+            else -> discoverySet.pic
         }
         val initProps = JSONObject().put("ori", ori).toString()
         val initQuery = buildUploadQueryBase(
@@ -548,23 +669,32 @@ object ContainerApi {
             put("type", mediaType)
             put("check", md5Hex)
             put("name", fileName)
-            put("length", bytes.size.toString())
+            put("length", source.length.toString())
             put("mediaprops", initProps)
         }
         val initResp = Api.containerUrlGetShare(discovery.initUrl, initQuery, ClientLogin.validatorHeaders(uid))
         ClientLogin.recordValidator(initResp.xValidator)
         ProbeLog.append("upload_init type=" + mediaType, initResp.json)
         val plan = parseUploadInit(initResp.json, discovery.uploadUrl)
+        if (mediaType == "video" && plan is PicUploadInit.Mss &&
+            plan.uploadProtocol.contains("sve", ignoreCase = true)
+        ) {
+            // sve 按 GOP/时长切片，与下面的字节分片协议不是一回事；原始 strategy
+            // 已随 upload_init 一起落盘，这里只留一行结论并明确失败。
+            ProbeLog.appendText("upload_strategy type=video", "upload_protocol=" + plan.uploadProtocol)
+            throw ApiException("视频上传协议暂不支持（" + plan.uploadProtocol + "），已记录日志待适配")
+        }
 
-        val totalChunks = (bytes.size + plan.chunkBytes - 1) / plan.chunkBytes
+        val totalChunks = chunkCount(source.length, plan.chunkBytes)
         var legacyFid = ""
         var rawFid = ""
         var lastChunkJson: JSONObject? = null
-        for (index in 0 until totalChunks) {
-            val start = index * plan.chunkBytes
-            val end = minOf(bytes.size, start + plan.chunkBytes)
-            val chunk = if (start == 0 && end == bytes.size) bytes else bytes.copyOfRange(start, end)
-            val chunkMd5 = if (totalChunks == 1) md5Hex else md5Hex(chunk)
+        var sentBytes = 0L
+        var index = 0L
+        while (index < totalChunks) {
+            val (start, chunkLen) = chunkRange(source.length, plan.chunkBytes, index) ?: break
+            val chunk = source.readChunk(start, chunkLen)
+            val chunkMd5 = if (totalChunks == 1L) md5Hex else md5Hex(chunk)
             val headers = ClientLogin.validatorHeaders(uid).apply {
                 if (plan.auth.isNotBlank()) put("X-Up-Auth", plan.auth)
             }
@@ -603,7 +733,7 @@ object ContainerApi {
                     uploadQuery["startloc"] = start.toString()
                     uploadQuery["filecheck"] = md5Hex
                     uploadQuery["filetoken"] = plan.fileToken
-                    uploadQuery["filelength"] = bytes.size.toString()
+                    uploadQuery["filelength"] = source.length.toString()
                     uploadQuery["type"] = mediaType
                     uploadQuery["file_source"] = "9"
                     uploadQuery["mediaprops"] = sendProps
@@ -615,6 +745,7 @@ object ContainerApi {
                 query = uploadQuery,
                 bytes = chunk,
                 headers = headers,
+                longTimeout = mediaType == "video",
             )
             ClientLogin.recordValidator(resp.xValidator)
             checkSuccess(resp.json)
@@ -633,6 +764,9 @@ object ContainerApi {
                     lastChunkJson = resp.json
                 }
             }
+            sentBytes += chunk.size
+            onProgress?.invoke(sentBytes, source.length)
+            index++
         }
         if (mediaType == "livephoto") {
             lastChunkJson?.let { ProbeLog.append("upload_chunk_last", it) }
@@ -644,7 +778,9 @@ object ContainerApi {
         }
         val fid = when (plan) {
             is PicUploadInit.Mss -> plan.mediaId
-            is PicUploadInit.Legacy -> legacyFid.ifBlank { throw ApiException("图片上传失败") }
+            is PicUploadInit.Legacy -> legacyFid.ifBlank {
+                throw ApiException(if (mediaType == "video") "视频上传失败" else "图片上传失败")
+            }
         }
         ProbeLog.appendText("upload_result", "type=" + mediaType + " plan=" + plan.javaClass.simpleName + " fid=" + fid)
         return UploadedMedia(
