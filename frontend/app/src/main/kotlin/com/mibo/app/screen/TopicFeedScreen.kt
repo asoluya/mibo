@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -71,8 +74,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -90,6 +94,9 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
+
+/** 话题页签行高：40dp 全圆角胶囊（TabRowWithContour）加上下各 8dp 留白，与通知页同一组数值。 */
+private val TopicTabsRowHeight = 56.dp
 
 @Composable
 fun TopicFeedScreen(nav: NavState, topic: String) {
@@ -109,7 +116,7 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
     val density = LocalDensity.current
     val horizontalPadding = searchHorizontalPadding()
     var filterMenuOpen by remember { mutableStateOf(false) }
-    val fallbackTopHeight = pinnedHeight(TwoRowFirstRowHeight, TwoRowSecondRowHeight)
+    val fallbackTopHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight, TopicTabsRowHeight)
     var barHeightPx by remember { mutableIntStateOf(0) }
     val topBarHeight = if (barHeightPx > 0) {
         with(density) { barHeightPx.toDp() }
@@ -221,7 +228,7 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
         ) {
             PinnedBarDensity {
                 val barDensity = LocalDensity.current
-                // Miuix 没有 SearchFilterTopAppBar：与超话页相同的双行手排栏。
+                // Miuix 没有 SearchFilterTopAppBar：与通知页相同的双行手排栏。
                 AppBarSurface(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -234,10 +241,13 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                     },
                 ) {
                     Column {
+                        // 手排双行栏没有 SmallTopAppBar 的自动避让，自己补状态栏高度，
+                        // 否则第一行会压在时钟/电量上（通知页双行栏同款处理）。
+                        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(TwoRowFirstRowHeight)
+                                .height(TopAppBarDefaults.SmallTopAppBarCenterHeight)
                                 .padding(horizontal = horizontalPadding),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -253,14 +263,6 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                                 softWrap = false,
                                 modifier = Modifier.weight(1f),
                             )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(TwoRowSecondRowHeight)
-                                .padding(horizontal = horizontalPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
                             Box {
                                 IconButton(
                                     onClick = { filterMenuOpen = true },
@@ -289,13 +291,24 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                                     modifier = Modifier.matchParentSize(),
                                 )
                             }
-                            TabRow(
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(TopicTabsRowHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // 页签横栏照通知页：全圆角胶囊 + 选中深灰药丸滑动指示，
+                            // 高度 40、圆角 20，与通知页同一组数值。
+                            TabRowWithContour(
                                 tabs = channels.map { it.label },
                                 selectedTabIndex = pagerState.currentPage,
                                 onTabSelected = { idx ->
                                     scope.launch { pagerState.animateScrollToPage(idx) }
                                 },
-                                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+                                height = 40.dp,
+                                cornerRadius = 20.dp,
                             )
                         }
                     }
