@@ -641,11 +641,11 @@ private fun RouteLayer(
 /**
  * The card reveal, modelled on Sonara's capsule reveal (r33): the page itself never
  * moves. It sits at its final full-screen layout from the first frame — no scaling, no
- * translation, no fade, no reflow — and the only thing progress drives is a clip window
- * that grows out of the tapped card's rect on every side at once (up and down first of
- * all, as the card's own width is already most of the screen's) until it is the full
+ * translation, no fade, no reflow — and the only thing progress drives is a clip window.
+ * The window is as wide as the screen from the first frame and grows out of the tapped
+ * card's vertical span only — up and down, never sideways — until it is the full
  * screen, its corner radius shrinking from the card's to zero. The way back is the same
- * window shrinking onto the same card. Because the page's pixels are final at every
+ * window settling back onto the same span. Because the page's pixels are final at every
  * moment, a long post's text is never drawn twice, never at two sizes, and never relaid
  * out mid-flight — the overlap flash and the catching return of the old scaled frame
  * have no mechanism left.
@@ -756,15 +756,20 @@ private fun visibleAnchor(bounds: Rect, width: Float, height: Float): Rect? {
 }
 
 /**
- * The reveal window at [p]: every edge on its way from the card's edge to the screen's
- * edge, the whole rect shifted by the finger's drag while a back gesture holds it. At
- * p = 0 the window is the card; at p = 1 it is the full screen.
+ * The reveal window at [p]: full-width from the first frame — the left and right edges
+ * are the screen's own and never move — with only the top and bottom edges on their way
+ * from the card's to the screen's. Travelling side edges read as the content twitching
+ * sideways (the card sits inset from the screen edges, so every frame of horizontal
+ * travel squeezed the visible region), so the growth is purely vertical: at p = 0 the
+ * window is the card's vertical span, at p = 1 it is the full screen. A back gesture
+ * shifts the window by the drag's vertical component only; the horizontal component is
+ * dropped for the same reason.
  */
 private fun revealRect(anchor: Rect, width: Float, height: Float, p: Float, drag: Offset): Rect =
     Rect(
-        left = anchor.left * (1f - p) + drag.x,
+        left = 0f,
         top = anchor.top * (1f - p) + drag.y,
-        right = anchor.right + (width - anchor.right) * p + drag.x,
+        right = width,
         bottom = anchor.bottom + (height - anchor.bottom) * p + drag.y,
     )
 
