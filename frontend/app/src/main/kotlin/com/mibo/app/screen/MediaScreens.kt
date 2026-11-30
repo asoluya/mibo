@@ -73,12 +73,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,7 +100,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -202,7 +197,6 @@ import com.mibo.app.data.VideoQuality
 import com.mibo.app.data.WEIBO_PROFILE_EDIT_URL
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.MiboPredictiveBackHandler
-import com.mibo.app.ui.ExpandRevealSpring
 import com.mibo.app.ui.ImageOrigins
 import com.mibo.app.ui.LocalImageOrigins
 import com.mibo.app.ui.LocalBackdrop
@@ -257,7 +251,6 @@ import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
 import androidx.compose.ui.graphics.shadow.Shadow
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -581,8 +574,8 @@ fun ImageViewerScreen(
         }
         val thumb = live ?: current.takeIf { !frame.zoomed }?.let { frame.thumbs[it] }
         val aspect = frame.aspects[current] ?: thumb?.aspect
-        val w = frame.dismiss.boxSize.width.toFloat()
-        val h = frame.dismiss.boxSize.height.toFloat()
+        val w = frame.boxSize.width.toFloat()
+        val h = frame.boxSize.height.toFloat()
         val effectiveAspect = aspect ?: thumb?.rect?.let { if (it.height > 0f) it.width / it.height else null }
         val rest = if (w > 0f && h > 0f && effectiveAspect != null) restSize(w, h, effectiveAspect) else null
         val hasThumb = thumb != null && rest != null
@@ -598,12 +591,9 @@ fun ImageViewerScreen(
         menu = false
     }
 
-    // 拖拽退出动画播放期间拦截返回键，防止重复退栈。
-    BackHandler(enabled = !menu && frame.dismiss.exiting) { }
-
-    // 菜单未展开且未处于拖拽退出时，受设置中「预测性返回手势」开关控制：
+    // 菜单未展开时，受设置中「预测性返回手势」开关控制：
     // 开启时跟手随侧滑进度实时缩放退出，关闭时按普通返回抬手退出。
-    if (!menu && !frame.dismiss.exiting) {
+    if (!menu) {
         MiboPredictiveBackHandler(nav)
     }
 
@@ -613,20 +603,15 @@ fun ImageViewerScreen(
         Modifier
             .fillMaxSize()
             .onPlaced { frame.host = it }
-            .onSizeChanged { frame.dismiss.boxSize = it },
+            .onSizeChanged { frame.boxSize = it },
     ) {
-        // 下面那一页要一直看得见，黑色底随进度或拖拽距离变化：画面是从缩略图长出来的，
-        // 拖拽时也能透出背后的原页面。
+        // 下面那一页要一直看得见，黑色底随进度变化：画面是从缩略图长出来的，
+        // 退场时也能透出背后的原页面。
         Box(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val d = frame.dismiss
-                    val bgAlpha = when {
-                        d.exiting -> d.exitBgAlpha.value
-                        d.active -> d.currentBgAlpha()
-                        else -> progress()
-                    }
+                    val bgAlpha = progress()
                     if (bgAlpha > 0f) drawRect(Color.Black, alpha = bgAlpha)
                 },
         )
@@ -635,7 +620,7 @@ fun ImageViewerScreen(
             state = pagerState,
             pageSpacing = 16.dp,
             beyondViewportPageCount = 1,
-            userScrollEnabled = urls.size > 1 && !frame.dismiss.active && !frame.dismiss.exiting,
+            userScrollEnabled = urls.size > 1,
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdropIf(blurEffectsEnabled(), backdrop),
@@ -659,21 +644,15 @@ fun ImageViewerScreen(
                     preserveUrl = pagePic.preserveUrl,
                     isCurrent = pagerState.currentPage == page,
                     isSettledElsewhere = pagerState.settledPage != page,
-                    canPage = urls.size > 1,
                     isPagerScrolling = { abs(pagerState.currentPageOffsetFraction) > 0.01f },
-                    canStartDismiss = {
-                        transition?.exiting?.invoke() != true &&
-                            progress() >= 0.98f &&
-                            transitionOffset() == Offset.Zero
-                    },
                     progress = progress,
                     transitionOffset = transitionOffset,
                     origins = origins,
                     frame = frame,
-                    chromeVisible = chrome && !frame.dismiss.dragging && !frame.dismiss.exiting,
-                    onTap = { if (!frame.dismiss.exiting) chrome = !chrome },
+                    chromeVisible = chrome,
+                    onTap = { chrome = !chrome },
                     onLongPress = { local ->
-                        if (!pagePic.isVideo && !saver.saving && !frame.dismiss.exiting && !frame.dismiss.active) {
+                        if (!pagePic.isVideo && !saver.saving) {
                             menuPress = pageAnchor + local
                             menu = true
                             chrome = true
@@ -689,19 +668,6 @@ fun ImageViewerScreen(
                             ),
                         )
                     },
-                    onDismissRelease = { velocity, _, _ ->
-                        handleDismissRelease(
-                            velocity = velocity,
-                            dismiss = frame.dismiss,
-                            frame = frame,
-                            origins = origins,
-                            url = urls.getOrNull(pagerState.currentPage),
-                            density = density,
-                            scope = scope,
-                            startImageOffset = frame.dismiss.pendingImageOffset,
-                            onPopImmediate = { nav.popImmediate() },
-                        )
-                    },
                 )
             }
         }
@@ -711,15 +677,10 @@ fun ImageViewerScreen(
                 // The bar is up now, so its inset is real; the cutout still has to be unioned in
                 // for landscape and for devices that report them separately.
                 val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-                val dismissChromeAlpha by animateFloatAsState(
-                    targetValue = if (frame.dismiss.dragging || frame.dismiss.exiting) 0f else 1f,
-                    animationSpec = tween(150),
-                    label = "dismissChrome",
-                )
                 // 顶栏只在进场后半段出现、退场开头就消失，不会跟着画面一起缩小。
                 // 底下的实况标记也走这条曲线，否则返回时它会留到动画结束才不见。
                 val chromeFade: () -> Float = {
-                    ((progress() - ChromeFadeStart) / (1f - ChromeFadeStart)).coerceIn(0f, 1f) * dismissChromeAlpha
+                    ((progress() - ChromeFadeStart) / (1f - ChromeFadeStart)).coerceIn(0f, 1f)
                 }
                 Box(
                     modifier = Modifier
@@ -736,12 +697,7 @@ fun ImageViewerScreen(
                         MediaIconButton(
                             size = MediaControlHeight,
                             fixedLight = true,
-                            onClick = {
-                                if (!frame.dismiss.exiting && !frame.dismiss.dragging) {
-                                    frame.dismiss.cancelActive()
-                                    nav.pop()
-                                }
-                            },
+                            onClick = { nav.pop() },
                         ) {
                             Icon(MiuixIcons.Close, "关闭", Modifier.size(18.dp))
                         }
@@ -770,11 +726,7 @@ fun ImageViewerScreen(
                                     MediaIconButton(
                                         size = MediaControlHeight,
                                         fixedLight = true,
-                                        onClick = {
-                                            if (!frame.dismiss.exiting && !frame.dismiss.dragging) {
-                                                avatarMoreOpen = true
-                                            }
-                                        },
+                                        onClick = { avatarMoreOpen = true },
                                     ) {
                                         val dotColor = LocalContentColor.current
                                         Column(
@@ -855,15 +807,13 @@ fun ImageViewerScreen(
                                     size = MediaControlHeight,
                                     fixedLight = true,
                                     onClick = {
-                                        if (!frame.dismiss.exiting && !frame.dismiss.dragging) {
-                                            saver.saveOne(
-                                                SaveImageItem(
-                                                    url = current,
-                                                    liveUrl = currentPic?.live.orEmpty(),
-                                                    preserveUrl = currentPic?.preserveUrl == true,
-                                                ),
-                                            )
-                                        }
+                                        saver.saveOne(
+                                            SaveImageItem(
+                                                url = current,
+                                                liveUrl = currentPic?.live.orEmpty(),
+                                                preserveUrl = currentPic?.preserveUrl == true,
+                                            ),
+                                        )
                                     },
                                 ) {
                                     Icon(
@@ -917,11 +867,9 @@ fun ImageViewerScreen(
                             size = MediaControlHeight,
                             modifier = Modifier.testTag("live_photo_sound_toggle"),
                             onClick = {
-                                if (!frame.dismiss.exiting && !frame.dismiss.dragging) {
-                                    val next = !liveSound
-                                    App.settings.applyLivePhotoSound(next)
-                                    saver.flash(if (next) "已开启实况声音" else "已静音实况")
-                                }
+                                val next = !liveSound
+                                App.settings.applyLivePhotoSound(next)
+                                saver.flash(if (next) "已开启实况声音" else "已静音实况")
                             },
                         ) {
                             Icon(
@@ -1061,9 +1009,7 @@ private fun ZoomableImage(
     preserveUrl: Boolean,
     isCurrent: Boolean,
     isSettledElsewhere: Boolean,
-    canPage: Boolean,
     isPagerScrolling: () -> Boolean,
-    canStartDismiss: () -> Boolean,
     progress: () -> Float,
     transitionOffset: () -> Offset,
     origins: ImageOrigins,
@@ -1073,15 +1019,10 @@ private fun ZoomableImage(
     onLongPress: (Offset) -> Unit,
     onFeedback: (String) -> Unit = {},
     onFallbackVideoRoute: () -> Unit = {},
-    onDismissRelease: (Velocity, ComposeSize, Offset) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val currentCanPage by rememberUpdatedState(canPage)
-    val currentIsPagerScrolling by rememberUpdatedState(isPagerScrolling)
-    val currentCanStartDismiss by rememberUpdatedState(canStartDismiss)
-    val currentOnDismissRelease by rememberUpdatedState(onDismissRelease)
     var box by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -1140,8 +1081,6 @@ private fun ZoomableImage(
         !liveFailed &&
         isCurrent &&
         scale <= 1f + ZoomEpsilon &&
-        !frame.dismiss.active &&
-        !frame.dismiss.exiting &&
         transition?.exiting?.invoke() != true
     val playing = canLivePlay && playback.isPlaying
     val livePlayer = remember(liveFile) {
@@ -1203,7 +1142,7 @@ private fun ZoomableImage(
     }
 
     // 混排图集里的视频条目：点击直接在当前看图页播放，不跳转新页面；
-    // 播放按钮与视频 TextureView 同在视觉变换层内，拖拽返回时跟着预览图一起缩放归位。
+    // 播放按钮与视频 TextureView 同在视觉变换层内，退场时跟着预览图一起缩放归位。
     val hasInlineVideo = videoUrl.isNotBlank()
     var inlineVideoActive by remember(url, videoUrl) { mutableStateOf(false) }
     var inlineIsLive by remember(url, videoUrl) { mutableStateOf(hasInlineVideo && isWeiboLiveLink(videoUrl)) }
@@ -1348,9 +1287,9 @@ private fun ZoomableImage(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val dismissingNow = frame.dismiss.active || frame.dismiss.exiting || transition?.exiting?.invoke() == true
-    LaunchedEffect(dismissingNow, inlinePlayer) {
-        if (dismissingNow && inlinePlayer != null && inlinePlayer.isPlaying) {
+    val exitingNow = transition?.exiting?.invoke() == true
+    LaunchedEffect(exitingNow, inlinePlayer) {
+        if (exitingNow && inlinePlayer != null && inlinePlayer.isPlaying) {
             inlinePlayer.pause()
             inlineVideoPlaying = false
         }
@@ -1394,8 +1333,6 @@ private fun ZoomableImage(
         snapshotFlow {
             progress() >= 0.98f &&
                 !isPagerScrolling() &&
-                !frame.dismiss.active &&
-                !frame.dismiss.exiting &&
                 transition?.exiting?.invoke() != true &&
                 scale <= 1f + ZoomEpsilon
         }.first { it }
@@ -1586,58 +1523,51 @@ private fun ZoomableImage(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 视觉层独立做进场与拖拽退出变换；手势层留在原位不跟着移动，保证拖拽距离与甩出速度采样不失真。
+        // 视觉层独立做进场与退场变换；手势层留在原位不跟着移动。
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     if (!isCurrent) {
-                        if (frame.dismiss.active || frame.dismiss.exiting || progress() < 1f) {
+                        if (progress() < 1f) {
                             alpha = 0f
                         } else {
                             settle()
                         }
                         return@graphicsLayer
                     }
-                    val d = frame.dismiss
-                    when {
-                        d.exiting -> applyDismissExit(d)
-                        d.active -> applyDismissDrag(d)
-                        else -> {
-                            val p = progress()
-                            val off = transitionOffset()
-                            if (p >= 1f && off == Offset.Zero) {
-                                settle()
+                    val p = progress()
+                    val off = transitionOffset()
+                    if (p >= 1f && off == Offset.Zero) {
+                        settle()
+                    } else {
+                        if (p >= 1f) {
+                            settle()
+                        } else {
+                            val host = frame.host
+                            val liveThumb = if (host != null && !frame.zoomed) {
+                                origins.boundsOf(url, host, density.density)?.also { frame.thumbs[url] = it }
                             } else {
-                                if (p >= 1f) {
-                                    settle()
-                                } else {
-                                    val host = frame.host
-                                    val liveThumb = if (host != null && !frame.zoomed) {
-                                        origins.boundsOf(url, host, density.density)?.also { frame.thumbs[url] = it }
-                                    } else {
-                                        null
-                                    }
-                                    val thumb = liveThumb ?: url.takeIf { !frame.zoomed }?.let { frame.thumbs[it] }
-                                    val rest = shown()
-                                    val restPos = if (box != IntSize.Zero && effectiveAspect != null) restPosition() else Offset.Zero
-                                    val baseOffset = if (isCurrent && !placed && effectiveAspect != null) restPos else offset
-                                    val isExiting = transition?.exiting?.invoke() == true
-                                    val needsScroll = isExiting &&
-                                        box != IntSize.Zero &&
-                                        rest.height > box.height + 0.5f &&
-                                        (baseOffset - restPos).getDistance() > LongImageScrollEpsilon
-                                    openFrame(
-                                        progress = p,
-                                        thumb = thumb,
-                                        aspect = frame.aspects[url] ?: origins.aspectOf(url) ?: thumb?.aspect,
-                                        needsScroll = needsScroll,
-                                    )
-                                }
-                                translationX += off.x
-                                translationY += off.y
+                                null
                             }
+                            val thumb = liveThumb ?: url.takeIf { !frame.zoomed }?.let { frame.thumbs[it] }
+                            val rest = shown()
+                            val restPos = if (box != IntSize.Zero && effectiveAspect != null) restPosition() else Offset.Zero
+                            val baseOffset = if (isCurrent && !placed && effectiveAspect != null) restPos else offset
+                            val isExiting = transition?.exiting?.invoke() == true
+                            val needsScroll = isExiting &&
+                                box != IntSize.Zero &&
+                                rest.height > box.height + 0.5f &&
+                                (baseOffset - restPos).getDistance() > LongImageScrollEpsilon
+                            openFrame(
+                                progress = p,
+                                thumb = thumb,
+                                aspect = frame.aspects[url] ?: origins.aspectOf(url) ?: thumb?.aspect,
+                                needsScroll = needsScroll,
+                            )
                         }
+                        translationX += off.x
+                        translationY += off.y
                     }
                 },
         ) {
@@ -1649,21 +1579,9 @@ private fun ZoomableImage(
                     .fillMaxSize()
                     .onSizeChanged { box = it }
                     .graphicsLayer {
-                        val d = frame.dismiss
                         val isLong = rest.height > box.height + 0.5f
                         val displayOffset = when {
-                            isCurrent && d.exiting && d.exitHasThumb -> {
-                                val startOff = d.exitStartImageOffset
-                                val targetOff = d.exitTargetImageOffset
-                                val needsScroll = isLong &&
-                                    (startOff - targetOff).getDistance() > LongImageScrollEpsilon
-                                val tScroll = longImageScrollFactor(d.exitProgress.value, needsScroll)
-                                Offset(
-                                    lerp(startOff.x, targetOff.x, tScroll),
-                                    lerp(startOff.y, targetOff.y, tScroll),
-                                )
-                            }
-                            isCurrent && !d.active && !d.exiting && progress() < 1f && transition?.exiting?.invoke() == true -> {
+                            isCurrent && progress() < 1f && transition?.exiting?.invoke() == true -> {
                                 val host = frame.host
                                 val hasTargetThumb = !frame.zoomed && (
                                     (host != null && origins.boundsOf(url, host, density.density) != null) ||
@@ -1871,26 +1789,20 @@ private fun ZoomableImage(
                     if (live.isBlank()) {
                         detectTapGestures(
                             onTap = {
-                                if (!frame.dismiss.active && !frame.dismiss.exiting) {
-                                    if (hasInlineVideo) handleVideoPageTap() else onTap()
-                                }
+                                if (hasInlineVideo) handleVideoPageTap() else onTap()
                             },
                             onDoubleTap = {
-                                if (!frame.dismiss.active && !frame.dismiss.exiting && !hasInlineVideo) {
+                                if (!hasInlineVideo) {
                                     toggleZoom(it)
                                 }
                             },
-                            onLongPress = { if (!frame.dismiss.active && !frame.dismiss.exiting) onLongPress(it) },
+                            onLongPress = { onLongPress(it) },
                         )
                     } else {
                         detectLivePress(
-                            onTap = { if (!frame.dismiss.active && !frame.dismiss.exiting) onTap() },
-                            onDoubleTap = { if (!frame.dismiss.active && !frame.dismiss.exiting) toggleZoom(it) },
-                            onPlay = {
-                                if (!frame.dismiss.active && !frame.dismiss.exiting) {
-                                    playback.onLongPressStart()
-                                }
-                            },
+                            onTap = { onTap() },
+                            onDoubleTap = { toggleZoom(it) },
+                            onPlay = { playback.onLongPressStart() },
                             onStop = { playback.onLongPressEnd() },
                         )
                     }
@@ -1903,15 +1815,9 @@ private fun ZoomableImage(
                             glide.value?.cancel()
                             // 手指已经在滑了，这次按住不算实况。
                             playback.onLongPressEnd()
-                            if (frame.dismiss.active && !frame.dismiss.exiting) {
-                                frame.dismiss.animJob?.cancel()
-                            }
                         },
                         onRelease = { velocity, taken ->
-                            if (mode == GestureMode.DISMISS || (frame.dismiss.active && !frame.dismiss.exiting)) {
-                                frame.dismiss.pendingImageOffset = offset
-                                currentOnDismissRelease(velocity, shown(), offset)
-                            } else if (scale < 1f - ZoomEpsilon) {
+                            if (scale < 1f - ZoomEpsilon) {
                                 rebound()
                             } else if (taken) {
                                 flingBy(velocity.y)
@@ -1919,34 +1825,22 @@ private fun ZoomableImage(
                         },
                     ) { focus, pan, direction, zoom, pointers ->
                         if (mode == GestureMode.UNDECIDED) {
-                            if (frame.dismiss.exiting) {
+                            if (transition?.exiting?.invoke() == true) {
                                 mode = GestureMode.PAGER
                                 return@detectZoomAndPan false
                             }
                             playback.onInterrupted()
-                            if (frame.dismiss.active) {
-                                // 回弹中途被手指再次接住，按当前落点重算锚点，避免画面跳变。
-                                mode = GestureMode.DISMISS
-                                frame.dismiss.reanchor(focus)
-                                frame.dismiss.dragging = true
-                            } else if (pointers >= 2 || scale > 1f + ZoomEpsilon) {
+                            if (pointers >= 2 || scale > 1f + ZoomEpsilon) {
                                 mode = GestureMode.ZOOM_PAN
                             } else {
                                 val moved = clamp(zoomedOffset(offset, 1f, focus) + pan, scale)
                                 val longStripScrolls = abs(direction.y) > abs(direction.x) && moved.y != offset.y
                                 if (longStripScrolls) {
                                     mode = GestureMode.ZOOM_PAN
-                                } else if (
-                                    currentCanPage &&
-                                    (currentIsPagerScrolling() || abs(direction.x) > abs(direction.y) * 1.25f)
-                                ) {
-                                    mode = GestureMode.PAGER
-                                    return@detectZoomAndPan false
-                                } else if (currentCanStartDismiss()) {
-                                    mode = GestureMode.DISMISS
-                                    playback.onInterrupted()
-                                    frame.dismiss.startDrag(focus)
                                 } else {
+                                    // 未缩放时拖动不跟手、也不触发关闭（拖拽关闭已按用户裁决
+                                    // 摘除）：手势不接管，水平方向留给分页器，其余方向无响应，
+                                    // 返回只走返回键/✕ 的大图缩小回原位动画。
                                     mode = GestureMode.PAGER
                                     return@detectZoomAndPan false
                                 }
@@ -1955,12 +1849,6 @@ private fun ZoomableImage(
 
                         when (mode) {
                             GestureMode.PAGER -> false
-                            GestureMode.DISMISS -> {
-                                if (pointers == 1) {
-                                    frame.dismiss.dragOffset += pan
-                                }
-                                true
-                            }
                             GestureMode.ZOOM_PAN -> {
                                 val current = scale
                                 val target = (current * zoom).coerceIn(MinZoom, MaxZoom)
@@ -2008,7 +1896,7 @@ private fun ZoomableImage(
                 },
         )
 
-        if (hasInlineVideo && inlineVideoActive && inlinePlayer != null && chromeVisible && !frame.dismiss.dragging && !frame.dismiss.exiting) {
+        if (hasInlineVideo && inlineVideoActive && inlinePlayer != null && chromeVisible) {
             val effectiveDur = inlineVideoDurationMs.coerceAtLeast(1L)
             val displayPos = if (inlineScrubbing) inlineScrubMs else inlineVideoPosMs
             Row(
@@ -2409,7 +2297,6 @@ private suspend fun PointerInputScope.detectLivePress(
 private enum class GestureMode {
     UNDECIDED,
     ZOOM_PAN,
-    DISMISS,
     PAGER,
 }
 
@@ -2475,23 +2362,9 @@ private const val ChromeFadeStart = 0.6f
 /** 整图淡入、缩略图淡出用掉的时长，两边都不会硬切。 */
 private const val LoadFadeMillis = 200
 
-/** 拖拽退出时的最小缩放比例（对齐相册下拉退出的 0.7×）。 */
-private const val DragMinScale = 0.7f
-
-/** 拖拽缩放曲线：跟手即刻开始缩小，越拖越柔和（对齐相册 PathInterpolator(0, 0, 0.4, 1)）。 */
-private val DragScaleEasing = CubicBezierEasing(0f, 0f, 0.4f, 1f)
-
 private const val LongImageScrollEpsilon = 8f
 private const val LongImageScrollEnd = 0.72f
 private const val LongImageShrinkStart = 0.18f
-
-/**
- * 拖拽退出的落位线（exitProgress 0→1）：到此画面已收回缩略图的 96%，与导航退场的落位线
- * （Nav.kt 的 ImageExitLandedProgress = 0.04）同一口径。退场协程原本要等全部动画跑到数学
- * 终点才 popImmediate，这期间看图页还整层盖在列表上、手势全归它，列表滑不动；到落位线
- * 就停掉驱动动画提前撤层，剩下的只是与缩略图相差 4% 以内的残尾。
- */
-private const val DismissExitLandedProgress = 0.96f
 
 /**
  * 长图退场（[exitProgress] 0→1）滚动阶段进度：平滑滚动到缩略图对应的中心裁切位置，
@@ -2510,292 +2383,6 @@ internal fun longImageShrinkFactor(exitProgress: Float, needsScroll: Boolean): F
     return ((exitProgress - LongImageShrinkStart) / (1f - LongImageShrinkStart)).coerceIn(0f, 1f)
 }
 
-/** 拖拽退出时手势与背景状态：支持任意方向拖动与甩出退出，取消时平滑回弹、退出时接力回到原缩略图位置。 */
-@Stable
-private class DragDismissState {
-    var active by mutableStateOf(false)
-    var dragging by mutableStateOf(false)
-    var exiting by mutableStateOf(false)
-    var dragOffset by mutableStateOf(Offset.Zero)
-    var pivot by mutableStateOf(Offset.Zero)
-    var boxSize by mutableStateOf(IntSize.Zero)
-
-    val exitProgress = Animatable(0f)
-    val exitTranslation = Animatable(Offset.Zero, Offset.VectorConverter)
-    val exitBgAlpha = Animatable(1f)
-    var exitStartScale by mutableFloatStateOf(1f)
-    var exitStartTranslation by mutableStateOf(Offset.Zero)
-    var exitHasThumb by mutableStateOf(false)
-    var exitThumb: ThumbBounds? by mutableStateOf(null)
-    var exitAspect: Float? by mutableStateOf(null)
-    var exitStartImageOffset by mutableStateOf(Offset.Zero)
-    var exitTargetImageOffset by mutableStateOf(Offset.Zero)
-    var pendingImageOffset by mutableStateOf(Offset.Zero)
-    var exitFlyTarget by mutableStateOf(Offset.Zero)
-    var animJob: Job? = null
-
-    private fun refSpan(): Float =
-        minOf(boxSize.width, boxSize.height).toFloat().coerceAtLeast(1f)
-
-    fun currentScale(): Float {
-        val d = dragOffset.getDistance()
-        val scaleRange = refSpan() * 0.9f
-        val t = DragScaleEasing.transform((d / scaleRange).coerceIn(0f, 1f))
-        return lerp(1f, DragMinScale, t)
-    }
-
-    fun currentBgAlpha(): Float {
-        val d = dragOffset.getDistance()
-        val alphaRange = refSpan() * 0.75f
-        return (1f - d / alphaRange).coerceIn(0f, 1f)
-    }
-
-    fun currentTranslation(): Offset {
-        val s = currentScale()
-        return dragOffset + pivot * (1f - s)
-    }
-
-    fun startDrag(focus: Offset) {
-        animJob?.cancel()
-        exitStartImageOffset = Offset.Zero
-        exitTargetImageOffset = Offset.Zero
-        pivot = focus - Offset(boxSize.width / 2f, boxSize.height / 2f)
-        dragOffset = Offset.Zero
-        active = true
-        dragging = true
-    }
-
-    fun reanchor(focus: Offset) {
-        val curScale = currentScale()
-        val curTrans = currentTranslation()
-        val newPivot = focus - Offset(boxSize.width / 2f, boxSize.height / 2f)
-        pivot = newPivot
-        dragOffset = curTrans - newPivot * (1f - curScale)
-    }
-
-    fun cancelActive() {
-        animJob?.cancel()
-        dragging = false
-        active = false
-        dragOffset = Offset.Zero
-        exitStartImageOffset = Offset.Zero
-        exitTargetImageOffset = Offset.Zero
-        pendingImageOffset = Offset.Zero
-    }
-}
-
-private fun handleDismissRelease(
-    velocity: Velocity,
-    dismiss: DragDismissState,
-    frame: ViewerFrame,
-    origins: ImageOrigins,
-    url: String?,
-    density: Float,
-    scope: CoroutineScope,
-    startImageOffset: Offset = Offset.Zero,
-    onPopImmediate: () -> Unit,
-) {
-    if (dismiss.exiting) return
-    dismiss.dragging = false
-    val dragPos = dismiss.dragOffset
-    val dist = dragPos.getDistance()
-    val vel = Offset(velocity.x, velocity.y)
-    val speed = vel.getDistance()
-
-    val flingThreshold = 200f * density
-    val distanceThreshold = 80f * density
-    val backGuard = 36f * density
-    val backFlingThreshold = 320f * density
-    val dot = dragPos.x * vel.x + dragPos.y * vel.y
-    val isFlingBack = dist > backGuard && speed >= backFlingThreshold && dot < -0.6f * dist * speed
-    val shouldDismiss = !isFlingBack && (speed >= flingThreshold || dist >= distanceThreshold)
-
-    if (!shouldDismiss) {
-        dismiss.animJob?.cancel()
-        dismiss.animJob = scope.launch {
-            animate(
-                typeConverter = Offset.VectorConverter,
-                initialValue = dismiss.dragOffset,
-                targetValue = Offset.Zero,
-                initialVelocity = vel,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 500f,
-                    visibilityThreshold = Offset(0.5f, 0.5f),
-                ),
-            ) { value, _ ->
-                dismiss.dragOffset = value
-            }
-            dismiss.dragOffset = Offset.Zero
-            dismiss.active = false
-        }
-        return
-    }
-
-    dismiss.animJob?.cancel()
-    dismiss.exiting = true
-    val startScale = dismiss.currentScale()
-    val startTranslation = dismiss.currentTranslation()
-    val startBgAlpha = dismiss.currentBgAlpha()
-
-    val host = frame.host
-    val live = if (url != null && host != null && !frame.zoomed) {
-        origins.boundsOf(url, host, density)?.also { frame.thumbs[url] = it }
-    } else {
-        null
-    }
-    val thumb = live ?: url?.takeIf { !frame.zoomed }?.let { frame.thumbs[it] }
-    val aspect = url?.let { frame.aspects[it] ?: thumb?.aspect }
-
-    val w = dismiss.boxSize.width.toFloat()
-    val h = dismiss.boxSize.height.toFloat()
-    val effectiveAspect = aspect ?: thumb?.rect?.let { if (it.height > 0f) it.width / it.height else null }
-    val rest = if (w > 0f && h > 0f && effectiveAspect != null) restSize(w, h, effectiveAspect) else null
-    val longImage = rest != null && rest.height > h + 0.5f
-    val hasThumb = thumb != null && rest != null
-    val targetImageOffset = if (longImage) Offset(0f, ((rest.height - h) / 2f).coerceAtLeast(0f)) else Offset.Zero
-    val needsLongScroll = longImage && (startImageOffset - targetImageOffset).getDistance() > LongImageScrollEpsilon
-
-    dismiss.exitStartScale = startScale
-    dismiss.exitStartTranslation = startTranslation
-    dismiss.exitStartImageOffset = if (longImage) startImageOffset else Offset.Zero
-    dismiss.exitTargetImageOffset = targetImageOffset
-
-    dismiss.animJob = scope.launch {
-        dismiss.exitBgAlpha.snapTo(startBgAlpha)
-        dismiss.exitProgress.snapTo(0f)
-
-        if (hasThumb) {
-            val source = thumb.rect
-            val targetTranslation = Offset(source.center.x - w / 2f, source.center.y - h / 2f)
-            val maxFlingSpeed = 1200f * density
-            val clampedVel = if (speed > maxFlingSpeed && speed > 0f) {
-                vel * (maxFlingSpeed / speed)
-            } else {
-                vel
-            }
-            dismiss.exitThumb = thumb
-            dismiss.exitAspect = effectiveAspect
-            dismiss.exitHasThumb = true
-            dismiss.exitTranslation.snapTo(startTranslation)
-
-            coroutineScope {
-                launch {
-                    dismiss.exitBgAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-                }
-                launch {
-                    // 收缩与导航退场、详情页展开共用同一条弹簧，不再用定长时间的
-                    // tween：tween 的曲线从零速起步，手指甩出的速度接不上，退场
-                    // 头一段像被刹住再重新加速；弹簧的落定节奏是全 app 统一的
-                    // 那套。长图原先靠 460ms 拉长总时长，现在滚动/收缩仍按
-                    // exitProgress 的分段因子接力（先滚后缩），节奏由弹簧决定。
-                    dismiss.exitProgress.animateTo(1f, ExpandRevealSpring)
-                }
-                launch {
-                    dismiss.exitTranslation.animateTo(
-                        targetValue = targetTranslation,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 700f,
-                            visibilityThreshold = Offset(0.5f, 0.5f),
-                        ),
-                        initialVelocity = clampedVel,
-                    )
-                }
-                launch {
-                    // 落位即撤层，不等动画的数学终点：onPopImmediate 要等这个
-                    // coroutineScope 全部返回才执行，而条目在栈顶期间列表拿不到
-                    // 任何手势。exitProgress 到落位线时画面与缩略图只差 4% 以内，
-                    // 停掉三个驱动量让移除提前执行（平移弹簧刚度 700、落位时残差
-                    // 已在像素级，背景淡出 220ms 此时也已走完）。
-                    while (dismiss.exitProgress.value < DismissExitLandedProgress) {
-                        withFrameNanos { }
-                    }
-                    dismiss.exitProgress.stop()
-                    dismiss.exitTranslation.stop()
-                    dismiss.exitBgAlpha.stop()
-                }
-            }
-        } else {
-            // 无原缩略图或不可见原位时直接飞出淡出，此时恢复底层缩略图避免淡出时出现空洞。
-            origins.viewing = null
-            val dir = when {
-                speed >= flingThreshold && speed > 0f -> vel / speed
-                dist > 1f -> dragPos / dist
-                else -> Offset(0f, 1f)
-            }
-            val flyDistance = minOf(w, h).coerceAtLeast(1f) * 0.42f
-            dismiss.exitHasThumb = false
-            dismiss.exitFlyTarget = startTranslation + dir * flyDistance
-
-            coroutineScope {
-                launch {
-                    dismiss.exitBgAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-                }
-                launch {
-                    // 同上：飞出淡出的进度也走全 app 统一的弹簧，不再单独一条贝塞尔。
-                    dismiss.exitProgress.animateTo(1f, ExpandRevealSpring)
-                }
-                launch {
-                    // 同上：落位即撤层。无缩略图分支到落位线时画面只剩 4% 透明度
-                    // 的淡出残尾，停掉后直接移除看不出断点。
-                    while (dismiss.exitProgress.value < DismissExitLandedProgress) {
-                        withFrameNanos { }
-                    }
-                    dismiss.exitProgress.stop()
-                    dismiss.exitBgAlpha.stop()
-                }
-            }
-        }
-        onPopImmediate()
-    }
-}
-
-private fun GraphicsLayerScope.applyDismissDrag(d: DragDismissState) {
-    val scale = d.currentScale()
-    val trans = d.currentTranslation()
-    alpha = 1f
-    transformOrigin = TransformOrigin.Center
-    scaleX = scale
-    scaleY = scale
-    translationX = trans.x
-    translationY = trans.y
-    shape = RectangleShape
-    clip = true
-}
-
-private fun GraphicsLayerScope.applyDismissExit(d: DragDismissState) {
-    val p = d.exitProgress.value
-    if (!d.exitHasThumb || size.width <= 0f || size.height <= 0f) {
-        val curScale = lerp(d.exitStartScale, d.exitStartScale * 0.78f, p)
-        alpha = (1f - p).coerceIn(0f, 1f)
-        transformOrigin = TransformOrigin.Center
-        scaleX = curScale
-        scaleY = curScale
-        translationX = lerp(d.exitStartTranslation.x, d.exitFlyTarget.x, p)
-        translationY = lerp(d.exitStartTranslation.y, d.exitFlyTarget.y, p)
-        shape = RectangleShape
-        clip = false
-        return
-    }
-    val thumb = d.exitThumb!!
-    val source = thumb.rect
-    val rest = (d.exitAspect ?: (source.width / source.height)).let {
-        restSize(size.width, size.height, it)
-    }
-    val needsScroll = rest.height > size.height + 0.5f &&
-        (d.exitStartImageOffset - d.exitTargetImageOffset).getDistance() > LongImageScrollEpsilon
-    val shrink = longImageShrinkFactor(p, needsScroll = needsScroll)
-    applyThumbReturnFrame(
-        source = source,
-        cornerRadius = thumb.cornerRadius,
-        rest = rest,
-        startScale = d.exitStartScale,
-        trans = d.exitTranslation.value,
-        shrink = shrink,
-    )
-}
-
 /** 一页图画自己的进场要用到、又不属于任何一页的东西。 */
 @Stable
 private class ViewerFrame {
@@ -2804,8 +2391,8 @@ private class ViewerFrame {
     /** 屏幕上这张图是否已经放大。 */
     var zoomed by mutableStateOf(false)
 
-    /** 拖拽/甩出退出的共享状态。 */
-    val dismiss = DragDismissState()
+    /** 看图页根布局的尺寸：判定退场有没有可回的缩略图时按它算静止尺寸。 */
+    var boxSize by mutableStateOf(IntSize.Zero)
 
     /** 每张图自己的宽高比，等它解码出来才知道。 */
     val aspects = mutableStateMapOf<String, Float>()
