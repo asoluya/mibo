@@ -639,8 +639,8 @@ fun SearchFilterMenu(
             children = sortChildren,
         )
         listOf(
-            DropdownEntry(items = categoryItems),
             DropdownEntry(items = listOf(sortEntry)),
+            DropdownEntry(items = categoryItems),
         )
     }
 
