@@ -698,26 +698,15 @@ fun ImageViewerScreen(
                         .windowInsetsPadding(topInsets)
                         .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = ScrimTail),
                 ) {
-                    Box(Modifier.align(Alignment.CenterStart)) {
-                        MediaIconButton(
-                            size = MediaControlHeight,
-                            fixedLight = true,
-                            onClick = { nav.pop() },
-                        ) {
-                            Icon(MiuixIcons.Close, "关闭", Modifier.size(18.dp))
-                        }
-                    }
-
-                    // Centred on the screen rather than tucked against the close button.
+                    // 页码不用胶囊底衬，只留一行白字居中（用户 2026-12-01 定）；顶栏不再放
+                    // 返回键与下载键：退出走返回手势/单击/拖拽，保存走长按菜单。
                     Box(Modifier.align(Alignment.Center)) {
-                        MediaMaterialPill(fixedLight = true) {
-                            Text(
-                                "${pagerState.currentPage + 1} / ${urls.size}",
-                                color = LocalContentColor.current,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                        Text(
+                            "${pagerState.currentPage + 1} / ${urls.size}",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
 
                     if (currentPic?.isVideo != true) {
@@ -805,26 +794,6 @@ fun ImageViewerScreen(
                                         ),
                                         popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
                                         onDismissRequest = { avatarMoreOpen = false },
-                                    )
-                                }
-                            } else {
-                                MediaIconButton(
-                                    size = MediaControlHeight,
-                                    fixedLight = true,
-                                    onClick = {
-                                        saver.saveOne(
-                                            SaveImageItem(
-                                                url = current,
-                                                liveUrl = currentPic?.live.orEmpty(),
-                                                preserveUrl = currentPic?.preserveUrl == true,
-                                            ),
-                                        )
-                                    },
-                                ) {
-                                    Icon(
-                                        MiuixIcons.Download,
-                                        if (currentPic?.isLive == true) "保存实况图" else "保存原图",
-                                        Modifier.size(18.dp),
                                     )
                                 }
                             }
