@@ -503,11 +503,39 @@ class Repo(private val context: Context, private val store: Store) {
             url.contains("/feed/circle") ||
             url.contains("/message/") ||
             url.contains("/api/chat/") ||
-            url.contains("/api/config")
+            url.contains("/api/config") ||
+            url.contains("230267") ||
+            url.contains("230869") ||
+            url.contains("selfgroupfollow") ||
+            url.contains("selffollowed") ||
+            url.contains("selffans")
+
+    private suspend fun fetchPublicMobileWithVisitorFallback(url: String, force: Boolean): JSONObject? {
+        if (isPrivateMobileEndpoint(url)) return null
+        val firstVisitor = runCatching { visitorFor(stale = null) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return null
+        val vRoot = try {
+            Api.get(url, firstVisitor, force)
+        } catch (e: ApiHttpException) {
+            if (e.code != 432) throw e
+            null
+        }
+        if (vRoot != null && vRoot.optInt("ok", 1) != -100) return vRoot
+        val freshVisitor = runCatching { visitorFor(stale = firstVisitor) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return null
+        if (freshVisitor == firstVisitor) return null
+        val vRetry = runCatching { Api.get(url, freshVisitor, force = true) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        return vRetry?.takeIf { it.optInt("ok", 1) != -100 }
+    }
 
     /**
-     * 只读请求的统一入口。登录态直接走 [Api.get]；客户端登录的会话被拒（`ok:-100` 或 432）时，
-     * 按 SUB 指纹冷却并在对公开接口可访问时回落到访客身份读取，避免反复刷 `account/login`。
+     * 只读请求的统一入口。登录态直接走 [Api.get]；登录态的公开接口遇 `ok:-100` 或 432 时，
+     * 客户端会话先按 SUB 指纹冷却/续签，仍被拒或网页登录态被风控拦截时回落到访客身份读取，
+     * 避免反复刷 `account/login`、也避免误伤公开页面。
      */
     private suspend fun get(url: String, cookie: String?, force: Boolean = false): JSONObject {
         val active = session
@@ -541,24 +569,21 @@ class Repo(private val context: Context, private val store: Store) {
                     markClientMobileRejected(current.cookie)
                 }
             }
-            if (!isPrivateMobileEndpoint(url)) {
-                val firstVisitor = visitorFor(stale = null)
-                val vRoot = try {
-                    Api.get(url, firstVisitor, force)
-                } catch (e: ApiHttpException) {
-                    if (e.code != 432) throw e
-                    null
-                }
-                if (vRoot != null && vRoot.optInt("ok", 1) != -100) return vRoot
-                val freshVisitor = visitorFor(stale = firstVisitor)
-                if (freshVisitor != firstVisitor) {
-                    val vRetry = runCatching { Api.get(url, freshVisitor, force = true) }.getOrNull()
-                    if (vRetry != null && vRetry.optInt("ok", 1) != -100) return vRetry
-                }
+            fetchPublicMobileWithVisitorFallback(url, force)?.let { return it }
+            return root
+        }
+        if (active != null || (cookie != null && cookie != visitorCookie)) {
+            val root = try {
+                Api.get(url, cookie, force)
+            } catch (e: ApiHttpException) {
+                if (e.code != 432 || isPrivateMobileEndpoint(url)) throw e
+                return fetchPublicMobileWithVisitorFallback(url, force) ?: throw e
+            }
+            if (root.optInt("ok", 1) == -100 && active != null && !isPrivateMobileEndpoint(url)) {
+                fetchPublicMobileWithVisitorFallback(url, force)?.let { return it }
             }
             return root
         }
-        if (active != null || (cookie != null && cookie != visitorCookie)) return Api.get(url, cookie, force)
         val first = cookie ?: visitorFor(stale = null)
         val root = try {
             Api.get(url, first, force)
@@ -762,6 +787,13 @@ class Repo(private val context: Context, private val store: Store) {
     private fun isClientChannel(): Boolean =
         session?.let { it.loginType == LOGIN_TYPE_CLIENT && it.gsid.isNotBlank() && it.uid.isNotBlank() } == true
 
+    /** 会话被拒/被风控的错误：客户端容器通道与网页接口的几种常见返回。 */
+    private fun isAuthRejection(e: Throwable): Boolean = when (e) {
+        is ApiHttpException -> e.code in setOf(401, 403, 418, 432)
+        is ApiException -> e.errno == "432" || e.errno in ContainerApi.AUTH_ERRNOS
+        else -> false
+    }
+
     private suspend fun <T> withContainerAuth(
         block: suspend (uid: String, gsid: String, aid: String) -> T,
     ): T {
@@ -769,12 +801,22 @@ class Repo(private val context: Context, private val store: Store) {
             it.loginType == LOGIN_TYPE_CLIENT && it.gsid.isNotBlank() && it.uid.isNotBlank()
         } ?: throw ApiException(LOGIN_REQUIRED, errno = "-100")
         val aid = ClientLogin.ensureAid()
+        suspend fun retryWithRefreshedSession(): T {
+            val refreshed = session?.takeIf { it.gsid.isNotBlank() && it.uid.isNotBlank() }
+                ?: throw ApiException(LOGIN_REQUIRED, errno = "-100")
+            return block(refreshed.uid, refreshed.gsid, aid)
+        }
         return try {
             block(active.uid, active.gsid, aid)
         } catch (e: ApiException) {
             if (e.errno in ContainerApi.AUTH_ERRNOS && refreshClientSession(force = true, bypassCooldown = true)) {
-                val refreshed = session?.takeIf { it.gsid.isNotBlank() && it.uid.isNotBlank() } ?: throw e
-                block(refreshed.uid, refreshed.gsid, aid)
+                retryWithRefreshedSession()
+            } else {
+                throw e
+            }
+        } catch (e: ApiHttpException) {
+            if (e.code in setOf(401, 403, 418, 432) && refreshClientSession(force = true, bypassCooldown = true)) {
+                retryWithRefreshedSession()
             } else {
                 throw e
             }
@@ -1321,8 +1363,9 @@ class Repo(private val context: Context, private val store: Store) {
         extra: Map<String, String> = emptyMap(),
         force: Boolean = false,
         cookie: String? = this.cookie(),
+        allowClientChannel: Boolean = true,
     ): FeedPage {
-        if (isClientChannel() && (cookie == null || cookie == this.cookie())) {
+        if (allowClientChannel && isClientChannel() && (cookie == null || cookie == this.cookie())) {
             if (cid == "102803" && extra.isEmpty()) {
                 val params = LinkedHashMap<String, String?>()
                 params["group_id"] = "102803"
@@ -1356,9 +1399,17 @@ class Repo(private val context: Context, private val store: Store) {
             if (!sinceId.isNullOrBlank()) params["since_id"] = sinceId
             extra.forEach { (k, v) -> params[k] = v }
             val endpoint = if (cid.startsWith("100103")) "searchall" else "cardlist"
-            val root = containerGet(endpoint, params)
-            enrichContainerLongTextCardsRoot(root)
-            return parseContainerCards(root)
+            val root = try {
+                containerGet(endpoint, params)
+            } catch (e: Throwable) {
+                // 客户端会话被风控拦截时搜索整页报错；搜索是公开内容，回落到下面按访客身份读。
+                if (!cid.startsWith("100103") || !isAuthRejection(e)) throw e
+                null
+            }
+            if (root != null) {
+                enrichContainerLongTextCardsRoot(root)
+                return parseContainerCards(root)
+            }
         }
         val params = LinkedHashMap<String, String?>()
         params["containerid"] = cid
@@ -2175,8 +2226,14 @@ class Repo(private val context: Context, private val store: Store) {
         params["page_type"] = "searchall"
         params["page"] = page.coerceAtLeast(1).toString()
         if (isClientChannel()) {
-            val root = containerGet("searchall", params)
-            return parse(JSONObject().put("data", root))
+            val root = try {
+                containerGet("searchall", params)
+            } catch (e: Throwable) {
+                // 同 [container]：客户端搜索被风控拦下时，回落到下面的访客身份读取。
+                if (!isAuthRejection(e)) throw e
+                null
+            }
+            if (root != null) return parse(JSONObject().put("data", root))
         }
         val root = get(Api.url("https://m.weibo.cn/api/container/getIndex", params), cookie(), force)
         val items = parse(root)
@@ -4198,10 +4255,10 @@ class Repo(private val context: Context, private val store: Store) {
         if (isClientChannel() && (cookie == null || cookie == this.cookie())) {
             runCatching {
                 User.from(containerGet("profile", mapOf("uid" to uid)).optJSONObject("userInfo"))
-            }.getOrNull()?.let { return it }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
             runCatching {
                 User.from(containerGet("users/show", mapOf("uid" to uid)))
-            }.getOrNull()?.let { return it }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
         }
         if (session?.loginType == LOGIN_TYPE_CLIENT) {
             desktopProfile(uid)?.let { return it }
@@ -4213,31 +4270,48 @@ class Repo(private val context: Context, private val store: Store) {
         fun pick(root: JSONObject): User? =
             User.from(root.optJSONObject("data")?.optJSONObject("userInfo"))
 
-        pick(get(url, cookie, force))?.let { return it }
+        runCatching { pick(get(url, cookie, force)) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()?.let { return it }
 
         // 缓存里可能躺着早先的失败响应（`ok:0`、登录墙，或者没有 userInfo 的旧结构），
         // 那样主页会一直显示 0 关注 0 粉丝。命中空壳就强制回源一次，再试 containerid 形式。
         if (!force) {
-            pick(get(url, cookie, true))?.let { return it }
+            runCatching { pick(get(url, cookie, true)) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.let { return it }
             val alt = Api.url(
                 "https://m.weibo.cn/api/container/getIndex",
                 mapOf("containerid" to "100505$uid"),
             )
-            pick(get(alt, cookie, true))?.let { return it }
+            runCatching { pick(get(alt, cookie, true)) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.let { return it }
         }
         return desktopProfile(uid)
     }
 
     private suspend fun desktopProfile(uid: String): User? {
-        val desk = desktopCookieOrNull() ?: return null
-        return runCatching {
-            val info = Api.getDesktop(
-                Api.url("https://weibo.com/ajax/profile/info", mapOf("uid" to uid)),
-                desk,
-            )
-            if (info.optInt("ok", 0) != 1) null
-            else User.from(info.optJSONObject("data")?.optJSONObject("user"))
-        }.getOrNull()
+        suspend fun fetchWith(cookieStr: String?): User? {
+            if (cookieStr.isNullOrBlank()) return null
+            return runCatching {
+                val info = Api.getDesktop(
+                    Api.url("https://weibo.com/ajax/profile/info", mapOf("uid" to uid)),
+                    cookieStr,
+                )
+                if (info.optInt("ok", 0) != 1) null
+                else User.from(info.optJSONObject("data")?.optJSONObject("user"))
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        }
+        val primary = desktopCookieOrNull()
+        fetchWith(primary)?.let { return it }
+        val visitor = runCatching { visitorFor(stale = null) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        if (!visitor.isNullOrBlank() && visitor != primary) {
+            fetchWith(visitor)?.let { return it }
+        }
+        return null
     }
 
     suspend fun profile(uid: String, force: Boolean = false): User? =
@@ -4841,7 +4915,7 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     suspend fun userStatuses(uid: String, sinceId: String? = null, force: Boolean = false): FeedPage {
-        if (isClientChannel()) {
+        suspend fun fetchClient(): FeedPage {
             val params = LinkedHashMap<String, String?>()
             params["containerid"] = "107603$uid"
             params["count"] = "20"
@@ -4851,15 +4925,92 @@ class Repo(private val context: Context, private val store: Store) {
             enrichContainerLongTextCardsRoot(root)
             return parseContainerCards(root)
         }
-        if (session?.loginType == LOGIN_TYPE_CLIENT) {
-            val desktop = runCatching { desktopUserStatuses(uid, sinceId) }.getOrNull()
+        suspend fun fetchMobile(): FeedPage =
+            container("107603$uid", sinceId, force = force, allowClientChannel = false)
+        suspend fun fetchDesktop(): FeedPage? =
+            desktopUserStatusesWithVisitorFallback(uid, sinceId)
+
+        // 桌面通道的游标只认桌面自己发的 `wb:` 形式，落到别处只会白跑，直接走桌面兜底链。
+        if (sinceId?.startsWith("wb:") == true) {
+            return fetchDesktop() ?: throw ApiException("加载失败")
+        }
+        if (isClientChannel()) {
+            val primaryError = try {
+                return fetchClient()
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                e
+            }
+            val mobileFallback = runCatching { fetchMobile() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            if (mobileFallback != null && mobileFallback.items.isNotEmpty()) {
+                return mobileFallback
+            }
+            if (sinceId == null) {
+                val desktopFallback = runCatching { fetchDesktop() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                if (desktopFallback != null && desktopFallback.items.isNotEmpty()) {
+                    return desktopFallback
+                }
+            }
+            if (mobileFallback != null) return mobileFallback
+            throw primaryError
+        }
+        if (session?.loginType == LOGIN_TYPE_CLIENT && sinceId == null) {
+            val desktop = runCatching { fetchDesktop() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
             if (desktop != null) return desktop
         }
-        return container("107603$uid", sinceId, force = force)
+        return try {
+            val mobilePage = fetchMobile()
+            if (sinceId == null && mobilePage.items.isEmpty()) {
+                val desktop = runCatching { fetchDesktop() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                if (desktop != null && desktop.items.isNotEmpty()) return desktop
+            }
+            mobilePage
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            if (sinceId == null) {
+                val desktop = runCatching { fetchDesktop() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                if (desktop != null) return desktop
+            }
+            throw e
+        }
     }
 
-    private suspend fun desktopUserStatuses(uid: String, cursor: String?): FeedPage? {
-        val desk = desktopCookieOrNull() ?: return null
+    private suspend fun desktopUserStatusesWithVisitorFallback(uid: String, cursor: String?): FeedPage? {
+        val primary = desktopCookieOrNull()
+        if (!primary.isNullOrBlank()) {
+            val authed = runCatching { desktopUserStatuses(uid, cursor, primary) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            if (authed != null) return authed
+        }
+        val visitor = runCatching { visitorFor(stale = null) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        if (!visitor.isNullOrBlank() && visitor != primary) {
+            val guestPage = runCatching { desktopUserStatuses(uid, cursor, visitor) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            if (guestPage != null && guestPage.items.isNotEmpty()) return guestPage
+        }
+        return null
+    }
+
+    private suspend fun desktopUserStatuses(
+        uid: String,
+        cursor: String?,
+        desk: String? = desktopCookieOrNull(),
+    ): FeedPage? {
+        if (desk.isNullOrBlank()) return null
         var page = 1
         var since = ""
         if (!cursor.isNullOrBlank()) {
