@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.Api
 import com.mibo.app.data.CookieVault
-import com.mibo.app.data.ShopProbe
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
@@ -71,11 +70,6 @@ fun WebScreen(nav: NavState, url: String, title: String) {
     var handedOff by remember { mutableStateOf(false) }
     LaunchedEffect(handedOff) {
         if (handedOff) nav.pop()
-    }
-
-    // v2.10 探针（剥除点）：打开小店类页面时记四域 cookie 名单（只记名不记值）。
-    LaunchedEffect(url) {
-        if (ShopProbe.isShopTarget(url)) ShopProbe.cookieNames("open", url)
     }
 
     fun currentPageUrl(): String =
@@ -163,8 +157,6 @@ fun WebScreen(nav: NavState, url: String, title: String) {
                 }
             },
             onPageFinished = { finishedUrl ->
-                // v2.10 探针（剥除点）：跳转链走完后再记一次 cookie 名单，与打开时对照。
-                if (ShopProbe.isShopTarget(url)) ShopProbe.cookieNames("finished", finishedUrl)
                 if (isShopGoodsPage(finishedUrl)) {
                     webView?.evaluateJavascript(SHOP_GOODS_AUTO_JUMP_JS, null)
                 } else if (isExternalShopLink(finishedUrl) && attemptedShopLandings.add(finishedUrl)) {

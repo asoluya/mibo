@@ -16,8 +16,7 @@ internal object ProbeLog {
      * 只有带探针/需要导日志调试的版本才在本轮改包里改成 true。
      * 隐藏只是不显示入口，日志照常落盘。
      */
-    // v2.10 小店链接探针轮：打开「实验数据」入口，真机点完小店链接后一键复制定案。
-    const val ENTRY_VISIBLE: Boolean = true
+    const val ENTRY_VISIBLE: Boolean = false
 
     private const val MAX_BYTES = 180_000
     private val lock = Any()

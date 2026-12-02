@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mibo.app.App
 import com.mibo.app.data.Pic
-import com.mibo.app.data.ShopProbe
 import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.normalizeWeiboMediaUrl
 import com.mibo.app.data.superTopicId
@@ -257,8 +256,6 @@ fun MiboRoot() {
                     isShopResolveLink(url) -> scope.launch {
                         val start = linkcardShopGoodsUrl(url) ?: url
                         val resolved = App.repo.resolveShortUrl(start)
-                        // v2.10 探针（剥除点）
-                        ShopProbe.dispatch(url, resolved)
                         openWebPage(unwrapWeiboLink(resolved))
                     }
                     allowShortLink && isWeiboShortLink(url) -> scope.launch {
