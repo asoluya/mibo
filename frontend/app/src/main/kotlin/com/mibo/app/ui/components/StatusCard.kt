@@ -111,6 +111,7 @@ import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.launch
@@ -1528,6 +1529,14 @@ fun StatusVoteCard(
                                     else scheme.surfaceContainer,
                                     10.dp,
                                 )
+                                // 选项底色与投票块底色在浅色下同为白色，不描边就糊成一片；
+                                // 每个选项描一圈边，选中时边跟着主色走。
+                                .squircleBorder(
+                                    1.dp,
+                                    if (isSelected) scheme.primary.copy(alpha = 0.45f)
+                                    else scheme.outline.copy(alpha = 0.35f),
+                                    10.dp,
+                                )
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (currentVote.isMultiSelect) {
@@ -1633,7 +1642,13 @@ fun StatusVoteCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .squircleBackground(scheme.surfaceContainer, 10.dp),
+                                .squircleBackground(scheme.surfaceContainer, 10.dp)
+                                .squircleBorder(
+                                    1.dp,
+                                    if (option.selected) scheme.primary.copy(alpha = 0.45f)
+                                    else scheme.outline.copy(alpha = 0.35f),
+                                    10.dp,
+                                ),
                         ) {
                             // 连续曲率填充进度条
                             Box(Modifier.matchParentSize()) {
