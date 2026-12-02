@@ -28,8 +28,6 @@ import com.mibo.app.App
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassColorBlendMode
-import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
@@ -165,33 +163,26 @@ fun AppBarSurface(
 }
 
 /**
- * 酷安式通透玻璃材质（底栏一家专用：悬浮底栏胶囊 + 展开钮 + 展开竖列三钮 + 「我的」圆钮）。
+ * 底栏一家的玻璃材质（悬浮底栏胶囊 + 展开钮 + 展开竖列三钮 + 「我的」圆钮专用）。
  *
- * 在 miuix 的 puredThinGlass 配方上往「通透」方向收：模糊半径 20dp → 12dp（磨砂感变轻，
- * 身后内容滑动时轮廓隐约可辨），两层提亮染色各砍半（乳白感压淡，透光率上来）；
- * 压暗的第一层不动，免得浅色内容滑过时图标对比度掉下去。总浓度仍由「顶栏与底栏透明度」
- * 滑杆（barGlassAlpha）作乘子，不另设开关。
+ * v2.11 起换用 HyperChanger 底栏的材质配方：它给 GlassNavigationBar 传的 material 是
+ * 组件默认的 puredThinGlass 再经其 translucentHyperGlass 变换——模糊半径 ×0.5
+ * （20dp → 10dp）、三层染色的 alpha 各 ×0.5。这里对同一基底做同一变换，逐参数一致；
+ * 它自家悬浮栏的有效模糊约 10.5dp，与此吻合。总浓度仍由「顶栏与底栏透明度」滑杆
+ * （barGlassAlpha）在 glassPanel 的 alpha 上作乘子，与材质本身分工不变，不另设开关。
  */
-private val CoolBarGlassLight = GlassMaterial(
-    blurRadius = 12.dp,
-    first = GlassColorLayer(Color(0x05000000), GlassColorBlendMode.PlusDarker),
-    second = GlassColorLayer(Color(0x4DFFFFFF), GlassColorBlendMode.SoftLight),
-    third = GlassColorLayer(Color(0x33FFFFFF), GlassColorBlendMode.HardLight),
-)
-
-private val CoolBarGlassDark = GlassMaterial(
-    blurRadius = 12.dp,
-    first = GlassColorLayer(Color(0x1A000000), GlassColorBlendMode.PlusDarker),
-    second = GlassColorLayer(Color(0x33565656), GlassColorBlendMode.Luminosity),
-    third = GlassColorLayer(Color(0x4D3F3F3F), GlassColorBlendMode.Overlay),
-)
-
-/** 按明暗取酷安通透材质（与 [GlassMaterials.puredThinGlass] 同为明暗成对的取法）。 */
-fun coolBarGlassMaterial(isDark: Boolean): GlassMaterial =
-    if (isDark) CoolBarGlassDark else CoolBarGlassLight
+fun coolBarGlassMaterial(isDark: Boolean): GlassMaterial {
+    val base = GlassMaterials.puredThinGlass(isDark)
+    return base.copy(
+        blurRadius = base.blurRadius * 0.5f,
+        first = base.first.copy(color = base.first.color.copy(alpha = base.first.color.alpha * 0.5f)),
+        second = base.second?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
+        third = base.third?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
+    )
+}
 
 /**
- * 底栏一家的玻璃面：通透材质 + 细高光描边、无阴影，浓度跟随顶/底栏透明度滑杆。
+ * 底栏一家的玻璃面：HyperChanger 同款材质（coolBarGlassMaterial）+ 细高光描边、无阴影，浓度跟随顶/底栏透明度滑杆。
  * 玻璃不可用（模糊关或无 backdrop）时调用方不要挂这个 modifier，直接画实色。
  */
 @Composable
