@@ -462,6 +462,13 @@ private fun LazyListScope.feedSettingsItems(
                 )
             }
             SwitchPreference(
+                checked = App.settings.reverseBrowse,
+                onCheckedChange = { App.settings.applyReverseBrowse(it) },
+                title = "逆序浏览",
+                summary = "刷新后停在上次读到的位置，新微博按时间从旧到新接着读；开启时监测新帖不自动刷新",
+                modifier = Modifier.testTag("settings_reverse_browse"),
+            )
+            SwitchPreference(
                 checked = App.settings.livePhotoAutoPlay,
                 onCheckedChange = { App.settings.applyLivePhotoAutoPlay(it) },
                 title = "实况图自动播放",

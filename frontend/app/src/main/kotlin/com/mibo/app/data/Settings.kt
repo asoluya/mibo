@@ -248,6 +248,10 @@ class Settings(context: Context) {
     /** 前台监测新帖：应用在前台时每 20 秒检测一次关注流，有新微博时刷新按钮发光提醒。默认关。 */
     var monitorNewPosts by mutableStateOf(sp.getBoolean("monitor_new_posts", false))
 
+    /** 逆序浏览：开启后首页时间线刷新不回顶，停在上次读到的位置，新微博按时间从旧到新接着读。默认关。 */
+    var reverseBrowse by mutableStateOf(sp.getBoolean("reverse_browse", false))
+        private set
+
     var likeConfirm by mutableStateOf(sp.getBoolean("like_confirm", true))
         private set
 
@@ -513,6 +517,11 @@ class Settings(context: Context) {
     fun applyMonitorNewPosts(value: Boolean) {
         monitorNewPosts = value
         sp.edit().putBoolean("monitor_new_posts", value).apply()
+    }
+
+    fun applyReverseBrowse(value: Boolean) {
+        reverseBrowse = value
+        sp.edit().putBoolean("reverse_browse", value).apply()
     }
 
     /** 监测新帖的检测间隔（秒）：前台时每隔该秒数轻查一次关注流，默认 20。 */

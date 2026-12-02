@@ -145,6 +145,11 @@ class FeedStore(
      * 脱队的老微博滤掉，并记一条 ProbeLog 留证。
      */
     val dropStaleOutliers: Boolean = false,
+    /**
+     * 这条流是否支持逆序浏览（关注 / 分组这类按时间排的流才支持；推荐这种算法流开了也没意义）。
+     * 是否真正生效还看设置里的「逆序浏览」开关，见 [reverseActive]。
+     */
+    val reverseCapable: Boolean = false,
     private val snapshotOwner: () -> String = { App.repo.session?.uid.orEmpty() },
     private val isStatusDeleted: (String) -> Boolean = { id -> App.isRepoReady() && App.repo.isDeleted(id) },
     private val loader: suspend (cursor: String?, force: Boolean) -> FeedPage = { cursor, force ->
@@ -192,6 +197,15 @@ class FeedStore(
     private var pendingScroll: Pair<Int, Int>? = null
 
     fun takePendingScroll(): Pair<Int, Int>? = pendingScroll.also { pendingScroll = null }
+
+    /** 逆序浏览是否对这条流生效：流本身支持，且设置里的开关已打开。 */
+    val reverseActive: Boolean get() = reverseCapable && App.settings.reverseBrowse
+
+    /** 逆序刷新后要落到的位置：未读里最旧的一条微博 id，由界面取走一次。 */
+    private var pendingReverseAnchorId: String? = null
+
+    fun takePendingReverseAnchor(): String? =
+        pendingReverseAnchorId.also { pendingReverseAnchorId = null }
 
     internal fun takePendingGapRestore(): PendingGapRestore? =
         pendingGapRestore.also { pendingGapRestore = null }
@@ -351,6 +365,10 @@ class FeedStore(
         error = null
         try {
             val previousHeadId = items.firstOrNull()?.id
+            if (reverseActive && previousHeadId != null) {
+                fetchReverse(previousHeadId, force)
+                return
+            }
             val page = loader(null, force)
             val known = HashSet<String>()
             val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && known.add(it.id) }
@@ -381,6 +399,70 @@ class FeedStore(
         } finally {
             fetching = false
         }
+    }
+
+    /**
+     * 逆序浏览的刷新：不整表替换，而是把新微博接到旧列表的头上，人留在原来的阅读位置。
+     *
+     * 先拉第一页；上次的头一条不在这一页里，就顺着游标再补拉最多 [AutoBridgeMaxExtraPages]
+     * 页直到接上；还接不上就在断层处留一个 [FeedGap]，点一下继续往旧的方向补。
+     * 落点记在 [pendingReverseAnchorId]：未读里最旧的一条。界面刷新完把人送到那里，
+     * 从那往上滑就是按发布时间从旧到新读，正是 Share 逆序浏览的读法。
+     */
+    private suspend fun fetchReverse(previousHeadId: String, force: Boolean) {
+        val oldItems = items.toList()
+        val oldIds = oldItems.mapTo(HashSet()) { it.id }
+        val oldSinceId = sinceId
+        val oldEnd = end
+        val segment = ArrayList<Status>()
+        val seen = HashSet<String>()
+        var cursor: String? = null
+        var lastSinceId: String? = null
+        var bridged = false
+        var extraPages = 0
+        while (true) {
+            val page = loader(cursor, force && extraPages == 0)
+            lastSinceId = page.sinceId?.takeIf { it.isNotBlank() }
+            for (status in page.items) {
+                if (status.id == previousHeadId) {
+                    bridged = true
+                    break
+                }
+                if (seen.add(status.id)) segment.add(status)
+            }
+            if (bridged) break
+            val next = lastSinceId
+            if (next == null || next == cursor || extraPages >= AutoBridgeMaxExtraPages) break
+            cursor = next
+            extraPages++
+        }
+        val filtered = segment.filter {
+            it.id !in oldIds && !isStatusDeleted(it.id) &&
+                it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds
+        }
+        val visible = if (dropStaleOutliers) filterStaleOutliers(filtered) else filtered
+        gaps.clear()
+        items.clear()
+        items.addAll(visible)
+        items.addAll(oldItems)
+        if (!bridged && lastSinceId != null) {
+            gaps.add(
+                FeedGap(
+                    id = nextGapId(),
+                    cursor = lastSinceId!!,
+                    beforeStatusId = previousHeadId,
+                )
+            )
+        }
+        lastReadBeforeStatusId = previousHeadId
+        sinceId = oldSinceId
+        end = oldEnd
+        lastAppliedLikeSeq = if (App.isRepoReady()) App.repo.currentLikeSeq() else 0L
+        loaded = true
+        resumed = false
+        pendingReverseAnchorId = visible.lastOrNull()?.id
+        generation++
+        persist()
     }
 
     /**
@@ -688,10 +770,11 @@ fun TimelineScreen(
             val page = pagerState.currentPage
             val store = currentStores.getOrNull(page) ?: return@collect
             val listState = listStates.getOrNull(page)
-            if (scrollToTop) {
+            if (scrollToTop && !store.reverseActive) {
                 // Smooth ride back to the first card, then refresh: Miuix PullToRefresh syncs its
                 // indicator with the hoisted refreshing flag, so raising it shows the same pull
                 // the finger would do while the list stays put.
+                // 逆序浏览时不滑回顶：刷新完由 generation 的观察者落到未读起点。
                 listState?.glideToTop()
             }
             store.refresh()
@@ -704,6 +787,9 @@ fun TimelineScreen(
             val page = pagerState.currentPage
             val store = currentStores.getOrNull(page) ?: return@collect
             if (store !== currentFollowStore && store !== currentSpecialStore) return@collect
+            // 逆序浏览与监测自动刷新互斥（同 Share）：开了逆序就停在原地按顺序读，
+            // 监测到新帖也不回顶刷新，等用户自己下拉。
+            if (store.reverseActive) return@collect
             listStates.getOrNull(page)?.glideToTop()
             store.refresh()
         }
@@ -894,7 +980,19 @@ private fun TimelinePage(
             memory.generation = store.generation
             // 第一次装载不算刷新：这一页要么本来就停在第一条，要么刚被顶到模糊的下沿，
             // 两种位置都不该再被拉回顶部。
-            if (memory.seen) listState.glideToTop()
+            if (memory.seen) {
+                if (store.reverseActive) {
+                    // 逆序浏览不回顶：落到未读里最旧的一条，从那往上按时间顺序读；
+                    // 没有新微博时锚点为空，位置原样不动。
+                    val anchorId = store.takePendingReverseAnchor()
+                    if (anchorId != null) {
+                        val target = store.entryKeys().indexOf(anchorId)
+                        if (target >= 0) listState.scrollToItem(target)
+                    }
+                } else {
+                    listState.glideToTop()
+                }
+            }
             memory.seen = true
         }
     }
