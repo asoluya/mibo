@@ -234,6 +234,25 @@ class Store(private val context: Context) {
         )
     }
 
+    /**
+     * 全量访客 cookie（WebView 铸造，带 `XSRF-TOKEN`），与只含 SUB/SUBP 的 [visitorCookie] 分开存：
+     * 它是 hotflow 等要令牌的接口在访客态的通行证，被拒后清掉重铸，不能和普通访客身份互相覆盖。
+     */
+    fun visitorFullCookie(): String? =
+        readObject("visitor_full.json", secret = true)?.str("cookie")?.ifBlank { null }
+
+    fun saveVisitorFullCookie(cookie: String) {
+        write(
+            "visitor_full.json",
+            JSONObject().put("cookie", cookie).put("savedAt", System.currentTimeMillis()),
+            secret = true,
+        )
+    }
+
+    fun clearVisitorFullCookie() {
+        file("visitor_full.json").delete()
+    }
+
     fun accounts(): List<Account> {
         val arr = readArray("accounts.json", secret = true)
         val out = ArrayList<Account>()

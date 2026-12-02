@@ -307,6 +307,19 @@ class Repo(private val context: Context, private val store: Store) {
     @Volatile
     private var visitorAt: Long = 0L
 
+    /**
+     * 全量访客 cookie（带 `XSRF-TOKEN`，WebView 铸造得来）：普通访客身份只有 SUB/SUBP，
+     * hotflow 这类要令牌的接口在访客态得靠它，见 [visitorFullFor]。
+     */
+    @Volatile
+    private var visitorFullCookie: String? = store.visitorFullCookie()
+
+    @Volatile
+    private var visitorMintAt: Long = 0L
+
+    /** 铸造要挂起等 UI 层 WebView 跑完，慢于普通重领，单独一把锁免得堵住 [visitorFor]。 */
+    private val visitorMintLock = Mutex()
+
     @Volatile
     private var clientMessagesNextCursor: String = "0"
 
@@ -442,6 +455,38 @@ class Repo(private val context: Context, private val store: Store) {
         withContext(Dispatchers.Main) { CookieVault.inject(cookies) }
     }
 
+    /**
+     * 验证码在 WebView 里过完后，UI 层把 CookieManager 里的整表交回来落盘。
+     *
+     * 登录态：整表就是这个账号的最新 cookie 表（与网页登录完成时同一口径），换上后
+     * 清掉 config 缓存与风控拒访标记，让重试走新会话。访客态：过验证换来的身份带
+     * XSRF 就存进全量访客槽，只有 SUB 就当普通访客身份刷新。两个方向都只写各自的表，
+     * 访客结果绝不并进登录表、登录结果也不动访客槽。
+     */
+    fun onCaptchaSolved(header: String, table: Map<String, String>) {
+        val active = session
+        if (active == null) {
+            if (header.contains("XSRF-TOKEN=") && header.contains("SUB=")) {
+                visitorFullCookie = header
+                store.saveVisitorFullCookie(header)
+            } else if (header.contains("SUB=")) {
+                visitorCookie = header
+                store.saveVisitorCookie(header)
+            }
+            return
+        }
+        if (table.isEmpty()) return
+        val newHeader = CookieVault.authHeader(table, "m.weibo.cn")
+        if (!newHeader.contains("SUB=")) return
+        store.updateCookies(table)
+        session = active.copy(cookies = table, cookie = newHeader)
+        cachedConfig = null
+        configCookie = null
+        cachedConfigAt = 0L
+        clientMobileRejectedSub = null
+        clientMobileRejectedAt = 0L
+    }
+
     fun hasSession(): Boolean =
         session?.let { it.loggedIn || (it.loginType == LOGIN_TYPE_CLIENT && it.gsid.isNotBlank()) } == true
 
@@ -498,6 +543,15 @@ class Repo(private val context: Context, private val store: Store) {
         }
     }
 
+    /**
+     * 拒访标记是给登录会话做冷却的，只认当前会话自己的 cookie：访客 cookie 被 hotflow
+     * 拒时绝不能打这个标记——访客 SUB 一旦进了冷却表，会连带堵住其他访客兜底读，
+     * 而访客身份本来就可以直接重领，不需要冷却。
+     */
+    private fun markRejectedIfSessionCookie(cookie: String?) {
+        if (cookie != null && cookie == session?.cookie) markClientMobileRejected(cookie)
+    }
+
     private fun isPrivateMobileEndpoint(url: String): Boolean =
         url.contains("/feed/friends") ||
             url.contains("/feed/circle") ||
@@ -530,6 +584,24 @@ class Repo(private val context: Context, private val store: Store) {
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
         return vRetry?.takeIf { it.optInt("ok", 1) != -100 }
+    }
+
+    /** 风控验证码的地址就藏在 `ok:-100` 响应的 `url` 字段里（WeiboX 同口径）；没有就不是验证码。 */
+    private fun captchaUrlOf(root: JSONObject): String? {
+        if (root.optInt("ok", 1) != -100) return null
+        val url = root.optString("url")
+        return url.takeIf { it.startsWith("http") && it.contains("captcha", ignoreCase = true) }
+    }
+
+    /**
+     * 撞到验证码时让用户就地过验证：挂起等 UI 层弹窗处理，过完返回 true，调用方拿
+     * （已回写的）新会话重试一次。用户取消或没有 UI 在场返回 false，走原有回落。
+     * 只挂公开读路径：私密接口的 -100 多半是真没权限，弹验证码也救不回来。
+     */
+    private suspend fun solveCaptchaIfAny(root: JSONObject, url: String): Boolean {
+        if (isPrivateMobileEndpoint(url)) return false
+        val captchaUrl = captchaUrlOf(root) ?: return false
+        return CaptchaGate.await(captchaUrl)
     }
 
     /**
@@ -580,6 +652,14 @@ class Repo(private val context: Context, private val store: Store) {
                 return fetchPublicMobileWithVisitorFallback(url, force) ?: throw e
             }
             if (root.optInt("ok", 1) == -100 && active != null && !isPrivateMobileEndpoint(url)) {
+                // 风控验证码先让用户就地过：过完会话已回写，用新 cookie 原地重试一次，
+                // 不行再走访客回落。调用方传的是别家账号的 cookie 时不接管，避免串号。
+                if ((cookie == null || cookie == active.cookie) && solveCaptchaIfAny(root, url)) {
+                    val retry = runCatching { Api.get(url, cookie(), force = true) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                    if (retry != null && retry.optInt("ok", 1) != -100) return retry
+                }
                 fetchPublicMobileWithVisitorFallback(url, force)?.let { return it }
             }
             return root
@@ -592,6 +672,15 @@ class Repo(private val context: Context, private val store: Store) {
             null
         }
         if (root != null && root.optInt("ok", 1) != -100) return root
+        // 访客身份撞验证码：过验证换来的会话已回写进访客槽（带 XSRF 的进全量槽），拿它重试一次；
+        // 取消或没过再按老路重领访客身份。
+        if (root != null && solveCaptchaIfAny(root, url)) {
+            val solvedCookie = visitorFullCookie ?: visitorCookie
+            val retry = runCatching { Api.get(url, solvedCookie, force = true) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            if (retry != null && retry.optInt("ok", 1) != -100) return retry
+        }
         val fresh = visitorFor(stale = first)
         if (fresh == first) throw ApiException(GUEST_BLOCKED)
         val retry = Api.get(url, fresh, force = true)
@@ -610,6 +699,42 @@ class Repo(private val context: Context, private val store: Store) {
         visitorAt = System.currentTimeMillis()
         fresh
     }
+
+    /**
+     * 拿一份带 XSRF 的全量访客 cookie：落盘有现成的就用，没有才走 WebView 铸造升级路径
+     * （经 [VisitorMintGate] 让 UI 层跑 genvisitor2 → incarnate）。铸造慢且要 UI 在场，
+     * 失败后一分钟内不再重试，免得每个读不到的页面都去弹一次铸造。只在访客态有意义。
+     */
+    private suspend fun visitorFullFor(): String? {
+        if (session != null) return null
+        visitorFullCookie?.let { if (xsrfTokenOf(it) != null) return it }
+        return visitorMintLock.withLock {
+            visitorFullCookie?.let { if (xsrfTokenOf(it) != null) return@withLock it }
+            val now = System.currentTimeMillis()
+            if (now - visitorMintAt < VISITOR_RETRY_MS) return@withLock null
+            visitorMintAt = now
+            val minted = VisitorMintGate.awaitMint() ?: return@withLock null
+            if (!minted.contains("SUB=") || xsrfTokenOf(minted) == null) return@withLock null
+            visitorFullCookie = minted
+            store.saveVisitorFullCookie(minted)
+            minted
+        }
+    }
+
+    /** 全量访客 cookie 被服务端拒后清掉，下次 [visitorFullFor] 重新铸。 */
+    private fun clearVisitorFull() {
+        visitorFullCookie = null
+        store.clearVisitorFullCookie()
+    }
+
+    /** 从 cookie 头里拆 `XSRF-TOKEN` 的值；hotflow 等接口要把它经 `X-XSRF-TOKEN` 头单独发。 */
+    private fun xsrfTokenOf(cookie: String?): String? =
+        cookie.orEmpty()
+            .split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("XSRF-TOKEN=") }
+            ?.substringAfter('=')
+            ?.ifBlank { null }
 
     fun enterLocalMode() {
         App.settings.applyLocalMode(true)
@@ -2586,14 +2711,14 @@ class Repo(private val context: Context, private val store: Store) {
         val root = try {
             Api.get(url, cookie, force)
         } catch (e: ApiHttpException) {
-            if (e.code == 432) markClientMobileRejected(cookie)
+            if (e.code == 432) markRejectedIfSessionCookie(cookie)
             return null
         } catch (_: Throwable) {
             return null
         }
         val ok = root.optInt("ok", 1)
         if (ok == -100) {
-            markClientMobileRejected(cookie)
+            markRejectedIfSessionCookie(cookie)
             return null
         }
         if (ok != 1) return null
@@ -2627,14 +2752,14 @@ class Repo(private val context: Context, private val store: Store) {
         val root = try {
             Api.get(url, cookie, force)
         } catch (e: ApiHttpException) {
-            if (e.code == 432) markClientMobileRejected(cookie)
+            if (e.code == 432) markRejectedIfSessionCookie(cookie)
             return null
         } catch (_: Throwable) {
             return null
         }
         val ok = root.optInt("ok", 1)
         if (ok == -100) {
-            markClientMobileRejected(cookie)
+            markRejectedIfSessionCookie(cookie)
             return null
         }
         if (ok != 1) return null
@@ -2682,6 +2807,76 @@ class Repo(private val context: Context, private val store: Store) {
             else -> extractExtendLongContent(ext)
         }
         return content.ifBlank { null }
+    }
+
+    /** `api/comments/show` 普通分页：按页码翻，`data.max` 是最后一页。时间排序与访客态热门回落共用。 */
+    private suspend fun showCommentsPage(id: String, page: Int, force: Boolean): CommentPage {
+        val curPage = page.coerceAtLeast(1)
+        val root = get(
+            Api.url(
+                "https://m.weibo.cn/api/comments/show",
+                mapOf("id" to id, "page" to curPage.toString()),
+            ),
+            cookie(),
+            force,
+        )
+        val data = root.optJSONObject("data") ?: return CommentPage(emptyList(), "", 0)
+        val arr = data.optJSONArray("data") ?: JSONArray()
+        val items = ArrayList<Comment>()
+        for (i in 0 until arr.length()) {
+            Comment.from(arr.optJSONObject(i))?.let(items::add)
+        }
+        val last = data.optInt("max", 0)
+        return CommentPage(
+            items = items,
+            maxId = "",
+            maxIdType = 0,
+            nextPage = if (items.isNotEmpty() && curPage < last) curPage + 1 else 0,
+        )
+    }
+
+    /**
+     * 访客态 hotflow：全量访客 cookie 在手才走，XSRF 从 cookie 里拆出来经 st 发头
+     * （[Api.getWithSt]），不经 [get] 的回落链免得失败时把事情绕复杂。被拒（异常 /
+     * `ok` 非 1）返回 null，调用方清掉这份全量 cookie 并回落普通分页。
+     */
+    private suspend fun guestHotflowComments(
+        id: String,
+        mid: String,
+        maxId: String?,
+        maxIdType: Int,
+        fullCookie: String,
+        xsrf: String,
+    ): CommentPage? {
+        val params = LinkedHashMap<String, String?>()
+        params["id"] = id
+        params["mid"] = mid.ifBlank { id }
+        if (maxId.isNullOrBlank()) {
+            params["max_id_type"] = "0"
+        } else {
+            params["max_id"] = maxId
+            params["max_id_type"] = maxIdType.toString()
+        }
+        val root = try {
+            Api.getWithSt(Api.url("https://m.weibo.cn/comments/hotflow", params), fullCookie, xsrf)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return null
+        }
+        if (root.optInt("ok", 1) != 1) return null
+        val data = root.optJSONObject("data") ?: return null
+        val arr = data.optJSONArray("data") ?: JSONArray()
+        val items = ArrayList<Comment>()
+        for (i in 0 until arr.length()) {
+            Comment.from(arr.optJSONObject(i))?.let(items::add)
+        }
+        if (maxId.isNullOrBlank() && items.isEmpty()) return null
+        return CommentPage(
+            items = items,
+            maxId = data.str("max_id"),
+            maxIdType = data.int("max_id_type"),
+        )
     }
 
     suspend fun comments(
@@ -2748,31 +2943,26 @@ class Repo(private val context: Context, private val store: Store) {
                 maxIdType = root.int("max_id_type"),
             )
         }
-        val params = LinkedHashMap<String, String?>()
-        params["id"] = id
         if (sort == CommentSort.Time) {
             // The chronological list is the plain status page's comment API: a page number per
             // request and `data.max` as the last page, where the hot list hands back a cursor.
-            params["page"] = page.coerceAtLeast(1).toString()
-            val root = get(
-                Api.url("https://m.weibo.cn/api/comments/show", params),
-                cookie(),
-                force,
-            )
-            val data = root.optJSONObject("data") ?: return CommentPage(emptyList(), "", 0)
-            val arr = data.optJSONArray("data") ?: JSONArray()
-            val items = ArrayList<Comment>()
-            for (i in 0 until arr.length()) {
-                Comment.from(arr.optJSONObject(i))?.let(items::add)
-            }
-            val last = data.optInt("max", 0)
-            return CommentPage(
-                items = items,
-                maxId = "",
-                maxIdType = 0,
-                nextPage = if (items.isNotEmpty() && page < last) page + 1 else 0,
-            )
+            return showCommentsPage(id, page, force)
         }
+        if (session == null) {
+            // 访客态热门评论要过 gating：hotflow 按「XSRF 在手才走」设计（WeiboX 同口径），
+            // 裸 SUB 无令牌头硬撞成功率存疑，吃 432 还会连累访客身份。先拿全量访客 cookie
+            // （落盘的或现铸的）走带令牌的 hotflow；拿不到或被拒就退普通分页，列表照样有内容。
+            val full = visitorFullFor()
+            val xsrf = xsrfTokenOf(full)
+            if (full != null && xsrf != null) {
+                val hot = guestHotflowComments(id, mid, maxId, maxIdType, full, xsrf)
+                if (hot != null) return hot
+                clearVisitorFull()
+            }
+            return showCommentsPage(id, page, force)
+        }
+        val params = LinkedHashMap<String, String?>()
+        params["id"] = id
         params["mid"] = mid.ifBlank { id }
         if (maxId.isNullOrBlank()) {
             params["max_id_type"] = "0"
@@ -2843,11 +3033,24 @@ class Repo(private val context: Context, private val store: Store) {
         params["cid"] = cid
         params["max_id"] = maxId ?: "0"
         params["max_id_type"] = maxIdType.toString()
-        val root = get(
-            Api.url("https://m.weibo.cn/comments/hotFlowChild", params),
-            cookie(),
-            force,
-        )
+        val hotFlowChildUrl = Api.url("https://m.weibo.cn/comments/hotFlowChild", params)
+        // 访客态同热门评论的 gating：有全量访客 cookie 就带 XSRF 令牌头打，被拒再回落普通读法
+        // （楼中楼没有 comments/show 那样的平替接口，回落只能还是 hotFlowChild 本身）。
+        val guestFull = if (session == null) visitorFullFor() else null
+        val guestXsrf = xsrfTokenOf(guestFull)
+        val root = if (guestFull != null && guestXsrf != null) {
+            runCatching { Api.getWithSt(hotFlowChildUrl, guestFull, guestXsrf) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+                ?.takeIf { it.optInt("ok", 1) == 1 }
+            ?: get(hotFlowChildUrl, cookie(), force)
+        } else {
+            get(
+                hotFlowChildUrl,
+                cookie(),
+                force,
+            )
+        }
         val arr = root.optJSONArray("data") ?: JSONArray()
         val items = ArrayList<Comment>()
         for (i in 0 until arr.length()) {

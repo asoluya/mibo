@@ -63,6 +63,7 @@ import com.mibo.app.data.normalizeWeiboMediaUrl
 import com.mibo.app.data.superTopicId
 import com.mibo.app.screen.AboutScreen
 import com.mibo.app.screen.AccountsScreen
+import com.mibo.app.screen.CaptchaHost
 import com.mibo.app.screen.ChatScreen
 import com.mibo.app.screen.ContainerScreen
 import com.mibo.app.screen.DetailScreen
@@ -90,6 +91,7 @@ import com.mibo.app.screen.TopicFeedScreen
 import com.mibo.app.screen.TopicScreen
 import com.mibo.app.screen.SuperTopicScreen
 import com.mibo.app.screen.VideoScreen
+import com.mibo.app.screen.VisitorMintHost
 import com.mibo.app.screen.VoteScreen
 import com.mibo.app.screen.WebScreen
 import com.mibo.app.ui.components.ConfirmDialog
@@ -433,6 +435,11 @@ fun MiboRoot() {
 
             // 更新提示挂在根节点：自动检查与设置页的手动检查都往 App.pendingUpdate 里写。
             UpdatePrompt()
+
+            // 验证码弹窗与访客铸造宿主：数据层经 CaptchaGate / VisitorMintGate 递话，
+            // WebView 与弹窗都归这一层，数据层只等结果。
+            CaptchaHost()
+            VisitorMintHost()
             }
         }
     }
