@@ -74,6 +74,8 @@ fun CaptchaHost() {
             WeiboWebView(
                 url = url,
                 modifier = Modifier.fillMaxSize(),
+                // 验证码页跑在 passport 域上，验证流程内的跳转不能被登录墙守卫拦掉。
+                guardPassportLogin = false,
                 onPageFinished = { finished -> checkCaptchaSolved(finished) },
             )
         }

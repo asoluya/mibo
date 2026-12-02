@@ -939,6 +939,8 @@ private fun WebAltVerifyView(
             modifier = Modifier.fillMaxSize(),
             useSessionCookie = false,
             clearCookies = false,
+            // 安全验证页本身就跑在 passport 域上，页内跳转不能被登录墙守卫拦掉。
+            guardPassportLogin = false,
             userAgent = shareWebUa,
             onConfigure = { wv ->
                 webViewRef = wv

@@ -318,12 +318,80 @@ object Api {
         }
     }
 
+    /**
+     * 微博登录墙地址：小店 SSO 中转偶发把链路 302 到这里，一旦跟进去就只剩登录页、
+     * 商品页回不来。[resolveRedirect] 与 WebView 拦截层共用这个判定，命中就停在登录前一跳。
+     * 注意访客中转是 visitor.passport.weibo.cn（另一个域），不在此列，已有单独守卫。
+     */
+    fun isPassportLoginUrl(raw: String): Boolean {
+        val parsed = runCatching { raw.toHttpUrl() }.getOrNull() ?: return false
+        val host = parsed.host.lowercase()
+        val path = parsed.encodedPath.lowercase()
+        return when (host) {
+            "passport.weibo.cn" -> path.startsWith("/signin")
+            "passport.weibo.com" ->
+                path.startsWith("/signin") || path.startsWith("/login")
+            "login.sina.com.cn" -> path.startsWith("/sso/login")
+            else -> false
+        }
+    }
+
+    /** 把一条 `Set-Cookie` 收进链内 cookie jar：键是（域，名），无 Domain 属性时归请求域。 */
+    private fun collectJarCookie(
+        jar: LinkedHashMap<Pair<String, String>, String>,
+        setCookie: String,
+        requestHost: String,
+    ) {
+        val first = setCookie.substringBefore(';').trim()
+        val name = first.substringBefore('=').trim()
+        if (name.isEmpty()) return
+        val value = first.substringAfter('=', "").trim()
+        val domain = setCookie.split(';').drop(1)
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("domain=", ignoreCase = true) }
+            ?.substringAfter('=')?.trim()?.trimStart('.')?.lowercase()
+            ?.takeIf { it.isNotEmpty() }
+            ?: requestHost
+        val key = domain to name
+        // 空值多半是服务端在删这条 cookie，jar 里同步去掉，免得把已作废的值再带出去。
+        if (value.isEmpty()) jar.remove(key) else jar[key] = value
+    }
+
+    /** 会话 cookie 打底、jar 里适用于本域的新值覆盖同名项，拼成这一跳要发的 Cookie 头。 */
+    private fun mergeJarCookieHeader(
+        base: String?,
+        jar: LinkedHashMap<Pair<String, String>, String>,
+        host: String,
+    ): String? {
+        val pairs = LinkedHashMap<String, String>()
+        if (!base.isNullOrBlank()) {
+            for (part in base.split(';')) {
+                val p = part.trim()
+                if (p.contains('=')) {
+                    pairs[p.substringBefore('=').trim()] = p.substringAfter('=').trim()
+                }
+            }
+        }
+        for ((key, value) in jar) {
+            val (domain, name) = key
+            if (host == domain || host.endsWith(".$domain")) pairs[name] = value
+        }
+        return if (pairs.isEmpty()) {
+            null
+        } else {
+            pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        }
+    }
+
     suspend fun resolveRedirect(
         url: String,
         cookie: String?,
         cookieForHost: ((String) -> String?)? = null,
     ): String = withContext(Dispatchers.IO) {
         val noRedirectClient = client.newBuilder().followRedirects(false).build()
+        // 链内 cookie jar：SSO 中转靠逐跳 Set-Cookie 往下传状态，只带初始会话 cookie 会在
+        // 中间跳断链、最后被甩到登录页。jar 只活在本次解析里，不落盘、不回写 CookieVault。
+        val jar = LinkedHashMap<Pair<String, String>, String>()
         var current = com.mibo.app.ui.unwrapSinaUrl(url) ?: url
         repeat(6) {
             if (!current.startsWith("http://", ignoreCase = true) &&
@@ -340,13 +408,17 @@ object Api {
                     .url(current)
                     .header("User-Agent", if (isDesktopHost) DESKTOP_UA else WEB_UA)
                     .apply {
-                        if (!effectiveCookie.isNullOrBlank() && CookieVault.isWeibo(host)) {
-                            header("Cookie", effectiveCookie)
+                        if (CookieVault.isWeibo(host)) {
+                            mergeJarCookieHeader(effectiveCookie, jar, host)
+                                ?.let { header("Cookie", it) }
                         }
                     }
                     .get()
                     .build()
                 noRedirectClient.newCall(request).execute().use { response ->
+                    for (setCookie in response.headers.values("Set-Cookie")) {
+                        collectJarCookie(jar, setCookie, host)
+                    }
                     val location = response.header("Location")?.trim().orEmpty()
                     // 没有跳转头时再看一眼页面本身：纯脚本跳转的中转页（如领券页）也跟到底。
                     val rawTarget = if (location.isNotEmpty()) {
@@ -374,6 +446,11 @@ object Api {
                     if (resolvedLocation.contains("passport.weibo.com/visitor/", ignoreCase = true) ||
                         resolvedLocation.contains("visitor.passport.weibo.cn/", ignoreCase = true)
                     ) {
+                        return@withContext current
+                    }
+                    // 登录墙守卫（与访客守卫同口径）：下一跳是 passport 登录页就停，
+                    // 返回登录前的地址——跟进去只会把商品页换成登录页，直链也就废了。
+                    if (isPassportLoginUrl(resolvedLocation)) {
                         return@withContext current
                     }
                     com.mibo.app.ui.unwrapSinaUrl(resolvedLocation) ?: resolvedLocation

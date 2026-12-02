@@ -252,6 +252,8 @@ fun LoginScreen(nav: NavState, addAccount: Boolean, fresh: Boolean = false, relo
                 // 纯本地模式手上只有访客 cookie，塞进登录页只会让下面误以为已经登录。
                 useSessionCookie = !fresh && App.repo.hasSession(),
                 clearCookies = fresh,
+                // 这里就是登录页本身，页内跳转不能被登录墙守卫拦掉。
+                guardPassportLogin = false,
                 userAgent = loginUserAgent,
                 onCreated = { webView = it },
                 onBackAvailable = { canGoBack = it },

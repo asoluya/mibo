@@ -39,6 +39,9 @@ fun WeiboWebView(
     modifier: Modifier = Modifier,
     useSessionCookie: Boolean = true,
     clearCookies: Boolean = false,
+    // 主框架导航撞上微博登录墙时拦下，不让登录页替换掉正文页（小店 SSO 中转偶发跳登录）。
+    // 登录页 / 安全验证页自身就是 passport 流程，调用方关掉这道守卫。
+    guardPassportLogin: Boolean = true,
     userAgent: String = Api.WEB_UA,
     onConfigure: (WebView) -> Unit = {},
     onCreated: (WebView) -> Unit = {},
@@ -85,6 +88,8 @@ fun WeiboWebView(
 
     fun routePopupTarget(parent: WebView, target: String) {
         if (target.isBlank()) return
+        // 弹窗想把父页带去登录墙时直接丢弃，别让登录页顶掉正文页。
+        if (guardPassportLogin && Api.isPassportLoginUrl(target)) return
         if (currentOnUrlLoading(parent, target)) return
         if (isStandardWebScheme(target)) {
             if (!target.equals("about:blank", ignoreCase = true)) {
@@ -205,6 +210,12 @@ fun WeiboWebView(
                     request: WebResourceRequest,
                 ): Boolean {
                     val target = request.url?.toString().orEmpty()
+                    // 登录墙守卫：主框架要跳 passport 登录页时拦下，停在跳转前的页面上。
+                    if (guardPassportLogin && request.isForMainFrame &&
+                        Api.isPassportLoginUrl(target)
+                    ) {
+                        return true
+                    }
                     if (currentOnUrlLoading(view, target)) return true
                     if (isStandardWebScheme(target)) return false
                     if (currentOnCustomScheme(target)) return true
