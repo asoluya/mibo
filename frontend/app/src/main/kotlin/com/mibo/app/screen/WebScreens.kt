@@ -115,13 +115,21 @@ fun WebScreen(nav: NavState, url: String, title: String) {
             }
         },
     ) { padding ->
-        val webUserAgent = remember(url, App.repo.session?.loginType) {
+        val webUserAgent = remember(url, App.repo.session?.loginType, context) {
             val host = android.net.Uri.parse(url).host?.lowercase().orEmpty()
             val isDesktopWeibo = host == "weibo.com" || host == "www.weibo.com"
-            if (App.repo.session?.loginType == com.mibo.app.data.LOGIN_TYPE_CLIENT && isDesktopWeibo) {
-                com.mibo.app.data.Api.DESKTOP_UA
-            } else {
-                com.mibo.app.data.Api.WEB_UA
+            val isWeiboHost = isDesktopWeibo || host == "weibo.cn" ||
+                host.endsWith(".weibo.com") || host.endsWith(".weibo.cn")
+            when {
+                App.repo.session?.loginType == com.mibo.app.data.LOGIN_TYPE_CLIENT && isDesktopWeibo ->
+                    com.mibo.app.data.Api.DESKTOP_UA
+                // 微博站继续用 WEB_UA（登录态与页面适配都靠它）；非微博站改用普通 Chrome 标识——
+                // 顶着微博 UA 加载外部网页会触发对方的兼容/拦截逻辑，导致白屏。
+                isWeiboHost -> com.mibo.app.data.Api.WEB_UA
+                else -> cleanMobileChromeUserAgent(
+                    runCatching { WebSettings.getDefaultUserAgent(context) }
+                        .getOrDefault(com.mibo.app.data.Api.WEB_UA),
+                )
             }
         }
         WeiboWebView(

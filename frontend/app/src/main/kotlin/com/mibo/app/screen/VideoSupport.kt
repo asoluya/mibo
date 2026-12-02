@@ -248,24 +248,42 @@ internal fun parseWeiboLiveRoomJson(
         }
     }
 
+    // 回放地址广扫，且优先于「已结束」判定：字段名不统一（replay_* / replay_info_* / replay_url 对象层），
+    // 状态码为 2/3 甚至缺失时，只要扫到回放地址就按回放播；room/play 是接口包装地址不是流，剔除。
+    // replay_url / replay_info 的字符串形态才收（对象形态 optString 会给出 JSON 文本，用 http 前缀挡掉）。
+    val replayObj = streamInfo?.optJSONObject("replay_url")
+    val replayInfoObj = item.optJSONObject("replay_info") ?: streamInfo?.optJSONObject("replay_info")
+    val replay = listOf(
+        item.optString("replay_origin_url"),
+        item.optString("replay_hd"),
+        item.optString("replay_info_hd"),
+        item.optString("replay_ld"),
+        item.optString("replay_info_ld"),
+        replayObj?.optString("origin").orEmpty(),
+        replayObj?.optString("hd").orEmpty(),
+        replayObj?.optString("ld").orEmpty(),
+        replayObj?.optString("hls").orEmpty(),
+        replayObj?.optString("url").orEmpty(),
+        replayInfoObj?.optString("origin").orEmpty(),
+        replayInfoObj?.optString("hd").orEmpty(),
+        replayInfoObj?.optString("ld").orEmpty(),
+        replayInfoObj?.optString("url").orEmpty(),
+        item.optString("replay_url").takeIf { it.startsWith("http") }.orEmpty(),
+        item.optString("replay_info").takeIf { it.startsWith("http") }.orEmpty(),
+        streamInfo?.optString("replay_url")?.takeIf { it.startsWith("http") }.orEmpty(),
+    ).map(::normalizeWeiboStreamUrl).firstOrNull {
+        it.isNotBlank() && !it.contains("room/play", ignoreCase = true)
+    }
+    if (status != 1 && !replay.isNullOrBlank()) {
+        return ResolvedVideo.DirectStream(
+            url = replay,
+            referer = "https://weibo.com/",
+            title = title,
+            isLive = false,
+        )
+    }
+
     if (status == 3) {
-        val replayObj = streamInfo?.optJSONObject("replay_url")
-        val replay = listOf(
-            item.optString("replay_origin_url"),
-            replayObj?.optString("origin").orEmpty(),
-            item.optString("replay_hd"),
-            item.optString("replay_ld"),
-            replayObj?.optString("hd").orEmpty(),
-            replayObj?.optString("ld").orEmpty(),
-        ).map(::normalizeWeiboStreamUrl).firstOrNull { it.isNotBlank() }
-        if (!replay.isNullOrBlank()) {
-            return ResolvedVideo.DirectStream(
-                url = replay,
-                referer = "https://weibo.com/",
-                title = title,
-                isLive = false,
-            )
-        }
         return ResolvedVideo.Unavailable(
             message = "直播已结束，暂无回放",
             webUrl = webUrl,
@@ -578,6 +596,10 @@ internal fun resolveWeiboVideoByFid(fid: String, cacheDir: File? = null): Resolv
             val picked = pickBestQualityUrl(urls)
                 ?: playInfo.optString("replay_hd").takeIf { it.isNotBlank() }
                 ?: playInfo.optString("replay_ld").takeIf { it.isNotBlank() }
+                ?: playInfo.optString("replay_info_hd").takeIf { it.isNotBlank() }
+                ?: playInfo.optString("replay_info_ld").takeIf { it.isNotBlank() }
+                ?: playInfo.optString("replay_url").takeIf { it.startsWith("http") }
+                ?: playInfo.optString("replay_info").takeIf { it.startsWith("http") }
                 ?: playInfo.optString("live_hd").takeIf { it.isNotBlank() }
                 ?: playInfo.optString("live_ld").takeIf { it.isNotBlank() }
                 ?: firstPlayInfoPlaybackUrl(playInfo).takeIf { it.isNotBlank() }

@@ -430,11 +430,32 @@ internal fun extractVideoInfo(page: JSONObject, fallbackPics: List<Pic> = emptyL
     } else {
         null
     }
-    val liveIsReplay = livePage && liveStatus == 3
+    // 回放地址广扫：服务端字段名不统一，replay_* / replay_info_* / replay_url 对象层都认；
+    // replay_url、replay_info 也可能是字符串直链（对象形态时 str() 会返回 JSON 文本，用 http 前缀挡掉）。
+    val replayUrlObj = media?.optJSONObject("replay_url")
+    val replayInfoObj = media?.optJSONObject("replay_info")
+    val replaySpecificUrl = media?.str("replay_origin_url").orEmpty()
+        .ifBlank { media?.str("replay_hd").orEmpty() }
+        .ifBlank { media?.str("replay_info_hd").orEmpty() }
+        .ifBlank { media?.str("replay_ld").orEmpty() }
+        .ifBlank { media?.str("replay_info_ld").orEmpty() }
+        .ifBlank { replayUrlObj?.str("origin").orEmpty() }
+        .ifBlank { replayUrlObj?.str("hd").orEmpty() }
+        .ifBlank { replayUrlObj?.str("ld").orEmpty() }
+        .ifBlank { replayUrlObj?.str("hls").orEmpty() }
+        .ifBlank { replayUrlObj?.str("url").orEmpty() }
+        .ifBlank { replayInfoObj?.str("origin").orEmpty() }
+        .ifBlank { replayInfoObj?.str("hd").orEmpty() }
+        .ifBlank { replayInfoObj?.str("ld").orEmpty() }
+        .ifBlank { replayInfoObj?.str("url").orEmpty() }
+        .ifBlank { media?.str("replay_url").orEmpty().takeIf { it.startsWith("http") }.orEmpty() }
+        .ifBlank { media?.str("replay_info").orEmpty().takeIf { it.startsWith("http") }.orEmpty() }
+    // 有回放地址即按回放处理，不再只认 live_status==3（状态码缺失/不准时回放会被误判已结束）；
+    // 正在直播（status==1）时不抢，直播流优先。
+    val liveIsReplay = livePage && (liveStatus == 3 || (liveStatus != 1 && replaySpecificUrl.isNotBlank()))
     val directUrl = if (livePage) {
         if (liveIsReplay) {
-            media?.str("replay_hd").orEmpty()
-                .ifBlank { media?.str("replay_ld").orEmpty() }
+            replaySpecificUrl
                 .ifBlank { bestPlaybackUrl(media?.optJSONArray("playback_list")) }
                 .ifBlank { firstPlaybackUrl(media?.optJSONArray("playback_list")) }
                 .ifBlank { media?.str("stream_url_hd").orEmpty() }
@@ -1507,10 +1528,13 @@ private fun isWideCodePoint(codePoint: Int): Boolean = when (codePoint) {
  * 服务端截断的长文尾部是 ` \u200b ...<span class="expand">展开</span>`，把这段标记去掉，
  * 免得后面再补「全文」入口时出现「…展开…全文」。
  */
-/** 正文尾部的「全文」锚点（任意 href 形态）：只认锚文本恰好是「全文」且收在正文末尾的那一个。 */
+/**
+ * 正文尾部的「全文」锚点（任意 href 形态）：锚文本是「全文」或「展开全文」、收在正文末尾的那一个；
+ * 服务端还会把锚文本包一层 `<span class="surl-text">`，一并容忍（形态取自真实帖 5370344640089373）。
+ */
 private val TrailingFullTextAnchorRegex = Regex(
-    "<a\\b[^>]*>[\\s\\u200B\\uFEFF]*全文[\\s\\u200B\\uFEFF]*</a>[\\s\\u200B\\uFEFF]*$",
-    RegexOption.IGNORE_CASE,
+    "<a\\b[^>]*>\\s*(?:<span\\b[^>]*>\\s*)?[\\s\\u200B\\uFEFF]*(?:全文|展开全文)(?:\\s*</span>)?[\\s\\u200B\\uFEFF]*</a>[\\s\\u200B\\uFEFF]*$",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
 
 /**
@@ -1578,6 +1602,8 @@ private fun hasTruncationEvidence(serverText: String, html: String): Boolean {
     if (TrailingFullTextAnchorRegex.containsMatchIn(serverText)) return true
     if (ExpandSpanTailRegex.containsMatchIn(serverText)) return true
     val tail = serverText.trimEnd { it == '\u200B' || it == '\uFEFF' || it.isWhitespace() }
+        .replace(Regex("<br\\s*/?>$", RegexOption.IGNORE_CASE), "")
+        .trimEnd { it == '\u200B' || it == '\uFEFF' || it.isWhitespace() }
     return tail.endsWith("...") || tail.endsWith("…")
 }
 
