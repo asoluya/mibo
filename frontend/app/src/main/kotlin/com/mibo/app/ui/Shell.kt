@@ -42,8 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -88,7 +86,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -157,7 +154,6 @@ import top.yukonga.miuix.kmp.anim.DecelerateEasing
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -178,6 +174,9 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.LocalDismissState
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -883,7 +882,7 @@ fun MainShell(nav: NavState) {
             }
         }
         // （COUI 的 LocalPlatformBottomBarMaterialEnabled 是其自家玻璃引擎开关，Miuix 无对应，已去掉；
-        // Miuix FloatingNavigationBar 用自己的材质采样同一块页面 backdrop。）
+        // miuix-glass 底栏与玻璃钮用自己的材质采样同一块页面 backdrop。）
         CompositionLocalProvider(
             LocalBackdrop provides if (blur) backdrop else null,
         ) {
@@ -2268,238 +2267,100 @@ fun FloatingBottomBar(
             // 底栏与屏幕底边的额外距离固定 8dp（在系统导航栏让位之上），不再提供调节。
             .padding(bottom = 8.dp)
     ) {
-        // 原 COUI BottomFloatingAccessoryNavigationBar（中央胶囊 + 两侧独立圆钮）Miuix 无对应，
-        // 改用 Miuix FloatingNavigationBar：左右配件收进同一条胶囊，两侧各留一个 48dp 的圆钮位，
-        // 三个 Tab 用自绘的图标+标签项（Miuix 的 FloatingNavigationBarItem 只画图标，标签仅作描述）。
-        // 底栏的系统栏让位仍由外层 Box 的 navigationBarsPadding 负责，故关掉组件自带的内边距处理。
-        // 玻璃开着时：组件底色改透明，胶囊面改由 coolBarGlassPanel 采样页面 backdrop 绘制
-        // （组件链里调用方 modifier 位于 squircleBackground 之后、内容之前，正好盖住底色层）。
-        // 组件自带的 1dp dropShadow 在 squircleBackground 之前绘制、glassPanel 的 shadow=null
-        // 关不掉它，故在调用处把 shadowElevation 压到 0，胶囊外圈不留阴影。
+        // v2.11：底栏改用 miuix-glass 的 GlassNavigationBar（与 HyperChanger 同款组件）。
+        // 悬浮胶囊采样页面 backdrop 做柔光玻璃，选中项带滑动药丸高光；横滑选页由组件
+        // 内建手势结算（指示器跟手、抬手落在哪个条目就打开哪个，与原 bottomBarSwipeSelect
+        // 同语义），故自绘条目行 FloatingTabItem 与横滑修饰符一并退役。
+        // 材质沿用底栏一家的酷安通透配方（coolBarGlassMaterial），浓度仍跟随
+        // 「顶栏与底栏透明度」滑杆（barGlassAlpha）；无 backdrop 时组件自动回退
+        // 实色 surfaceContainer 胶囊。系统栏让位仍由外层 Box 的 navigationBarsPadding
+        // 负责，故关掉组件自带的内边距处理；阴影关掉，与原胶囊一致不留外圈阴影。
+        // backdrop 只录页面内容层（MainShell 内容根），底栏在录制层之外，不存在自采样。
         val backdrop = LocalBackdrop.current
         val glassActive = blurEffectsEnabled() && backdrop != null
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-        // 大小缩放只套在胶囊与展开钮本体上，定位锚点仍按钉住密度；但内容变宽后
-        // 固定边距排不下（276dp 内容 × 比例 + 12dp 间隔 + 两边边距要装进屏宽），
-        // 所以放大时左右边距按 barSideMarginDp 让出空间，间隔恒 12dp、永不重叠。
+        // 大小缩放只套在胶囊与展开钮本体上，定位锚点仍按钉住密度；左右边距按
+        // barSideMarginDp 随缩放让出空间。展开钮走组件的 trailingAction（胶囊外
+        // 独立圆钮，间距固定 12dp），其右边距与胶囊左边距同为 sideMargin，
+        // 展开竖列的对位公式不变。
         val barScale = App.settings.barScale
         val sideMargin = barSideMarginDp(maxWidth.value, barScale)
-        // 底栏横滑切换（v1.99）：在胶囊条目行上按住左右滑，手指下条目实时高亮，
-        // 抬手落在哪个条目就打开哪个。结算走与点击完全相同的回调（下方 onActivate），
-        // 滑动期间条目的视觉选中态由 swipeHover 覆盖（见 FloatingTabItem.highlightOverride），
-        // 无障碍语义仍报真实选中项。展开圆钮在胶囊之外，不纳入横滑。
-        val swipeHover = remember { mutableStateOf<Int?>(null) }
-        val settleTab by rememberUpdatedState(onTab)
-        val settleSearch by rememberUpdatedState(onSearch)
-        ScaledBarDensity(barScale) {
-        FloatingNavigationBar(
-            horizontalOutSidePadding = (sideMargin / barScale).dp,
-            shadowElevation = 0.dp,
-            modifier = if (glassActive) {
-                Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
-            } else {
-                Modifier
-            },
-            color = if (glassActive) {
-                Color.Transparent
-            } else {
-                // 玻璃不可用时回退实色胶囊：不带透明度，免得透出下层内容成残影。
-                MiuixTheme.colorScheme.surfaceContainer
-            },
-            horizontalAlignment = Alignment.Start,
-            defaultWindowInsetsPadding = false,
-        ) {
-            Row(
-                modifier = Modifier.bottomBarSwipeSelect(
-                    itemCount = 3,
-                    onHoverChange = { swipeHover.value = it },
-                    onActivate = { index ->
-                        // 与三项各自的 onClick 一一对应（行内顺序：消息、微博、搜索），
-                        // 搜索是动作项，滑停在它上面松手与点它完全相同。
-                        when (index) {
-                            0 -> settleTab(1)
-                            1 -> settleTab(0)
-                            else -> settleSearch()
-                        }
-                    },
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // 位置按用户要求交换：左「消息」、中「微博」、右「我」。tab 值仍沿用
-                // 0=微博 / 1=消息 / 2=我，只换视觉顺序，避免影响 nav.mainTab 的持久化语义。
-                FloatingTabItem(
-                    selected = tab == 1,
-                    onClick = { onTab(1) },
-                    icon = MiboIcons.MessagesOutline,
-                    selectedIcon = MiboIcons.MessagesFilled,
-                    label = "消息",
-                    highlightOverride = swipeHover.value?.let { it == 0 },
-                    modifier = Modifier.testTag("bottom_tab_messages"),
-                )
-                FloatingTabItem(
-                    selected = tab == 0,
-                    onClick = { onTab(0) },
-                    icon = MiboIcons.FeedOutline,
-                    selectedIcon = MiboIcons.FeedFilled,
-                    label = "微博",
-                    highlightOverride = swipeHover.value?.let { it == 1 },
-                    modifier = Modifier.testTag("bottom_tab_feed"),
-                )
-                // 胶囊内顺序：消息、微博、搜索（「我的」已拆到右侧独立圆钮）。搜索是动作不是 Tab，点了切到微博页并打开搜索面板。
-                FloatingTabItem(
-                    selected = false,
-                    onClick = onSearch,
-                    icon = MiuixIcons.Search,
-                    selectedIcon = MiuixIcons.Search,
-                    label = "搜索",
-                    highlightOverride = swipeHover.value?.let { it == 2 },
-                    modifier = Modifier.testTag("bottom_tab_search"),
-                )
-            }
-        }
-        }
-        // 展开钮：占据原「我的」圆钮的位置（同尺寸、同玻璃材质），
-        // 点按展开/收回上方的悬浮竖列（刷新 / 发布 / 我的）；展开状态由外层持有，不自动收回。
-        // 右边距与胶囊左边距同为 sideMargin（放大时一起让出空间），圆钮本体在缩放密度里长大/缩小。
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = sideMargin.dp),
-        ) {
-            ScaledBarDensity(barScale) {
-                ExpandCircleButton(
-                    expanded = fabExpanded,
-                    onClick = onExpandToggle,
-                    onLongClick = onExpandLongPress,
-                    glassActive = glassActive,
-                    backdrop = backdrop,
-                    isDark = isDark,
-                    modifier = Modifier.testTag("bottom_expand_toggle"),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 底栏条目行横滑选择（v1.99）：在 Initial pass 观察手势——普通点按一概不碰（不消费
- * 任何变化），条目自身的 combinedClickable 照常结算；一旦横向位移过 touch slop 且
- * 横向占优，本手势接管：后续变化全部在 Initial pass 消费（条目的待发 click 会因
- * up 被消费而自行取消，一次手势只结算一次），手指下条目经 [onHoverChange] 实时
- * 高亮；抬手时落点仍在某条目内才以该条目 [onActivate] 结算，落在条目间隙、行外
- * 或纵向滑出条目行都不动作。快速甩动不看速度、只按最终落点结算。
- *
- * 条目几何与行内排布同源：每项等宽，项间 [itemGap] 间隔（与 Row 的 spacedBy 一致）。
- */
-private fun Modifier.bottomBarSwipeSelect(
-    itemCount: Int,
-    itemGap: Dp = 4.dp,
-    onHoverChange: (Int?) -> Unit,
-    onActivate: (Int) -> Unit,
-): Modifier = pointerInput(itemCount) {
-    val gapPx = itemGap.toPx()
-    // 位置 → 条目序号：x 落在某条目的横向区间且 y 仍在行高内才算中；
-    // 间隙与行外一律 null（不高亮、不结算）。
-    fun itemIndexAt(position: Offset, width: Int, height: Int): Int? {
-        if (position.x < 0f || position.x > width || position.y < 0f || position.y > height) {
-            return null
-        }
-        val itemWidth = (width - gapPx * (itemCount - 1)) / itemCount
-        if (itemWidth <= 0f) return null
-        for (index in 0 until itemCount) {
-            val start = index * (itemWidth + gapPx)
-            if (position.x >= start && position.x <= start + itemWidth) return index
-        }
-        return null
-    }
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        var dragging = false
-        var hover: Int? = null
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) {
-                if (dragging) {
-                    change.consume()
-                    val target = itemIndexAt(change.position, size.width, size.height)
-                    if (hover != null) onHoverChange(null)
-                    if (target != null) onActivate(target)
-                }
-                break
-            }
-            if (!dragging) {
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-                if (abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
-                    dragging = true
-                    change.consume()
-                    hover = itemIndexAt(change.position, size.width, size.height)
-                    onHoverChange(hover)
-                }
-                // 未过 slop 或纵向占优：什么都不消费，点按/其余手势照旧。
-            } else {
-                change.consume()
-                val next = itemIndexAt(change.position, size.width, size.height)
-                if (next != hover) {
-                    hover = next
-                    onHoverChange(next)
-                }
-            }
-        }
-        // 手势被系统取消等异常路径下高亮可能残留，统一清掉（正常抬手已在上面清过，幂等）。
-        if (hover != null) onHoverChange(null)
-    }
-}
-
-/**
- * 悬浮底栏的普通 Tab 项（仅图标，文字只作无障碍描述）。自绘；未选色用
- * FloatingNavigationBarDefaults.UnselectedAlpha 的透明度约定。
- */
-@Composable
-private fun FloatingTabItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    icon: ImageVector,
-    selectedIcon: ImageVector,
-    label: String,
-    // 底栏横滑期间的视觉高亮覆盖（v1.99）：非 null 时图标/tint 按它画，
-    // 让用户预知松手会打开哪个；无障碍语义仍用真实的 selected，不受覆盖影响。
-    highlightOverride: Boolean? = null,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MiuixTheme.colorScheme
-    val shownSelected = highlightOverride ?: selected
-    // 选中项图标与文字都按强调色（与顶栏分段一致，参考微信底栏选中即变色）。
-    val tint = if (shownSelected) {
-        colorScheme.primary
-    } else {
-        colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.UnselectedAlpha)
-    }
-    Column(
-        modifier
-            .width(64.dp)
-            .height(52.dp)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .semantics { this.selected = selected },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // 底栏只留图标不留文字（用户 2026-11-29 定）；label 只作无障碍描述。
-        Image(
-            imageVector = if (shownSelected) selectedIcon else icon,
-            contentDescription = label,
-            modifier = Modifier.size(26.dp),
-            colorFilter = ColorFilter.tint(tint),
+        val colorScheme = MiuixTheme.colorScheme
+        // 未选色沿用原自绘条目的透明度约定（onSurface × UnselectedAlpha）。
+        val unselectedTint = colorScheme.onSurface.copy(
+            alpha = FloatingNavigationBarDefaults.UnselectedAlpha,
         )
+        // 「我的」（tab==2）经展开竖列进入，胶囊里没有它的条目：选中槽位形式上停在
+        // 「微博」，但药丸与选中色都给透明，视觉上与原来一样无任何条目高亮。
+        val inProfile = tab == 2
+        ScaledBarDensity(barScale) {
+            GlassNavigationBar(
+                items = listOf(
+                    // 视觉顺序沿用：左「消息」、中「微博」、右「搜索」。tab 值仍是
+                    // 0=微博 / 1=消息 / 2=我，只换视觉顺序，不影响 nav.mainTab 的持久化语义。
+                    // 底栏只留图标不留文字（用户 2026-11-29 定）：label 传 null，
+                    // 文字只作无障碍描述（contentDescription）。
+                    GlassNavigationItem(
+                        icon = if (tab == 1) MiboIcons.MessagesFilled else MiboIcons.MessagesOutline,
+                        label = null,
+                        contentDescription = "消息",
+                    ),
+                    GlassNavigationItem(
+                        icon = if (tab == 0) MiboIcons.FeedFilled else MiboIcons.FeedOutline,
+                        label = null,
+                        contentDescription = "微博",
+                    ),
+                    // 搜索是动作不是 Tab：点了切到微博页并打开搜索面板（MainShell 的 onSearch 接线）。
+                    GlassNavigationItem(
+                        icon = MiuixIcons.Search,
+                        label = null,
+                        contentDescription = "搜索",
+                    ),
+                ),
+                selectedIndex = if (tab == 1) 0 else 1,
+                onSelect = { index ->
+                    // 与原三项点击一一对应，结算回调与点按完全相同。
+                    when (index) {
+                        0 -> onTab(1)
+                        1 -> onTab(0)
+                        else -> onSearch()
+                    }
+                },
+                backdrop = if (glassActive) backdrop else null,
+                modifier = Modifier.padding(horizontal = (sideMargin / barScale).dp),
+                defaultWindowInsetsPadding = false,
+                style = GlassDefaults.style(isDark),
+                alpha = App.settings.barGlassAlpha,
+                material = coolBarGlassMaterial(isDark),
+                stroke = GlassEdgeStrokes.forTheme(isDark),
+                shadow = null,
+                indicatorColor = if (inProfile) {
+                    Color.Transparent
+                } else {
+                    GlassNavigationBarDefaults.indicatorColor()
+                },
+                indicatorPressedColor = if (inProfile) {
+                    Color.Transparent
+                } else {
+                    GlassNavigationBarDefaults.indicatorPressedColor()
+                },
+                selectedColor = if (inProfile) unselectedTint else colorScheme.primary,
+                unselectedColor = unselectedTint,
+                trailingAction = {
+                    // 展开钮：占据原「我的」圆钮的位置（同尺寸 52dp、同玻璃材质），
+                    // 点按展开/收回上方的悬浮竖列（刷新 / 发布 / 我的）；展开状态由外层持有，不自动收回。
+                    ExpandCircleButton(
+                        expanded = fabExpanded,
+                        onClick = onExpandToggle,
+                        onLongClick = onExpandLongPress,
+                        glassActive = glassActive,
+                        backdrop = backdrop,
+                        isDark = isDark,
+                        modifier = Modifier.testTag("bottom_expand_toggle"),
+                    )
+                },
+            )
+        }
     }
 }
 
