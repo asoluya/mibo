@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mibo.app.App
 import com.mibo.app.data.Api
+import com.mibo.app.data.ShopProbe
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -68,6 +69,8 @@ fun WeiboWebView(
     val currentOnCloseWindow by rememberUpdatedState(onCloseWindow)
     val currentOnConsoleMessage by rememberUpdatedState(onConsoleMessage)
     val currentOnReceivedError by rememberUpdatedState(onReceivedError)
+    // v2.10 探针（剥除点）：初始地址是小店类页面时，整条导航链都记进探针日志。
+    val currentProbeShopNav by rememberUpdatedState(ShopProbe.isShopTarget(url))
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val pendingPopups = remember { mutableListOf<WebView>() }
     val singleFileLauncher = rememberLauncherForActivityResult(
@@ -210,10 +213,16 @@ fun WeiboWebView(
                     request: WebResourceRequest,
                 ): Boolean {
                     val target = request.url?.toString().orEmpty()
+                    // v2.10 探针（剥除点）
+                    if (currentProbeShopNav) {
+                        ShopProbe.nav("override", target, "main=${request.isForMainFrame}")
+                    }
                     // 登录墙守卫：主框架要跳 passport 登录页时拦下，停在跳转前的页面上。
                     if (guardPassportLogin && request.isForMainFrame &&
                         Api.isPassportLoginUrl(target)
                     ) {
+                        // v2.10 探针（剥除点）
+                        ShopProbe.nav("guard-block", target)
                         return true
                     }
                     if (currentOnUrlLoading(view, target)) return true
@@ -225,6 +234,8 @@ fun WeiboWebView(
                 }
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    // v2.10 探针（剥除点）
+                    if (currentProbeShopNav) ShopProbe.nav("started", url.orEmpty())
                     currentOnPageStarted(view, url.orEmpty())
                 }
 
@@ -234,6 +245,8 @@ fun WeiboWebView(
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     CookieManager.getInstance().flush()
+                    // v2.10 探针（剥除点）
+                    if (currentProbeShopNav) ShopProbe.nav("finished", url.orEmpty())
                     currentOnBackAvailable(view.canGoBack())
                     currentOnPageFinished(url.orEmpty())
                 }
@@ -244,6 +257,14 @@ fun WeiboWebView(
                     error: WebResourceError,
                 ) {
                     if (request.isForMainFrame) {
+                        // v2.10 探针（剥除点）
+                        if (currentProbeShopNav) {
+                            ShopProbe.nav(
+                                "error",
+                                request.url?.toString().orEmpty(),
+                                "code=${error.errorCode} ${error.description?.toString().orEmpty()}",
+                            )
+                        }
                         currentOnReceivedError(
                             request.url?.toString().orEmpty(),
                             error.errorCode,
@@ -258,6 +279,14 @@ fun WeiboWebView(
                     errorResponse: WebResourceResponse,
                 ) {
                     if (request.isForMainFrame) {
+                        // v2.10 探针（剥除点）
+                        if (currentProbeShopNav) {
+                            ShopProbe.nav(
+                                "http",
+                                request.url?.toString().orEmpty(),
+                                "code=${errorResponse.statusCode} ${errorResponse.reasonPhrase.orEmpty()}",
+                            )
+                        }
                         currentOnReceivedError(
                             request.url?.toString().orEmpty(),
                             errorResponse.statusCode,

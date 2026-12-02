@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mibo.app.App
 import com.mibo.app.data.Pic
+import com.mibo.app.data.ShopProbe
 import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.normalizeWeiboMediaUrl
 import com.mibo.app.data.superTopicId
@@ -249,6 +250,16 @@ fun MiboRoot() {
                         } else {
                             resolveWeiboLink(raw)?.let { nav.push(Route.Web(it, mention)) }
                         }
+                    }
+                    // 小店链接先在应用层把跳转链跟完（linkcard 先换成商品页地址），拿到稳定
+                    // 地址再打开；直接丢给 WebView 时第一跳就被小店 SSO 甩去登录页、只剩黑页。
+                    // 解析失败时 resolveShortUrl 原样返回入参，等于回落原链。
+                    isShopResolveLink(url) -> scope.launch {
+                        val start = linkcardShopGoodsUrl(url) ?: url
+                        val resolved = App.repo.resolveShortUrl(start)
+                        // v2.10 探针（剥除点）
+                        ShopProbe.dispatch(url, resolved)
+                        openWebPage(unwrapWeiboLink(resolved))
                     }
                     allowShortLink && isWeiboShortLink(url) -> scope.launch {
                         val rawResolved = App.repo.resolveShortUrl(url)

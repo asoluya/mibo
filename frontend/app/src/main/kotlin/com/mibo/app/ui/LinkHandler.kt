@@ -856,6 +856,17 @@ fun linkcardShopGoodsUrl(raw: String): String? {
     return "https://shop.sc.weibo.com/h5/goods/index?iid=$iid"
 }
 
+/**
+ * 需要先在应用层解析再打开的小店链接：橱窗 linkcard（shop_sc 件）与 shop.sc.weibo.com 链接。
+ * 这类链接的跳转链第一跳就可能被小店 SSO 甩到 passport 登录页，直接丢给 WebView 只剩黑页；
+ * 点击时先走 Repo.resolveShortUrl（带链内 cookie jar 与登录墙守卫）拿到稳定地址再打开。
+ */
+fun isShopResolveLink(raw: String): Boolean {
+    if (linkcardShopGoodsUrl(raw) != null) return true
+    val host = runCatching { java.net.URI(raw.trim()).host }.getOrNull()?.lowercase().orEmpty()
+    return host == "shop.sc.weibo.com"
+}
+
 private fun shopPackagesFor(host: String): List<String> = when {
     host == "tmall.com" || host.endsWith(".tmall.com") -> listOf("com.tmall.wireless", "com.taobao.taobao")
     host == "taobao.com" || host.endsWith(".taobao.com") ||
