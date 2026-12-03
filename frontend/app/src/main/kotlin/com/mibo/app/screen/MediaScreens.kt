@@ -1656,20 +1656,15 @@ private fun ZoomableImage(
                                 if (url !in frame.aspects) {
                                     frame.aspects[url] = picture.width / picture.height
                                 }
-                                // 实测解码尺寸记进 frame 并落探针：接口声明的 large 宽高是标称值，
+                                // 实测解码尺寸记进 frame：接口声明的 large 宽高是标称值，
                                 // 与实际文件可以不一致（4K 图标称 1706×960、/large/ 文件实为 3840×2160）。
                                 val decodedSize = IntSize(picture.width.toInt(), picture.height.toInt())
                                 if (frame.decoded[url] != decodedSize) {
                                     frame.decoded[url] = decodedSize
-                                    ProbeLog.appendText(
-                                        "pic",
-                                        "[pic] url=$targetUrl decoded=${decodedSize.width}x${decodedSize.height} source=${state.result.dataSource}",
-                                    )
                                 }
                             }
                         },
                         onError = {
-                            ProbeLog.appendText("pic", "[pic] error url=$targetUrl stage=$urlStage")
                             if (!preserveUrl && urlStage < 1) urlStage++
                         },
                     )
