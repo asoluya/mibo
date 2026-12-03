@@ -98,7 +98,7 @@ fun PublishScreen(nav: NavState, draft: String) {
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var emojiOpen by remember { mutableStateOf(false) }
-    var visibility by remember { mutableStateOf(WeiboVisibility.Public) }
+    var visibility by remember { mutableStateOf<WeiboVisibility>(WeiboVisibility.Public) }
     var livePhoto by remember { mutableStateOf(false) }
     var hasMotion by remember { mutableStateOf(false) }
     var visibilityDialog by remember { mutableStateOf(false) }
@@ -229,7 +229,12 @@ fun PublishScreen(nav: NavState, draft: String) {
                                             }
                                         }
                                         progress = "正在发布…"
-                                        App.repo.publish(field.text.trim(), ids, visibility.code)
+                                        App.repo.publish(
+                                            text = field.text.trim(),
+                                            picIds = ids,
+                                            visible = visibility.code,
+                                            listId = visibility.listId,
+                                        )
                                         App.notifyPublished()
                                         nav.pop()
                                     } catch (t: Throwable) {
@@ -384,16 +389,15 @@ fun PublishScreen(nav: NavState, draft: String) {
         )
     }
 
-    if (visibilityDialog) {
-        VisibilityPickerDialog(
-            selected = visibility,
-            onPick = {
-                visibility = it
-                visibilityDialog = false
-            },
-            onDismiss = { visibilityDialog = false },
-        )
-    }
+    VisibilityPickerDialog(
+        show = visibilityDialog,
+        selected = visibility,
+        onPick = {
+            visibility = it
+            visibilityDialog = false
+        },
+        onDismiss = { visibilityDialog = false },
+    )
 }
 
 private fun formatVideoDuration(ms: Long): String {

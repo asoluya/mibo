@@ -676,7 +676,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     onSubmit = { text, images, visibility ->
                         try {
                             val picIds = images.map { App.repo.uploadImage(it) }
-                            App.repo.repost(id, effectiveMid(), text, visibility.code, picIds)
+                            App.repo.repost(
+                                id = id,
+                                mid = effectiveMid(),
+                                text = text,
+                                visible = visibility.code,
+                                picIds = picIds,
+                                listId = visibility.listId,
+                            )
                             App.toast("已转发")
                             true
                         } catch (e: CancellationException) {

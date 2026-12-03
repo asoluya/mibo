@@ -710,6 +710,8 @@ class ProfileTabState {
     /** 他人主页的点赞时间表（mblog id -> 点赞时刻），给「赞过的微博」分隔行标时间用。 */
     var likeTimes by mutableStateOf<Map<String, Long>>(emptyMap())
     var likeTimesUid by mutableStateOf<String?>(null)
+    /** 主页筛选条件（发布类型走服务端 feature，内容/日期在本地再筛）。 */
+    val filter = ProfileFilterState()
 }
 
 /** 主页流的一行：普通微博，或一簇「赞过的微博」前面的分隔行。 */
@@ -809,6 +811,7 @@ fun ProfileContent(
     val scope = rememberCoroutineScope()
     val tabState = state ?: remember(uid) { ProfileTabState() }
     val pullState = rememberPullToRefreshState()
+    var filterSheetOpen by remember { mutableStateOf(false) }
 
     // showRefresh 只给用户主动刷新用：进入页面时的静默加载不驱动下拉动画。
     suspend fun loadStatuses(reset: Boolean, force: Boolean = false, showRefresh: Boolean = false) {
@@ -817,7 +820,12 @@ fun ProfileContent(
         tabState.loading = true
         if (reset && showRefresh) tabState.refreshing = true
         try {
-            val page = App.repo.userStatuses(target, if (reset) null else tabState.sinceId, force = force)
+            val page = App.repo.userStatuses(
+                target,
+                if (reset) null else tabState.sinceId,
+                force = force,
+                feature = tabState.filter.serverFeature,
+            )
             if (reset) {
                 tabState.items.clear()
                 tabState.end = false
@@ -884,17 +892,21 @@ fun ProfileContent(
         }
     }
 
-    LaunchedEffect(listState, tabState.items.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { last ->
-                if (last >= tabState.items.size && tabState.items.isNotEmpty() && !tabState.end) {
-                    loadStatuses(false)
-                }
-            }
+    // 筛选条件变化时整表按新条件重拉（发布类型换了服务端 feature，游标也必须作废）。
+    LaunchedEffect(tabState.filter.revision) {
+        if (tabState.filter.revision > 0 && tabState.resolvedUid != null) {
+            loadStatuses(true, force = true)
+        }
     }
 
+    // 本地筛选（内容类型 / 日期 / 赞过的）在已加载条目上再过一遍，行构建只看过滤后的列表。
+    val displayItems = if (tabState.filter.active) {
+        tabState.items.filter { tabState.filter.matches(it) }
+    } else {
+        tabState.items
+    }
     val profileRows = buildProfileRows(
-        items = tabState.items,
+        items = displayItems,
         likeTimes = tabState.likeTimes,
         pronoun = when (tabState.user?.gender) {
             "f" -> "她"
@@ -902,6 +914,15 @@ fun ProfileContent(
             else -> "TA"
         },
     )
+
+    LaunchedEffect(listState, tabState.items.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (last >= profileRows.size && tabState.items.isNotEmpty() && !tabState.end) {
+                    loadStatuses(false)
+                }
+            }
+    }
 
     PullToRefresh(
         isRefreshing = tabState.refreshing,
@@ -1008,6 +1029,12 @@ fun ProfileContent(
                     },
                 )
             }
+            item {
+                ProfileFilterBar(
+                    filter = tabState.filter,
+                    onOpenSheet = { filterSheetOpen = true },
+                )
+            }
             if (tabState.items.isEmpty()) {
                 item {
                     when {
@@ -1017,6 +1044,11 @@ fun ProfileContent(
                         }
                         else -> EmptyState("还没有微博")
                     }
+                }
+            } else if (profileRows.isEmpty()) {
+                item {
+                    if (tabState.loading) LoadingState()
+                    else EmptyState("没有符合条件的微博")
                 }
             }
             itemsIndexed(profileRows, key = { _, r -> r.key }) { _, row ->
@@ -1068,6 +1100,12 @@ fun ProfileContent(
             }
         }
     }
+
+    ProfileFilterSheet(
+        show = filterSheetOpen,
+        filter = tabState.filter,
+        onDismissRequest = { filterSheetOpen = false },
+    )
 }
 
 /**

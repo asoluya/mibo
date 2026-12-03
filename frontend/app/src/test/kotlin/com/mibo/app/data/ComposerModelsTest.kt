@@ -67,6 +67,6 @@ class ComposerModelsTest {
             )
         val parsed = parseHotspotTopics(root)
         assertEquals(listOf("原神", "星穹铁道"), parsed.map { it.title })
-        assertEquals(listOf(0, 6, 1), WeiboVisibility.entries.map { it.code })
+        assertEquals(listOf(0, 10, 6, 2, 1), WeiboVisibility.entries.map { it.code })
     }
 }

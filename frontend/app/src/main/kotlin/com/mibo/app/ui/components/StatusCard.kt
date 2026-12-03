@@ -494,6 +494,7 @@ private fun StatusVisibilityIcon(
     val (icon, tint) = when (visibility.type) {
         0 -> MiuixIcons.Community to scheme.onSurfaceSecondary
         6, 2 -> MiuixIcons.Contacts to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+        3 -> MiuixIcons.GridView to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
         1 -> MiuixIcons.Lock to if (dark) Color(0xFFFBBF24) else Color(0xFFD97706)
         10 -> MiuixIcons.Community to scheme.primary
         else -> MiuixIcons.Lock to scheme.primary

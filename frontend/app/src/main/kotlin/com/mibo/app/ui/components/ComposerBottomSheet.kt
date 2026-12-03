@@ -41,11 +41,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.heightInimport androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -98,6 +98,7 @@ import coil3.compose.AsyncImage
 import com.mibo.app.App
 import com.mibo.app.data.ComposerTrigger
 import com.mibo.app.data.FallbackWeiboEmojiSections
+import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.TopicSuggestion
 import com.mibo.app.data.User
 import com.mibo.app.data.WeiboEmoji
@@ -106,6 +107,7 @@ import com.mibo.app.data.WeiboVisibility
 import com.mibo.app.data.applyComposerReplacement
 import com.mibo.app.data.detectComposerTrigger
 import com.mibo.app.ui.MiboIcons
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
@@ -214,7 +216,7 @@ fun ComposerBottomSheet(
     val input = rememberComposerInputState(initialText)
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var emojiPanel by remember { mutableStateOf(false) }
-    var visibility by remember { mutableStateOf(WeiboVisibility.Public) }
+    var visibility by remember { mutableStateOf<WeiboVisibility>(WeiboVisibility.Public) }
     var visibilityDialog by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
 
@@ -452,20 +454,19 @@ fun ComposerBottomSheet(
         )
     }
 
-    if (visibilityDialog) {
-        VisibilityPickerDialog(
-            selected = visibility,
-            onPick = {
-                visibility = it
-                visibilityDialog = false
-                if (!emojiPanel) input.focus()
-            },
-            onDismiss = {
-                visibilityDialog = false
-                if (!emojiPanel) input.focus()
-            },
-        )
-    }
+    VisibilityPickerDialog(
+        show = visibilityDialog,
+        selected = visibility,
+        onPick = {
+            visibility = it
+            visibilityDialog = false
+            if (!emojiPanel) input.focus()
+        },
+        onDismiss = {
+            visibilityDialog = false
+            if (!emojiPanel) input.focus()
+        },
+    )
 }
 
 @Composable
@@ -616,6 +617,15 @@ private fun SuggestHintRow(message: String) {
     )
 }
 
+private fun visibilityIcon(visibility: WeiboVisibility): ImageVector = when (visibility) {
+    WeiboVisibility.Public -> MiuixIcons.Community
+    WeiboVisibility.Fans -> MiuixIcons.ContactsCircle
+    WeiboVisibility.Circle -> MiuixIcons.Contacts
+    WeiboVisibility.CloseFriends -> MiuixIcons.Favorites
+    is WeiboVisibility.Group -> MiuixIcons.GridView
+    WeiboVisibility.Self -> MiuixIcons.Lock
+}
+
 @Composable
 fun VisibilityPill(
     visibility: WeiboVisibility,
@@ -624,11 +634,7 @@ fun VisibilityPill(
     val capsuleShape = rememberComposerCapsuleShape()
     val scheme = MiuixTheme.colorScheme
     val active = visibility != WeiboVisibility.Public
-    val icon = when (visibility) {
-        WeiboVisibility.Public -> MiuixIcons.Community
-        WeiboVisibility.Circle -> MiuixIcons.Contacts
-        WeiboVisibility.Self -> MiuixIcons.Lock
-    }
+    val icon = visibilityIcon(visibility)
     Row(
         modifier = Modifier
             .clip(capsuleShape)
@@ -650,64 +656,166 @@ fun VisibilityPill(
             fontWeight = FontWeight.Medium,
             color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceSecondary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp),
         )
     }
 }
 
 @Composable
 fun VisibilityPickerDialog(
+    show: Boolean,
     selected: WeiboVisibility,
     onPick: (WeiboVisibility) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
     val rowShape = remember { RoundedCornerShape(14.dp) }
-    OverlayDialog(show = true, title = "谁可以看", onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    val isGuest = App.repo.guest
+    var groups by remember { mutableStateOf<List<FollowGroup>>(emptyList()) }
+    var groupsLoading by remember { mutableStateOf(!isGuest) }
+    var groupsError by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(show, isGuest, reloadNonce) {
+        if (!show || isGuest) {
+            if (isGuest) {
+                groups = emptyList()
+                groupsLoading = false
+                groupsError = false
+            }
+            return@LaunchedEffect
+        }
+        groupsLoading = true
+        groupsError = false
+        try {
+            groups = App.repo.followGroups(force = reloadNonce > 0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            groupsError = true
+        } finally {
+            groupsLoading = false
+        }
+    }
+
+    OverlayDialog(show = show, title = "谁可以看", onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
             WeiboVisibility.entries.forEach { option ->
-                val icon = when (option) {
-                    WeiboVisibility.Public -> MiuixIcons.Community
-                    WeiboVisibility.Circle -> MiuixIcons.Contacts
-                    WeiboVisibility.Self -> MiuixIcons.Lock
-                }
-                val isSelected = option == selected
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(rowShape)
-                        .clickable { onPick(option) }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = if (isSelected) scheme.primary else scheme.onSurface,
+                VisibilityOptionRow(
+                    icon = visibilityIcon(option),
+                    label = option.label,
+                    summary = option.summary,
+                    selected = option == selected,
+                    rowShape = rowShape,
+                    onClick = { onPick(option) },
+                )
+            }
+            if (!isGuest) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = scheme.dividerLine,
+                )
+                Text(
+                    text = "指定分组可见",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                when {
+                    groupsLoading -> Text(
+                        text = "正在加载关注分组…",
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceSecondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = option.label,
-                            style = MiuixTheme.textStyles.body1,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = option.summary,
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceSecondary,
-                        )
-                    }
-                    if (isSelected) {
-                        Icon(
-                            imageVector = MiuixIcons.Ok,
-                            contentDescription = "已选择",
-                            modifier = Modifier.size(20.dp),
-                            tint = scheme.primary,
+                    groupsError -> Text(
+                        text = "关注分组加载失败，轻点重试",
+                        fontSize = 12.sp,
+                        color = scheme.primary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .clickable { reloadNonce++ }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                    groups.isEmpty() -> Text(
+                        text = "暂无自建关注分组",
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceSecondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                    else -> groups.forEach { group ->
+                        val option = WeiboVisibility.Group(listId = group.gid, groupName = group.title)
+                        val isSelected = selected is WeiboVisibility.Group && selected.listId == group.gid
+                        VisibilityOptionRow(
+                            icon = MiuixIcons.GridView,
+                            label = group.title,
+                            summary = option.summary,
+                            selected = isSelected,
+                            rowShape = rowShape,
+                            onClick = { onPick(option) },
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VisibilityOptionRow(
+    icon: ImageVector,
+    label: String,
+    summary: String,
+    selected: Boolean,
+    rowShape: Shape,
+    onClick: () -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            tint = if (selected) scheme.primary else scheme.onSurface,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.body1,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = summary,
+                fontSize = 12.sp,
+                color = scheme.onSurfaceSecondary,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = MiuixIcons.Ok,
+                contentDescription = "已选择",
+                modifier = Modifier.size(20.dp),
+                tint = scheme.primary,
+            )
         }
     }
 }
@@ -1266,7 +1374,7 @@ fun RepostComposerHost() {
         onSubmit = { text, images, visibility ->
             try {
                 val picIds = images.map { App.repo.uploadImage(it) }
-                App.repo.repost(target.id, target.mid, text, visibility.code, picIds)
+                App.repo.repost(target.id, target.mid, text, visibility.code, picIds, listId = visibility.listId)
                 App.toast("已转发")
                 true
             } catch (e: CancellationException) {
