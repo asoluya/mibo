@@ -493,7 +493,7 @@ private fun StatusVisibilityIcon(
 ) {
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
-    val (icon, tint): Pair<ImageVector, Color> = when (visibility.type) {
+    val (icon, tint) = when (visibility.type) {
         0 -> MiuixIcons.Community to scheme.onSurfaceSecondary
         6, 2 -> MiuixIcons.Contacts to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
         3 -> MiuixIcons.GridView to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
