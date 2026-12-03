@@ -802,11 +802,15 @@ fun ImageViewerScreen(
                 }
 
                 // 分辨率徽标：与视频播放页同款组件（ResolutionBadge），居中挂在顶栏下方，
-                // 与视频页「按钮行 + 下方居中徽标行」的版式对齐。数值是接口给的最高档
-                // （large）宽高，正是看图页实际加载的档位；接口没给宽高（如链接凑图）
-                // 时不显示。混排视频项点开走视频播放页，自有徽标，不用这枚。
+                // 与视频页「按钮行 + 下方居中徽标行」的版式对齐。数值优先用实际解码尺寸：
+                // 接口声明的 large 宽高只是标称值，与实际文件可以不一致（4K 图标称
+                // 1706×960、/large/ 文件实为 3840×2160）；还没解码出来时先用声明值，
+                // 两者都没有（如链接凑图）时不显示。混排视频项点开走视频播放页，自有徽标。
                 val badgePic = currentPic
-                if (badgePic != null && !badgePic.isVideo && badgePic.width > 0 && badgePic.height > 0) {
+                val badgeDecoded = frame.decoded[current]
+                if (badgePic != null && !badgePic.isVideo &&
+                    (badgeDecoded != null || (badgePic.width > 0 && badgePic.height > 0))
+                ) {
                     Box(
                         Modifier
                             .align(Alignment.TopCenter)
@@ -814,7 +818,10 @@ fun ImageViewerScreen(
                             .windowInsetsPadding(topInsets)
                             .padding(top = 10.dp + MediaControlHeight + 4.dp),
                     ) {
-                        ResolutionBadge("${badgePic.width}×${badgePic.height}")
+                        ResolutionBadge(
+                            badgeDecoded?.let { "${it.width}×${it.height}" }
+                                ?: "${badgePic.width}×${badgePic.height}",
+                        )
                     }
                 }
 
@@ -1645,11 +1652,24 @@ private fun ZoomableImage(
                             lastCacheKey = state.result.memoryCacheKey
                             loaded = true
                             val picture = state.painter.intrinsicSize
-                            if (picture.width > 0f && picture.height > 0f && url !in frame.aspects) {
-                                frame.aspects[url] = picture.width / picture.height
+                            if (picture.width > 0f && picture.height > 0f) {
+                                if (url !in frame.aspects) {
+                                    frame.aspects[url] = picture.width / picture.height
+                                }
+                                // 实测解码尺寸记进 frame 并落探针：接口声明的 large 宽高是标称值，
+                                // 与实际文件可以不一致（4K 图标称 1706×960、/large/ 文件实为 3840×2160）。
+                                val decodedSize = IntSize(picture.width.toInt(), picture.height.toInt())
+                                if (frame.decoded[url] != decodedSize) {
+                                    frame.decoded[url] = decodedSize
+                                    ProbeLog.appendText(
+                                        "pic",
+                                        "[pic] url=$targetUrl decoded=${decodedSize.width}x${decodedSize.height} source=${state.result.dataSource}",
+                                    )
+                                }
                             }
                         },
                         onError = {
+                            ProbeLog.appendText("pic", "[pic] error url=$targetUrl stage=$urlStage")
                             if (!preserveUrl && urlStage < 1) urlStage++
                         },
                     )
@@ -2418,6 +2438,9 @@ private class ViewerFrame {
 
     /** 每张图自己的宽高比，等它解码出来才知道。 */
     val aspects = mutableStateMapOf<String, Float>()
+
+    /** 每张图实际解码出的像素尺寸：角标以它为准，接口声明的宽高只是标称值（可与实际文件不符）。 */
+    val decoded = mutableStateMapOf<String, IntSize>()
 
     /** 每张缩略图最后一次出现的位置，页面不再组合时（比如滚走了）退场还要用它。 */
     val thumbs = HashMap<String, ThumbBounds>()
