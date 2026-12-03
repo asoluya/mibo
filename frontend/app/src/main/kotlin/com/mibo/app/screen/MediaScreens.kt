@@ -18,6 +18,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -3080,39 +3081,49 @@ private fun DirectVideoPlayer(
     // 切档后新播放器从原位置续播，并保持切换前的播放/暂停状态。
     var resumePositionMs by remember { mutableLongStateOf(0L) }
     var resumePlaying by remember { mutableStateOf(true) }
-    val player = remember(activeStreamUrl, referer) {
-        val effectiveReferer = referer?.takeIf { it.isNotBlank() } ?: defaultRefererFor(activeStreamUrl)
-        val httpFactory = DefaultHttpDataSource.Factory().apply {
-            setUserAgent(Api.WEB_UA)
-            setAllowCrossProtocolRedirects(true)
-            if (!effectiveReferer.isNullOrBlank()) {
-                setDefaultRequestProperties(mapOf("Referer" to effectiveReferer))
+    // 小窗被 X 关掉时托管播放器已被释放：回前台时靠它让 remember 重新向托管要一个新实例，
+    // 别攥着已释放的旧实例（ON_START 观察者在下面的生命周期块里 +1）。
+    var reviveTick by remember { mutableIntStateOf(0) }
+    val player = remember(activeStreamUrl, referer, isLive, reviveTick) {
+        if (!isLive) {
+            // 点播走应用级托管：进出小窗时页面整棵重组，播放器本体与播放位置由托管保住。
+            PipVideoSession.obtain(context, activeStreamUrl, referer, resumePositionMs, resumePlaying)
+        } else {
+            val effectiveReferer = referer?.takeIf { it.isNotBlank() } ?: defaultRefererFor(activeStreamUrl)
+            val httpFactory = DefaultHttpDataSource.Factory().apply {
+                setUserAgent(Api.WEB_UA)
+                setAllowCrossProtocolRedirects(true)
+                if (!effectiveReferer.isNullOrBlank()) {
+                    setDefaultRequestProperties(mapOf("Referer" to effectiveReferer))
+                }
             }
-        }
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
-            .apply {
-                addListener(
-                    object : Player.Listener {
-                        override fun onPlayerError(error: PlaybackException) {
-                            Log.e("MiboVideo", "ExoPlayer error for $activeStreamUrl: ${error.errorCodeName}", error)
-                            val fallback = fallbackStreamUrl?.takeIf { it.isNotBlank() && it != activeStreamUrl }
-                            if (fallback != null) {
-                                activeStreamUrl = fallback
-                                return
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build()
+                .apply {
+                    addListener(
+                        object : Player.Listener {
+                            override fun onPlayerError(error: PlaybackException) {
+                                Log.e("MiboVideo", "ExoPlayer error for $activeStreamUrl: ${error.errorCodeName}", error)
+                                val fallback = fallbackStreamUrl?.takeIf { it.isNotBlank() && it != activeStreamUrl }
+                                if (fallback != null) {
+                                    activeStreamUrl = fallback
+                                    return
+                                }
+                                flash(if (isLive) "直播加载失败（${error.errorCodeName}）" else "视频播放失败（${error.errorCodeName}）")
                             }
-                            flash(if (isLive) "直播加载失败（${error.errorCodeName}）" else "视频播放失败（${error.errorCodeName}）")
-                        }
-                    },
-                )
-                setMediaItem(MediaItem.fromUri(activeStreamUrl))
-                prepare()
-                if (resumePositionMs > 0L) seekTo(resumePositionMs)
-                playWhenReady = resumePlaying
-            }
+                        },
+                    )
+                    setMediaItem(MediaItem.fromUri(activeStreamUrl))
+                    prepare()
+                    if (resumePositionMs > 0L) seekTo(resumePositionMs)
+                    playWhenReady = resumePlaying
+                }
+        }
     }
+    // 本页 PlayerView 的引用：页面销毁时先把托管播放器从它身上摘下来，再谈去留。
+    var boundPlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -3217,20 +3228,65 @@ private fun DirectVideoPlayer(
             }
         }
         player.addListener(listener)
+        // 点播的错误监听原先挂在 Builder 上；播放器改由托管建之后挪到这里，逻辑不变：
+        // 有备用地址先切备用地址，都不行才提示（直播仍走 Builder 上那个）。
+        val pipErrorListener = if (isLive) {
+            null
+        } else {
+            object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    Log.e("MiboVideo", "ExoPlayer error for $activeStreamUrl: ${error.errorCodeName}", error)
+                    val fallback = fallbackStreamUrl?.takeIf { it.isNotBlank() && it != activeStreamUrl }
+                    if (fallback != null) {
+                        activeStreamUrl = fallback
+                        return
+                    }
+                    flash("视频播放失败（${error.errorCodeName}）")
+                }
+            }
+        }
+        if (pipErrorListener != null) player.addListener(pipErrorListener)
         syncPlayerState()
         onDispose {
             player.removeListener(listener)
-            player.release()
+            if (pipErrorListener != null) player.removeListener(pipErrorListener)
+            if (isLive) {
+                player.release()
+            } else {
+                // 点播不随页面释放：先把托管播放器从本页视图上摘下来，再让托管决定去留
+                // （进小窗时留给小窗视图接着播，正常退出视频页时由托管停播释放）。
+                val view = boundPlayerView
+                if (view != null && view.player === player) {
+                    view.player = null
+                    PipVideoSession.detachAnchor(view)
+                }
+                PipVideoSession.onViewerDisposed(player)
+            }
         }
     }
 
     // 切到后台（回桌面 / 切应用 / 锁屏）就暂停：不在前台不出声；回前台保持暂停，
     // 由用户手动继续。与看图页内嵌播放器同一套口径（ON_PAUSE）。
+    // 例外是画中画：进小窗的窗口期和在小窗里都不暂停，小窗就是要接着播。
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                if (player.isPlaying || player.playWhenReady) player.pause()
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    val keepForPip = !isLive &&
+                        (PipVideoSession.enteringPip || PipVideoSession.inPip ||
+                            activity?.isInPictureInPictureMode == true)
+                    if (!keepForPip && (player.isPlaying || player.playWhenReady)) {
+                        player.pause()
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    // 小窗被 X 关掉时托管已把播放器释放：回前台重新要一个，别攥着死实例。
+                    if (!isLive && PipVideoSession.player !== player) {
+                        reviveTick++
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -3313,7 +3369,9 @@ private fun DirectVideoPlayer(
                     controllerAutoShow = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     this.player = player
-                }
+                    // 点播把这块视图登记为小窗的源区域锚点（进窗动画从这里长出去）。
+                    if (!isLive) PipVideoSession.attachAnchor(this)
+                }.also { boundPlayerView = it }
             },
             // 切画质会换一个新的 ExoPlayer 实例：必须把 PlayerView 重新绑到新 player，
             // 否则 view 还连着已释放的旧 player —— 画面停在最后一帧，只有新 player 的声音在放。
@@ -3774,6 +3832,25 @@ private fun DirectVideoPlayer(
                                 }
                             }
                         }
+                    }
+                    PlayerActionItem(
+                        label = "小窗",
+                        onClick = {
+                            if (!PipVideoSession.enterPip()) {
+                                Toast.makeText(
+                                    context,
+                                    "小窗不可用，请检查系统的画中画权限",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    ) {
+                        Icon(
+                            MiboIcons.PictureInPicture,
+                            "小窗",
+                            Modifier.size(22.dp),
+                            tint = Color.White,
+                        )
                     }
                 }
             }

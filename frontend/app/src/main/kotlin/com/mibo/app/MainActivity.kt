@@ -1,21 +1,67 @@
 package com.mibo.app
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.mibo.app.screen.PipVideoSession
 import com.mibo.app.ui.MiboRoot
 import com.mibo.app.ui.MiboTheme
+import com.mibo.app.ui.NavState
 import com.mibo.app.ui.isDarkTheme
 
 class MainActivity : ComponentActivity() {
+
+    private val pipToggleReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_TOGGLE) PipVideoSession.togglePlayPause()
+        }
+    }
+
+    /** 当前挂着参数刷新监听的托管播放器；实例一换就把监听挪过去。 */
+    private var pipObservedPlayer: ExoPlayer? = null
+
+    private val pipParamsListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            refreshPipParams()
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            refreshPipParams()
+        }
+    }
+
+    /** 进过小窗且还没经历回前台的 onStart：onStop 里据此识别「小窗被 X 关掉」。 */
+    private var wasInPip = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         App.init(this)
         // 通知开关开着的话，打开 App 时顺手把轮询服务拉起来（进程被杀后靠这个恢复）。
@@ -27,6 +73,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyOrientation()
         enableEdgeToEdge()
+
+        PipVideoSession.enterPipHandler = { enterPip() }
+        PipVideoSession.onSessionChanged = { refreshPipParams() }
+        ContextCompat.registerReceiver(
+            this,
+            pipToggleReceiver,
+            IntentFilter(ACTION_PIP_TOGGLE),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         setContent {
             MiboTheme {
@@ -50,8 +105,15 @@ class MainActivity : ComponentActivity() {
                     }
                     onDispose {}
                 }
-                // Miuix 没有 COUI 的 ScrollToTopHost（点状态栏回顶部的全局宿主），直接挂根页面。
-                MiboRoot()
+                // 导航状态提在分支外：进小窗时根 UI 切成纯播放器，路由栈不能跟着没，
+                // 展开小窗要原样回到刚才的页面。
+                val nav = remember { NavState() }
+                if (PipVideoSession.inPip) {
+                    PipPlayerScreen()
+                } else {
+                    // Miuix 没有 COUI 的 ScrollToTopHost（点状态栏回顶部的全局宿主），直接挂根页面。
+                    MiboRoot(nav)
+                }
             }
         }
     }
@@ -60,6 +122,114 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDeepLinkIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 从小窗展开回来会走这里：清掉标记，后面正常切后台的 onStop 不要误杀播放器。
+        if (!isInPictureInPictureMode) wasInPip = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 按 Home 没真进成小窗（权限关着等）时，把进窗窗口期收掉，暂停逻辑恢复原样。
+        if (!isInPictureInPictureMode) PipVideoSession.enteringPip = false
+    }
+
+    override fun onStop() {
+        // 小窗被 X 关掉：不会有回前台的 onStart，activity 直接走到 onStop，
+        // 这时停播并释放托管播放器。展开回全屏走的是 onStart，不进这个分支。
+        if (wasInPip && !isInPictureInPictureMode) {
+            wasInPip = false
+            PipVideoSession.release()
+        }
+        if (PipVideoSession.enteringPip && !isInPictureInPictureMode) {
+            // 按 Home 没进成小窗（画中画权限关着等）：窗口期收掉，并按老规矩把点播暂停，
+            // 别让它在后台继续出声（视频页的 ON_PAUSE 那时被窗口期放行了，靠这里补上）。
+            PipVideoSession.enteringPip = false
+            PipVideoSession.player?.pause()
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipToggleReceiver) }
+        PipVideoSession.enterPipHandler = null
+        PipVideoSession.onSessionChanged = null
+        pipObservedPlayer?.removeListener(pipParamsListener)
+        pipObservedPlayer = null
+        super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // 按 Home 离开且正在播点播视频：先立起进窗窗口期，放行视频页的 ON_PAUSE 暂停逻辑；
+        // 真正的进窗由 setAutoEnterEnabled 交给系统（minSdk 33，无低版本手动触发分支）。
+        if (PipVideoSession.hasPlayer) {
+            PipVideoSession.enteringPip = true
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipVideoSession.inPip = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            wasInPip = true
+            PipVideoSession.enteringPip = false
+        }
+    }
+
+    /** 手动进小窗（视频页的小窗按钮）：权限被关等情况下系统拒绝时返回 false，调用方给提示。 */
+    private fun enterPip(): Boolean {
+        if (!PipVideoSession.hasPlayer) return false
+        if (isInPictureInPictureMode) return true
+        PipVideoSession.enteringPip = true
+        val entered = runCatching { enterPictureInPictureMode(buildPipParams()) }
+            .getOrDefault(false)
+        if (!entered) PipVideoSession.enteringPip = false
+        return entered
+    }
+
+    private fun buildPipParams(): PictureInPictureParams {
+        val playing = PipVideoSession.isPlaying
+        val toggleIntent = PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(ACTION_PIP_TOGGLE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val toggleAction = RemoteAction(
+            Icon.createWithResource(
+                this,
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            ),
+            if (playing) "暂停" else "播放",
+            if (playing) "暂停播放" else "继续播放",
+            toggleIntent,
+        )
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(PipVideoSession.aspectRatio())
+            .setActions(listOf(toggleAction))
+            // 托管里有播放器（正在视频页看点播）就允许按 Home 自动缩窗，没有就关掉，
+            // 免得在别的页面按 Home 也被系统拽进小窗。
+            .setAutoEnterEnabled(PipVideoSession.hasPlayer)
+            .setSeamlessResizeEnabled(true)
+        PipVideoSession.sourceRect()?.let { builder.setSourceRectHint(it) }
+        return builder.build()
+    }
+
+    /** 托管播放器出现/消失、播放状态与画面尺寸变化时，把最新参数同步给系统。 */
+    private fun refreshPipParams() {
+        val current = PipVideoSession.player
+        if (pipObservedPlayer !== current) {
+            pipObservedPlayer?.removeListener(pipParamsListener)
+            pipObservedPlayer = current
+            current?.addListener(pipParamsListener)
+        }
+        runCatching { setPictureInPictureParams(buildPipParams()) }
     }
 
     private fun handleDeepLinkIntent(intent: Intent?) {
@@ -72,4 +242,30 @@ class MainActivity : ComponentActivity() {
     private fun applyOrientation() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
+
+    private companion object {
+        const val ACTION_PIP_TOGGLE = "com.mibo.app.action.PIP_TOGGLE"
+    }
+}
+
+/** 小窗里的全部内容：只有托管播放器的一块 PlayerView，铺满窗口。 */
+@Composable
+private fun PipPlayerScreen() {
+    val sessionPlayer = PipVideoSession.player ?: return
+    var pipView by remember { mutableStateOf<PlayerView?>(null) }
+    DisposableEffect(sessionPlayer) {
+        onDispose { pipView?.player = null }
+    }
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = false
+                controllerAutoShow = false
+                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                setBackgroundColor(Color.BLACK)
+                player = sessionPlayer
+            }.also { pipView = it }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
 }

@@ -144,8 +144,7 @@ private fun isCurrentDetail(route: Route.Detail, statusId: String): Boolean {
 }
 
 @Composable
-fun MiboRoot() {
-    val nav = remember { NavState() }
+fun MiboRoot(nav: NavState) {
     val scope = rememberCoroutineScope()
     SideEffect { nav.attach(scope) }
 

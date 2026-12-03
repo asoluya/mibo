@@ -41,6 +41,27 @@ object MiboIcons {
         }
     }
 
+    /** 小窗（画中画）：大框套右下小框，描边手绘。 */
+    val PictureInPicture: ImageVector by lazy {
+        outline("PictureInPicture") {
+            moveTo(6.5f, 4.5f)
+            lineTo(17.5f, 4.5f)
+            arcTo(3f, 3f, 0f, false, true, 20.5f, 7.5f)
+            lineTo(20.5f, 16.5f)
+            arcTo(3f, 3f, 0f, false, true, 17.5f, 19.5f)
+            lineTo(6.5f, 19.5f)
+            arcTo(3f, 3f, 0f, false, true, 3.5f, 16.5f)
+            lineTo(3.5f, 7.5f)
+            arcTo(3f, 3f, 0f, false, true, 6.5f, 4.5f)
+            close()
+            moveTo(12.5f, 12.5f)
+            lineTo(18f, 12.5f)
+            lineTo(18f, 17f)
+            lineTo(12.5f, 17f)
+            close()
+        }
+    }
+
     /** 全屏/横屏：四角外扩框，描边手绘。 */
     val Fullscreen: ImageVector by lazy {
         outline("Fullscreen") {
