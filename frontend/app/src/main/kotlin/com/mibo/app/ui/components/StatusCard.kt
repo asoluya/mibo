@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -105,6 +106,7 @@ import top.yukonga.miuix.kmp.icon.extended.Community
 import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Link
@@ -491,7 +493,7 @@ private fun StatusVisibilityIcon(
 ) {
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
-    val (icon, tint) = when (visibility.type) {
+    val (icon, tint): Pair<ImageVector, Color> = when (visibility.type) {
         0 -> MiuixIcons.Community to scheme.onSurfaceSecondary
         6, 2 -> MiuixIcons.Contacts to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
         3 -> MiuixIcons.GridView to if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
