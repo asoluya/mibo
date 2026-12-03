@@ -124,6 +124,7 @@ import com.mibo.app.ui.components.WeiboText
 import com.mibo.app.ui.components.fmtCount
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.isLongImageAspect
+import com.mibo.app.ui.hyperGlassMaterial
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -141,7 +142,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Copy
@@ -1755,7 +1755,7 @@ private fun DetailFloatingToolbar(
                             shape = GlassShape(DetailToolbarHeight / 2),
                             style = GlassDefaults.style(isDark),
                             alpha = App.settings.barGlassAlpha,
-                            material = GlassMaterials.puredThinGlass(isDark),
+                            material = hyperGlassMaterial(isDark),
                             stroke = GlassEdgeStrokes.forTheme(isDark),
                             shadow = null,
                             shading = false,

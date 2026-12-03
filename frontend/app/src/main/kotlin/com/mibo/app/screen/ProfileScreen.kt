@@ -140,6 +140,7 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import com.mibo.app.ui.MiboIcons
+import com.mibo.app.ui.hyperGlassMaterial
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
@@ -160,7 +161,6 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -661,7 +661,7 @@ private fun ProfileSearchAction(uid: String, nav: NavState) {
                     shape = GlassShape(20.dp),
                     style = GlassDefaults.style(isDark),
                     alpha = App.settings.barGlassAlpha,
-                    material = GlassMaterials.puredThinGlass(isDark),
+                    material = hyperGlassMaterial(isDark),
                     stroke = GlassEdgeStrokes.forTheme(isDark),
                     shadow = null,
                     shading = false,

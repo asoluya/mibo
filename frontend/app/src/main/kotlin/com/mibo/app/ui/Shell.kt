@@ -181,7 +181,6 @@ import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -1859,13 +1858,13 @@ private fun SegmentedTabRow(
             .clip(shape)
             .then(
                 if (glass && backdrop != null) {
-                    // 与底栏同款材质：OS4 柔光玻璃（薄玻璃 + 描边 + 顶栏底栏透明度）。
+                    // 与顶/底栏同款材质：全应用统一玻璃配方（hyperGlassMaterial）+ 描边 + 顶栏底栏透明度。
                     Modifier.glassPanel(
                         backdrop = backdrop,
                         shape = GlassShape(50.dp),
                         style = GlassDefaults.style(isDark),
                         alpha = App.settings.barGlassAlpha,
-                        material = GlassMaterials.puredThinGlass(isDark),
+                        material = hyperGlassMaterial(isDark),
                         stroke = GlassEdgeStrokes.forTheme(isDark),
                         shadow = null,
                         shading = false,

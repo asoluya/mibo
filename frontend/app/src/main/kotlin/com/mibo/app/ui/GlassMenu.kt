@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.mibo.app.App
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ fun GlassMenuHost() {
     val shown = request ?: last ?: return
     val backdrop = LocalBackdrop.current
     val glassActive = blurEffectsEnabled() && backdrop != null
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     var drilled by remember(shown.id) { mutableStateOf<App.GlassMenuItem?>(null) }
     val container = LocalWindowInfo.current.containerSize
     val anchor = if (shown.anchorBounds == Rect.Zero) {
@@ -63,7 +65,7 @@ fun GlassMenuHost() {
             // 默认上限 416dp 只装得下约 8 行，640dp 给足常用菜单的高度；
             // 行数超过 8 行的封顶问题在内容侧包一层 Column 解决（见下方注释）。
             sizing = GlassPopupSizing(maxHeight = 640.dp),
-            visuals = GlassPopupDefaults.visuals(alpha = App.settings.barGlassAlpha),
+            visuals = GlassPopupDefaults.visuals(alpha = App.settings.barGlassAlpha, material = hyperGlassMaterial(isDark)),
         ) {
             // 必须把所有行包进单个 Column 再交给弹窗：miuix-glass 的 GlassPopupColumn
             // 量固有高度时最多只采样前 8 个子项（POPUP_PROBE_COUNT=8），行数超过 8 时
@@ -118,6 +120,7 @@ fun LikeConfirmHost() {
     val status = shown.status
     val backdrop = LocalBackdrop.current
     val glassActive = blurEffectsEnabled() && backdrop != null
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val name = status.user?.name?.takeIf { it.isNotBlank() } ?: "该微博"
     val text = status.plainText.replace('\n', ' ').take(60)
     val summary = if (text.isBlank()) "@$name" else "@$name：$text"
@@ -129,7 +132,7 @@ fun LikeConfirmHost() {
                 onDismissRequest = { App.resolveLikeConfirm(false) },
                 anchorBounds = anchor,
                 backdrop = if (glassActive) backdrop else null,
-                visuals = GlassPopupDefaults.visuals(alpha = App.settings.barGlassAlpha),
+                visuals = GlassPopupDefaults.visuals(alpha = App.settings.barGlassAlpha, material = hyperGlassMaterial(isDark)),
             ) {
                 GlassPopupItem(
                     text = "点赞",
@@ -143,6 +146,7 @@ fun LikeConfirmHost() {
             show = request != null,
             onDismissRequest = { App.resolveLikeConfirm(false) },
             backdrop = backdrop,
+            material = hyperGlassMaterial(isDark),
             title = "确认点赞？",
             summary = summary,
         ) {

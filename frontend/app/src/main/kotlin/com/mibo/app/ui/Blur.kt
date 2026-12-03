@@ -116,7 +116,7 @@ fun AppBarSurface(
     }
     val backdrop = LocalBackdrop.current
     if (blurEffectsEnabled() && backdrop != null) {
-        // OS4 柔光玻璃：miuix-glass 的 glassPanel（薄玻璃材质 + 边缘柔光描边），
+        // OS4 柔光玻璃：miuix-glass 的 glassPanel（材质与底栏共用 hyperGlassMaterial），
         // 浓度沿用「顶栏与底栏透明度」；滚动提白与磨砂分支同一套逻辑。
         val glassAlpha = App.settings.barGlassAlpha
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -127,7 +127,7 @@ fun AppBarSurface(
                     shape = GlassShape(cornerRadius),
                     style = GlassDefaults.style(isDark),
                     alpha = glassAlpha,
-                    material = GlassMaterials.puredThinGlass(isDark),
+                    material = hyperGlassMaterial(isDark),
                     // 不描边：整幅顶栏的边缘高光会被看成分割线（分段行上下各一道）。
                     stroke = null,
                     shadow = null,
@@ -163,15 +163,16 @@ fun AppBarSurface(
 }
 
 /**
- * 底栏一家的玻璃材质（悬浮底栏胶囊 + 展开钮 + 展开竖列三钮 + 「我的」圆钮专用）。
+ * 全应用统一的玻璃材质：顶栏、悬浮底栏一家、首页分类条、玻璃菜单 / 弹窗 / 对话框、
+ * 各处玻璃圆钮与胶囊共用这一份配方，别再在调用点各自写材质。
  *
  * v2.11 起换用 HyperChanger 底栏的材质配方：它给 GlassNavigationBar 传的 material 是
  * 组件默认的 puredThinGlass 再经其 translucentHyperGlass 变换——模糊半径 ×0.5
  * （20dp → 10dp）、三层染色的 alpha 各 ×0.5。这里对同一基底做同一变换，逐参数一致；
  * 它自家悬浮栏的有效模糊约 10.5dp，与此吻合。总浓度仍由「顶栏与底栏透明度」滑杆
- * （barGlassAlpha）在 glassPanel 的 alpha 上作乘子，与材质本身分工不变，不另设开关。
+ * （barGlassAlpha）在各调用点的 alpha 上作乘子，与材质本身分工不变，不另设开关。
  */
-fun coolBarGlassMaterial(isDark: Boolean): GlassMaterial {
+fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
     val base = GlassMaterials.puredThinGlass(isDark)
     return base.copy(
         blurRadius = base.blurRadius * 0.5f,
@@ -182,7 +183,7 @@ fun coolBarGlassMaterial(isDark: Boolean): GlassMaterial {
 }
 
 /**
- * 底栏一家的玻璃面：HyperChanger 同款材质（coolBarGlassMaterial）+ 细高光描边、无阴影，浓度跟随顶/底栏透明度滑杆。
+ * 底栏一家的玻璃面：全应用统一材质（hyperGlassMaterial）+ 细高光描边、无阴影，浓度跟随顶/底栏透明度滑杆。
  * 玻璃不可用（模糊关或无 backdrop）时调用方不要挂这个 modifier，直接画实色。
  */
 @Composable
@@ -192,7 +193,7 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
         shape = GlassShape(cornerRadius),
         style = GlassDefaults.style(isDark),
         alpha = App.settings.barGlassAlpha,
-        material = coolBarGlassMaterial(isDark),
+        material = hyperGlassMaterial(isDark),
         stroke = GlassEdgeStrokes.forTheme(isDark),
         shadow = null,
         shading = false,
@@ -200,7 +201,7 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
 
 /**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。
- * 玻璃开着且有 backdrop 时用 glassPanel（puredThinGlass 配方，透明度跟随顶/底栏滑杆），否则实色胶囊。
+ * 玻璃开着且有 backdrop 时用 glassPanel（全应用统一材质 hyperGlassMaterial，透明度跟随顶/底栏滑杆），否则实色胶囊。
  */
 @Composable
 fun GlassToastPill(text: String, modifier: Modifier = Modifier) {
@@ -217,7 +218,7 @@ fun GlassToastPill(text: String, modifier: Modifier = Modifier) {
                         shape = GlassShape(50.dp),
                         style = GlassDefaults.style(isDark),
                         alpha = App.settings.barGlassAlpha,
-                        material = GlassMaterials.puredThinGlass(isDark),
+                        material = hyperGlassMaterial(isDark),
                         stroke = GlassEdgeStrokes.forTheme(isDark),
                         shadow = null,
                         shading = false,

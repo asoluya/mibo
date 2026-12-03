@@ -61,6 +61,7 @@ import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
 import com.mibo.app.ui.components.navBottomPadding
+import com.mibo.app.ui.hyperGlassMaterial
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -76,7 +77,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -162,7 +162,7 @@ private fun Modifier.softGlassCapsule(radius: Dp): Modifier {
             shape = GlassShape(radius),
             style = GlassDefaults.style(isDark),
             alpha = App.settings.barGlassAlpha,
-            material = GlassMaterials.puredThinGlass(isDark),
+            material = hyperGlassMaterial(isDark),
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,
             shading = false,

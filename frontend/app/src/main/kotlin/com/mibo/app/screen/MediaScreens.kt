@@ -223,6 +223,7 @@ import com.mibo.app.ui.components.extractIntentFallbackUrl
 import com.mibo.app.ui.components.liveMediaCacheFile
 import com.mibo.app.ui.components.originalSize
 import com.mibo.app.ui.components.rememberImageSaveState
+import com.mibo.app.ui.hyperGlassMaterial
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -237,7 +238,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Lock
@@ -413,7 +413,7 @@ private fun MediaMaterialPill(
             shape = GlassShape(50.dp),
             style = GlassDefaults.style(isDark),
             alpha = App.settings.barGlassAlpha,
-            material = GlassMaterials.puredThinGlass(isDark),
+            material = hyperGlassMaterial(isDark),
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,
             shading = false,

@@ -28,10 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import com.mibo.app.App
 import com.mibo.app.ui.LocalBackdrop
 import com.mibo.app.ui.blurEffectsEnabled
+import com.mibo.app.ui.hyperGlassMaterial
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -423,7 +423,7 @@ fun BackIconButton(onClick: () -> Unit) {
                     shape = GlassShape(20.dp),
                     style = GlassDefaults.style(isDark),
                     alpha = App.settings.barGlassAlpha,
-                    material = GlassMaterials.puredThinGlass(isDark),
+                    material = hyperGlassMaterial(isDark),
                     stroke = GlassEdgeStrokes.forTheme(isDark),
                     shadow = null,
                     shading = false,
