@@ -303,6 +303,18 @@ object App {
         statusBlockedEvents.tryEmit(id)
     }
 
+    /** 「不感兴趣」抑制的博主 uid 集合：名单存设置（SharedPreferences），推荐流过滤用。 */
+    val suppressedAuthorIds: Set<String> get() = settings.suppressedAuthors.toSet()
+
+    /** 某博主刚被「不感兴趣」抑制的事件（uid）：首页据此把推荐流里已加载的该作者博文即时移除。 */
+    val authorSuppressedEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    fun suppressAuthor(uid: String) {
+        if (uid.isBlank() || uid in suppressedAuthorIds) return
+        settings.addSuppressedAuthor(uid)
+        authorSuppressedEvents.tryEmit(uid)
+    }
+
     /** 点赞前确认的挂起请求：根节点的柔光玻璃对话框宿主渲染它，确认/取消后唤醒等待方。 */
     class LikeConfirmRequest(
         val status: Status,

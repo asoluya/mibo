@@ -59,6 +59,12 @@ private const val SPECIAL_UIDS_TTL_MS = 5 * 60 * 1000L
 private const val GROUP_FEED_PAGE_SIZE = 25
 private const val FOLLOW_GROUPS_TTL_MS = 10 * 60 * 1000L
 
+/** 服务端关注名单缓存的有效期：给推荐流过滤已关注作者用，过期后下一次取数时重拉。 */
+private const val FOLLOWED_UIDS_TTL_MS = 10 * 60 * 1000L
+
+/** 关注名单最多翻多少页（每页 20 人）：防异常账号把单次过滤拖成无底洞。 */
+private const val FOLLOWED_UIDS_MAX_PAGES = 100
+
 /** `setGroup` 里「未分组」的占位 id：清空分组时也得把它提交回去。 */
 private const val UNGROUPED_GID = "0"
 
@@ -3375,8 +3381,9 @@ class Repo(private val context: Context, private val store: Store) {
             ?: ApiException("关注失败，请稍后重试")
     }
 
-    /** 关注状态变化后刷掉个人主页的容器缓存，让主页重新拉取。 */
+    /** 关注状态变化后刷掉个人主页的容器缓存，让主页重新拉取；关注名单缓存一并作废。 */
     private fun applyFollow(uid: String) {
+        followedUidCache = null
         App.cache.invalidate(
             Api.url(
                 "https://m.weibo.cn/api/container/getIndex",
@@ -5449,6 +5456,43 @@ class Repo(private val context: Context, private val store: Store) {
         }
         val root = get(Api.url("https://m.weibo.cn/api/container/getIndex", params), cookie(), force)
         return parseRelationUsers(root)
+    }
+
+    private var followedUidCache: Set<String>? = null
+    private var followedUidCacheAt = 0L
+
+    /** 已缓存的关注名单（可能过期，也可能还没拉到过）：给快照恢复这种不能等网络的路径用。 */
+    fun followedUidsCached(): Set<String>? = followedUidCache
+
+    /**
+     * 服务端关注名单（uid 集合）：推荐流拿它滤掉已关注博主。整表翻页拉全并缓存
+     * [FOLLOWED_UIDS_TTL_MS]；拉取失败返回 null，调用方据此降级为不按名单过滤，绝不误杀。
+     * 访客没有关注名单，返回空集。
+     */
+    suspend fun followedUids(): Set<String>? {
+        if (guest) return emptySet()
+        val cached = followedUidCache
+        if (cached != null && System.currentTimeMillis() - followedUidCacheAt < FOLLOWED_UIDS_TTL_MS) {
+            return cached
+        }
+        val myUid = session?.uid?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            val all = HashSet<String>()
+            var page = 1
+            while (page <= FOLLOWED_UIDS_MAX_PAGES) {
+                val users = relations(myUid, RelationKind.Following, page)
+                if (users.isEmpty()) break
+                users.forEach { if (it.id.isNotBlank()) all.add(it.id) }
+                page++
+            }
+            followedUidCache = all
+            followedUidCacheAt = System.currentTimeMillis()
+            all
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     suspend fun favorites(cursor: String? = null, force: Boolean = false): FeedPage =

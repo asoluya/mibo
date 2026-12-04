@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.FeedGap
 import com.mibo.app.data.FeedPage
+import com.mibo.app.data.FollowTag
+import com.mibo.app.data.FollowTags
 import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.Status
 import com.mibo.app.data.isKeywordBlocked
@@ -151,6 +153,17 @@ class FeedStore(
      * 是否真正生效还看设置里的「逆序浏览」开关，见 [reverseActive]。
      */
     val reverseCapable: Boolean = false,
+    /**
+     * 推荐流专用：滤掉已关注博主与「不感兴趣」抑制的博主。已关注的判定三路并查——
+     * 服务端关注名单（拉不到时不按名单杀）、载荷自带的 `user.following` 标记、本地关注名单。
+     * 其他流不开启，行为不变。
+     */
+    val excludeFollowedAuthors: Boolean = false,
+    /**
+     * 推荐流专用：本会话里已经展示过的博文不再重复出现，下拉刷新与翻页追加都按 id 滤已见；
+     * 已见集只在内存里，规模封顶后丢最早的。
+     */
+    val sessionDedup: Boolean = false,
     private val snapshotOwner: () -> String = { App.repo.session?.uid.orEmpty() },
     private val isStatusDeleted: (String) -> Boolean = { id -> App.isRepoReady() && App.repo.isDeleted(id) },
     private val loader: suspend (cursor: String?, force: Boolean) -> FeedPage = { cursor, force ->
@@ -189,6 +202,9 @@ class FeedStore(
         private set
 
     private var nextGapSeq = 0L
+
+    /** [sessionDedup] 的已见博文 id 集：按展示顺序排列，超上限时从最早的开始丢。 */
+    private val seenStatusIds = LinkedHashSet<String>()
 
     /** 这一份列表是从上次的快照填回来的，不是这次新拉的。 */
     var resumed by mutableStateOf(false)
@@ -254,6 +270,37 @@ class FeedStore(
 
     internal fun owner(): String = snapshotOwner()
 
+    /** 推荐流的服务端关注名单：没开 [excludeFollowedAuthors] 或名单拉不到时为 null（不按名单过滤）。 */
+    private suspend fun followedIdsOrNull(): Set<String>? =
+        if (excludeFollowedAuthors && App.isRepoReady()) App.repo.followedUids() else null
+
+    /**
+     * 这条博文的作者是否该在推荐流里滤掉：被「不感兴趣」抑制、载荷标了已关注、
+     * 在本地关注名单里、或在服务端关注名单里，任一命中即滤。作者信息缺失时不滤，
+     * 名单没拉到时不按名单滤——宁可放行，不误杀。
+     */
+    private fun isFollowedOrSuppressed(status: Status, followedIds: Set<String>?): Boolean {
+        if (!excludeFollowedAuthors) return false
+        val user = status.user ?: return false
+        if (user.id.isBlank()) return false
+        if (user.id in App.suppressedAuthorIds) return true
+        if (user.following) return true
+        if (FollowTags[user.id] == FollowTag.Local) return true
+        return followedIds != null && user.id in followedIds
+    }
+
+    /** 把刚展示的博文记进已见集（[sessionDedup] 关时不动），超上限丢最早的。 */
+    private fun markSeen(list: List<Status>) {
+        if (!sessionDedup) return
+        list.forEach { seenStatusIds.add(it.id) }
+        while (seenStatusIds.size > SeenStatusCap) {
+            val iter = seenStatusIds.iterator()
+            if (!iter.hasNext()) break
+            iter.next()
+            iter.remove()
+        }
+    }
+
     private fun nextGapId(): String = "${System.currentTimeMillis()}_${++nextGapSeq}"
 
     // 静默加载与主动刷新分开：只有后者驱动下拉动画，切 tab 触发的首次加载不播。
@@ -288,8 +335,11 @@ class FeedStore(
             runCatching { App.snapshots.load(ownerId, key) }.getOrNull()
         } ?: return
         if (snapshot.items.isEmpty()) return
+        // 快照恢复不等网络：关注名单只用已缓存的那份，载荷标记与本地名单照常生效。
+        val followedIds = if (excludeFollowedAuthors && App.isRepoReady()) App.repo.followedUidsCached() else null
         items.clear()
-        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() })
+        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && !isFollowedOrSuppressed(it, followedIds) })
+        markSeen(items)
         gaps.clear()
         gaps.addAll(snapshot.gaps)
         lastReadBeforeStatusId = snapshot.lastReadBeforeStatusId
@@ -371,9 +421,17 @@ class FeedStore(
                 return
             }
             val page = loader(null, force)
+            val followedIds = followedIdsOrNull()
             val known = HashSet<String>()
-            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && known.add(it.id) }
-            val visible = if (dropStaleOutliers) filterStaleOutliers(unique) else unique
+            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && !isFollowedOrSuppressed(it, followedIds) && known.add(it.id) }
+            var visible = if (dropStaleOutliers) filterStaleOutliers(unique) else unique
+            if (sessionDedup) {
+                val fresh = visible.filter { it.id !in seenStatusIds }
+                // 整页都是本会话见过的旧博文：算法流偶尔整页重复投放，清掉已见记录
+                // 照常展示，也好过刷出一个空列表。
+                if (fresh.isEmpty() && visible.isNotEmpty()) seenStatusIds.clear() else visible = fresh
+                markSeen(visible)
+            }
             gaps.clear()
             items.clear()
             items.addAll(visible)
@@ -561,8 +619,19 @@ class FeedStore(
         try {
             lock.withLock {
                 val page = loader(cursor, false)
+                val followedIds = followedIdsOrNull()
                 val known = items.mapTo(HashSet()) { it.id }
-                page.items.forEach { if (it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && known.add(it.id)) items.add(it) }
+                val added = ArrayList<Status>()
+                page.items.forEach {
+                    if (it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() &&
+                        !isFollowedOrSuppressed(it, followedIds) &&
+                        (!sessionDedup || it.id !in seenStatusIds) && known.add(it.id)
+                    ) {
+                        items.add(it)
+                        added.add(it)
+                    }
+                }
+                markSeen(added)
                 sinceId = page.sinceId
                 if (page.items.isEmpty()) end = true
                 persist()
@@ -806,6 +875,12 @@ fun TimelineScreen(
     LaunchedEffect(Unit) {
         App.statusBlockedEvents.collect { id ->
             currentStores.forEach { store -> store.items.removeAll { item -> item.id == id } }
+        }
+    }
+    LaunchedEffect(Unit) {
+        App.authorSuppressedEvents.collect { uid ->
+            // 「不感兴趣」的作者抑制只收推荐流：其他流里这个博主的博文不动。
+            recommendStore.items.removeAll { item -> item.user?.id == uid }
         }
     }
     var lastFeedVersion by remember { mutableIntStateOf(App.feedVersion) }
@@ -1303,6 +1378,9 @@ private fun FeedReadMarker(
 
 /** 刷新头最短可见时间：空列表/命中缓存时也要让界面看到一次 `refreshing = true`。 */
 private const val MinRefreshVisibleMillis = 320L
+
+/** 推荐流会话级已见集的上限：够覆盖一次会话的正常刷量，超了丢最早的。 */
+private const val SeenStatusCap = 3000
 
 /** 列表停稳多久才记位置：一路划过去只留最后一处。 */
 private const val ScrollSaveDelayMillis = 260L

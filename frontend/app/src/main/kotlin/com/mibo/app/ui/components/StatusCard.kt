@@ -224,10 +224,14 @@ fun StatusCard(
         }
     }
     // 不感兴趣：本地屏蔽这一条博文，名单落盘；时间线与搜索结果即时移除，重进不再出现。
+    // 同时把作者加入抑制名单（落盘）：推荐流里已加载的同作者博文一并移除，之后不再出现。
     val handleNotInterested: (() -> Unit)? =
         if (status.id.isNotBlank() && status.id !in App.blockedStatusIds) {
             {
                 App.blockStatus(status.id)
+                status.user?.id
+                    ?.takeIf { it.isNotBlank() && it != selfUid }
+                    ?.let { App.suppressAuthor(it) }
                 App.toast("已屏蔽这条微博")
             }
         } else {

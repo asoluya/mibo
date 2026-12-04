@@ -576,6 +576,30 @@ class Settings(context: Context) {
         sp.edit().putString("blocked_keywords", encodeSearchHistoryJson(blockedKeywords)).apply()
     }
 
+    /**
+     * 「不感兴趣」抑制的博主 uid，按添加顺序排列。点了某条微博的「不感兴趣」，这个博主
+     * 在推荐流里不再出现（其他流不受影响）。存 `suppressed_authors` JSON 数组，与关键词同款。
+     */
+    val suppressedAuthors = mutableStateListOf<String>().also { list ->
+        list.addAll(parseSearchHistoryJson(sp.getString("suppressed_authors", null)))
+    }
+
+    fun addSuppressedAuthor(uid: String) {
+        val id = uid.trim()
+        if (id.isEmpty() || id in suppressedAuthors) return
+        suppressedAuthors.add(id)
+        saveSuppressedAuthors()
+    }
+
+    fun removeSuppressedAuthor(uid: String) {
+        if (!suppressedAuthors.remove(uid)) return
+        saveSuppressedAuthors()
+    }
+
+    private fun saveSuppressedAuthors() {
+        sp.edit().putString("suppressed_authors", encodeSearchHistoryJson(suppressedAuthors)).apply()
+    }
+
     /** 后台通知是否也推关注新帖：默认关；开了之后每轮轮询顺带查关注流，有新帖发通知。 */
     var notifyNewPosts by mutableStateOf(sp.getBoolean("notify_new_posts", false))
         private set

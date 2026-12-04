@@ -381,7 +381,7 @@ fun MainShell(nav: NavState) {
         val favStore = filterStores[FeedFilter.Favorites] ?: return@LaunchedEffect
         if (favStore.loaded) favStore.refresh()
     }
-    val recommendStore = remember { FeedStore("102803", readOnly = guest, resumable = true, snapshotOwner = { accountOwner }) }
+    val recommendStore = remember { FeedStore("102803", readOnly = guest, resumable = true, excludeFollowedAuthors = true, sessionDedup = true, snapshotOwner = { accountOwner }) }
     // 热搜栏不是微博流：这个占位 store 只为让 stores 列表与 pager 页数对齐（永远不会被
     // TimelinePage 渲染），热搜页本体由 TimelineScreen 按页号换成热搜榜。
     val hotSearchStore = remember { FeedStore("hotsearch") { _, _ -> FeedPage(emptyList(), null) } }
