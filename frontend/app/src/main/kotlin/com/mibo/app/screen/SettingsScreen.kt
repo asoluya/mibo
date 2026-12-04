@@ -501,6 +501,15 @@ private fun LazyListScope.feedSettingsItems(
                 summary = if (App.blockedAuthors.isEmpty()) "在微博菜单里点「屏蔽博主」添加" else "已屏蔽 ${App.blockedAuthors.size} 位",
                 onClick = { nav.push(Route.BlockedAuthors) },
             )
+            ArrowPreference(
+                title = "关键词屏蔽",
+                summary = when {
+                    !App.settings.keywordBlockEnabled -> "已关闭"
+                    App.settings.blockedKeywords.isEmpty() -> "未添加关键词"
+                    else -> "已启用 ${App.settings.blockedKeywords.size} 个关键词"
+                },
+                onClick = { nav.push(Route.KeywordBlock) },
+            )
         }
     }
 }
@@ -1484,6 +1493,123 @@ fun BlockedAuthorsScreen(nav: NavState) {
                 ) {
                     SmallTopAppBar(
                         title = "屏蔽的博主",
+                        color = Color.Transparent,
+                        navigationIcon = { BackIconButton { nav.pop() } },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 关键词屏蔽管理：总开关、添加关键词、逐个删除已添加的关键词。 */
+@Composable
+fun KeywordBlockScreen(nav: NavState) {
+    val blurEffects = blurEffectsEnabled()
+    val pageColor = pageContainerColor()
+    val backdrop = rememberLayerBackdrop()
+    val topBarHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight)
+    val listState = rememberLazyListState()
+    val keywords = App.settings.blockedKeywords
+    var input by remember { mutableStateOf("") }
+
+    Box(Modifier.fillMaxSize().background(pageColor)) {
+        Box(Modifier.fillMaxSize().layerBackdropIf(blurEffects, backdrop).background(pageColor)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().scrollEndHaptic(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = glassBarContentTop(topBarHeight, 10.dp),
+                    end = 12.dp,
+                    bottom = 24.dp + navBottomPadding(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        SwitchPreference(
+                            checked = App.settings.keywordBlockEnabled,
+                            onCheckedChange = { App.settings.applyKeywordBlockEnabled(it) },
+                            title = "关键词屏蔽",
+                            summary = "开启后，正文或转发原文包含下方任一关键词的微博会自动隐藏",
+                        )
+                    }
+                }
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextField(
+                                value = input,
+                                onValueChange = { input = it },
+                                modifier = Modifier.weight(1f),
+                                label = "输入关键词",
+                                maxLines = 1,
+                                minLines = 1,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            TextButton(
+                                text = "添加",
+                                onClick = {
+                                    App.settings.addBlockedKeyword(input)
+                                    input = ""
+                                },
+                            )
+                        }
+                    }
+                }
+                if (keywords.isEmpty()) {
+                    item { EmptyState("暂无屏蔽关键词，在上方输入框添加") }
+                } else {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = CardDefaults.CornerRadius,
+                            insideMargin = PaddingValues(0.dp),
+                        ) {
+                            keywords.forEach { keyword ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(keyword, modifier = Modifier.weight(1f))
+                                    TextButton(
+                                        text = "删除",
+                                        onClick = { App.settings.removeBlockedKeyword(keyword) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        CompositionLocalProvider(
+            LocalBackdrop provides if (blurEffects) backdrop else null,
+        ) {
+            PinnedBarDensity {
+                AppBarSurface(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    containerColor = pageColor,
+                    scrollFraction = rememberListScrollFraction(listState),
+                ) {
+                    SmallTopAppBar(
+                        title = "关键词屏蔽",
                         color = Color.Transparent,
                         navigationIcon = { BackIconButton { nav.pop() } },
                     )

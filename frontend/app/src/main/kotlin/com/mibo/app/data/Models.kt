@@ -1057,6 +1057,22 @@ data class Status(
     }
 }
 
+/**
+ * 关键词屏蔽判定（各状态列表共用的收口）：总开关开且名单非空时，本条正文或转发原文
+ * （都走 [plainText]，不含 HTML 标签与链接地址）包含任一关键词即命中——子串匹配，
+ * 英文字母不分大小写。只看正文，不看作者名与话题名。
+ */
+fun Status.isKeywordBlocked(): Boolean {
+    val settings = com.mibo.app.App.settings
+    if (!settings.keywordBlockEnabled) return false
+    val keywords = settings.blockedKeywords
+    if (keywords.isEmpty()) return false
+    val lowered = keywords.map { it.lowercase() }
+    if (lowered.any { plainText.lowercase().contains(it) }) return true
+    val origin = retweeted ?: return false
+    return lowered.any { origin.plainText.lowercase().contains(it) }
+}
+
 private val WeiboHtmlTagRegex = Regex(
     """</?(?:a|br|span|img|p|div|b|i|em|strong)\b""",
     RegexOption.IGNORE_CASE,

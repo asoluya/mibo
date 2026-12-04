@@ -49,6 +49,7 @@ import com.mibo.app.data.FeedGap
 import com.mibo.app.data.FeedPage
 import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.Status
+import com.mibo.app.data.isKeywordBlocked
 import com.mibo.app.data.parseWeiboTimeMillis
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.LocalTopBarBounds
@@ -288,7 +289,7 @@ class FeedStore(
         } ?: return
         if (snapshot.items.isEmpty()) return
         items.clear()
-        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds })
+        items.addAll(snapshot.items.filter { it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() })
         gaps.clear()
         gaps.addAll(snapshot.gaps)
         lastReadBeforeStatusId = snapshot.lastReadBeforeStatusId
@@ -371,7 +372,7 @@ class FeedStore(
             }
             val page = loader(null, force)
             val known = HashSet<String>()
-            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && known.add(it.id) }
+            val unique = page.items.filter { !isStatusDeleted(it.id) && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && known.add(it.id) }
             val visible = if (dropStaleOutliers) filterStaleOutliers(unique) else unique
             gaps.clear()
             items.clear()
@@ -438,7 +439,7 @@ class FeedStore(
         }
         val filtered = segment.filter {
             it.id !in oldIds && !isStatusDeleted(it.id) &&
-                it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds
+                it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked()
         }
         val visible = if (dropStaleOutliers) filterStaleOutliers(filtered) else filtered
         gaps.clear()
@@ -519,7 +520,7 @@ class FeedStore(
                 val hitIdx = page.items.indexOfFirst { it.id in belowIds }
                 val slice = if (hitIdx >= 0) page.items.take(hitIdx) else page.items
                 val existingIds = items.mapTo(HashSet()) { it.id }
-                val newItems = slice.distinctBy { it.id }.filter { it.id !in existingIds && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds }
+                val newItems = slice.distinctBy { it.id }.filter { it.id !in existingIds && it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() }
                 val nextCursor = page.sinceId?.takeIf { it.isNotBlank() }
                 val exhausted = hitIdx >= 0 || nextCursor == null || nextCursor == gap.cursor
 
@@ -561,7 +562,7 @@ class FeedStore(
             lock.withLock {
                 val page = loader(cursor, false)
                 val known = items.mapTo(HashSet()) { it.id }
-                page.items.forEach { if (it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && known.add(it.id)) items.add(it) }
+                page.items.forEach { if (it.user?.id !in App.blockedAuthorIds && it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && known.add(it.id)) items.add(it) }
                 sinceId = page.sinceId
                 if (page.items.isEmpty()) end = true
                 persist()

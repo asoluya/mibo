@@ -50,6 +50,7 @@ import com.mibo.app.data.SearchFeaturedUser
 import com.mibo.app.data.SearchSort
 import com.mibo.app.data.Status
 import com.mibo.app.data.TopicItem
+import com.mibo.app.data.isKeywordBlocked
 import com.mibo.app.data.User
 import com.mibo.app.ui.LocalLinkHandler
 import com.mibo.app.ui.NavState
@@ -198,7 +199,7 @@ class SearchResultsState(
         }
         val known = target.items.mapTo(HashSet()) { it.id }
         pageResult.items.forEach {
-            if (it.id !in App.blockedStatusIds && known.add(it.id)) target.items.add(it)
+            if (it.id !in App.blockedStatusIds && !it.isKeywordBlocked() && known.add(it.id)) target.items.add(it)
         }
         target.page = nextPage + 1
         target.started = true

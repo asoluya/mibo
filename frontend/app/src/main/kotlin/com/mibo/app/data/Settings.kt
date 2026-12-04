@@ -544,6 +544,38 @@ class Settings(context: Context) {
         sp.edit().putBoolean("search_hide_hot_search", value).apply()
     }
 
+    /** 关键词屏蔽总开关：开启后正文或转发原文命中名单关键词的微博在各列表里隐藏。默认关。 */
+    var keywordBlockEnabled by mutableStateOf(sp.getBoolean("keyword_block_enabled", false))
+        private set
+
+    /** 屏蔽关键词名单，按添加顺序排列。存 `blocked_keywords` JSON 数组，与搜索历史同款。 */
+    val blockedKeywords = mutableStateListOf<String>().also { list ->
+        list.addAll(parseSearchHistoryJson(sp.getString("blocked_keywords", null)))
+    }
+
+    fun applyKeywordBlockEnabled(value: Boolean) {
+        keywordBlockEnabled = value
+        sp.edit().putBoolean("keyword_block_enabled", value).apply()
+    }
+
+    /** 添加一个关键词：去空白后为空、或与已有词只差大小写时不重复添加。 */
+    fun addBlockedKeyword(keyword: String) {
+        val word = keyword.trim()
+        if (word.isEmpty()) return
+        if (blockedKeywords.any { it.equals(word, ignoreCase = true) }) return
+        blockedKeywords.add(word)
+        saveBlockedKeywords()
+    }
+
+    fun removeBlockedKeyword(keyword: String) {
+        if (!blockedKeywords.remove(keyword)) return
+        saveBlockedKeywords()
+    }
+
+    private fun saveBlockedKeywords() {
+        sp.edit().putString("blocked_keywords", encodeSearchHistoryJson(blockedKeywords)).apply()
+    }
+
     /** 后台通知是否也推关注新帖：默认关；开了之后每轮轮询顺带查关注流，有新帖发通知。 */
     var notifyNewPosts by mutableStateOf(sp.getBoolean("notify_new_posts", false))
         private set

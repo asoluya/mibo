@@ -98,6 +98,7 @@ import com.mibo.app.data.ProfileRenameRecord
 import com.mibo.app.data.RelationKind
 import com.mibo.app.data.Status
 import com.mibo.app.data.User
+import com.mibo.app.data.isKeywordBlocked
 import com.mibo.app.data.WEIBO_PROFILE_EDIT_URL
 import com.mibo.app.data.computeProfileRenameStatus
 import com.mibo.app.ui.MeIcons
@@ -900,10 +901,9 @@ fun ProfileContent(
     }
 
     // 本地筛选（内容类型 / 日期 / 赞过的）在已加载条目上再过一遍，行构建只看过滤后的列表。
-    val displayItems = if (tabState.filter.active) {
-        tabState.items.filter { tabState.filter.matches(it) }
-    } else {
-        tabState.items
+    // 关键词屏蔽与本地筛选同层：命中关键词的条目先摘掉，剩下的再按筛选条件过。
+    val displayItems = tabState.items.filter {
+        !it.isKeywordBlocked() && (!tabState.filter.active || tabState.filter.matches(it))
     }
     val profileRows = buildProfileRows(
         items = displayItems,
