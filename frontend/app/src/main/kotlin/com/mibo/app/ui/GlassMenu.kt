@@ -167,3 +167,62 @@ fun LikeConfirmHost() {
         }
     }
 }
+
+/** 收藏前确认宿主：与点赞确认同款，有锚点时在星星按钮旁弹柔光玻璃小弹窗，
+ * 单条「收藏」即确认按钮；没有锚点时退回居中玻璃对话框。 */
+@Composable
+fun FavConfirmHost() {
+    val request = App.favConfirm
+    var last by remember { mutableStateOf<App.FavConfirmRequest?>(null) }
+    if (request != null) last = request
+    val shown = request ?: last ?: return
+    val status = shown.status
+    val backdrop = LocalBackdrop.current
+    val glassActive = blurEffectsEnabled() && backdrop != null
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val name = status.user?.name?.takeIf { it.isNotBlank() } ?: "该微博"
+    val text = status.plainText.replace('\n', ' ').take(60)
+    val summary = if (text.isBlank()) "@$name" else "@$name：$text"
+    val anchor = shown.anchor
+    if (anchor != null && anchor != Rect.Zero) {
+        Box(Modifier.fillMaxSize()) {
+            GlassDropdownPopup(
+                show = request != null,
+                onDismissRequest = { App.resolveFavConfirm(false) },
+                anchorBounds = anchor,
+                backdrop = if (glassActive) backdrop else null,
+                visuals = GlassPopupDefaults.visuals(alpha = App.settings.barGlassAlpha, material = hyperGlassMaterial(isDark)),
+            ) {
+                GlassPopupItem(
+                    text = "收藏",
+                    summary = summary,
+                    onClick = { App.resolveFavConfirm(true) },
+                )
+            }
+        }
+    } else {
+        GlassDialog(
+            show = request != null,
+            onDismissRequest = { App.resolveFavConfirm(false) },
+            backdrop = backdrop,
+            material = hyperGlassMaterial(isDark),
+            title = "确认收藏？",
+            summary = summary,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassDialogButton(
+                    onClick = { App.resolveFavConfirm(false) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("取消") }
+                GlassDialogButton(
+                    onClick = { App.resolveFavConfirm(true) },
+                    modifier = Modifier.weight(1f),
+                    role = GlassDialogButtonRole.Primary,
+                ) { Text("收藏") }
+            }
+        }
+    }
+}

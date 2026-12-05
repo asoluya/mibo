@@ -529,7 +529,7 @@ private fun StatusFeedList(
                         if (rawIdx >= 0) scope.launch { store.like(rawIdx, anchor) }
                     },
                     onRepost = { App.requestRepost(status) },
-                    onComment = { nav.push(Route.Detail(status.id, status.mid, store.readOnly), origin) },
+                    onComment = { App.requestComment(status) },
                     actionsEnabled = !store.readOnly,
                     onOpenQuoted = { quoted, quotedOrigin ->
                         quotedOrigin.attachToRow(listState, status.id, topBar)

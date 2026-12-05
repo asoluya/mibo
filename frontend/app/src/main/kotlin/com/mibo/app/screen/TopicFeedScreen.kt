@@ -201,7 +201,7 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                                 onVideo = { nav.push(Route.Video(it.url, it.title, it.isLive, it.altUrl, it.oid)) },
                                 onLike = { anchor -> scope.launch { store.like(index, anchor) } },
                                 onRepost = { App.requestRepost(status) },
-                                onComment = { nav.push(Route.Detail(status.id, status.mid), origin) },
+                                onComment = { App.requestComment(status) },
                             )
                         }
                         if (store.items.isNotEmpty()) {

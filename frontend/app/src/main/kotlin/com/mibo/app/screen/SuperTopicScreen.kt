@@ -312,7 +312,7 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                                     onVideo = { nav.push(Route.Video(it.url, it.title, it.isLive, it.altUrl, it.oid)) },
                                     onLike = { anchor -> scope.launch { feed.like(index, anchor) } },
                                     onRepost = { App.requestRepost(status) },
-                                    onComment = { nav.push(Route.Detail(status.id, status.mid, feed.readOnly), origin) },
+                                    onComment = { App.requestComment(status) },
                                 )
                             }
                             if (feed.items.isNotEmpty()) {

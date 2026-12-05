@@ -1078,7 +1078,7 @@ fun ProfileContent(
                         }
                     },
                     onRepost = { App.requestRepost(status) },
-                    onComment = { nav.push(Route.Detail(status.id, status.mid), origin) },
+                    onComment = { App.requestComment(status) },
                     onOpenQuoted = { quoted, quotedOrigin ->
                         quotedOrigin.attachToRow(listState, status.id, topBar)
                         nav.push(Route.Detail(quoted.id, quoted.mid), quotedOrigin)

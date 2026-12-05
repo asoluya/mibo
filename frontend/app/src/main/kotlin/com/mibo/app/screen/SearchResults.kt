@@ -896,7 +896,7 @@ private fun LazyListScope.searchStatusTabItems(
                     }
                 },
                 onRepost = { App.requestRepost(status) },
-                onComment = { nav.push(Route.Detail(status.id, status.mid), origin) },
+                onComment = { App.requestComment(status) },
             )
         }
     }

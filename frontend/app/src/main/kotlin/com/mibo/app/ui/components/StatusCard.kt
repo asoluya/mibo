@@ -148,6 +148,7 @@ fun StatusCard(
     val scope = rememberCoroutineScope()
     val effectiveFavorited = App.repo.isFavorited(status.id)
     var cloudFavorited by remember(status.id) { mutableStateOf(status.favorited) }
+    var favAnchor by remember { mutableStateOf(Rect.Zero) }
     val canDelete = !App.repo.guest &&
         !status.user?.id.isNullOrBlank() &&
         status.user?.id == App.repo.session?.uid
@@ -163,6 +164,8 @@ fun StatusCard(
             App.toast("请先登录微博")
         } else {
             scope.launch {
+                // 收藏前先弹柔光玻璃确认（取消收藏不确认），与点赞确认同理。
+                if (!cloudFavorited && !App.awaitFavoriteConfirm(status, favAnchor)) return@launch
                 runCatching { App.repo.favorite(status.id, cloudFavorited) }
                     .onSuccess {
                         cloudFavorited = !cloudFavorited
@@ -331,14 +334,19 @@ fun StatusCard(
                             enabled = actionsEnabled,
                         )
                     }
-                    ActionIcon(
-                        icon = if (cloudFavorited) MiboIcons.StarFill else MiboIcons.Star,
-                        text = "",
-                        onClick = handleCloudFavorite,
-                        tint = if (cloudFavorited) scheme.primary else scheme.onSurfaceSecondary,
-                        enabled = actionsEnabled,
-                        contentDescription = "收藏微博",
-                    )
+                    Box(Modifier.onGloballyPositioned { coordinates ->
+                        val pos = coordinates.positionInWindow()
+                        favAnchor = Rect(pos.x, pos.y, pos.x + coordinates.size.width.toFloat(), pos.y + coordinates.size.height.toFloat())
+                    }) {
+                        ActionIcon(
+                            icon = if (cloudFavorited) MiboIcons.StarFill else MiboIcons.Star,
+                            text = "",
+                            onClick = handleCloudFavorite,
+                            tint = if (cloudFavorited) scheme.primary else scheme.onSurfaceSecondary,
+                            enabled = actionsEnabled,
+                            contentDescription = "收藏微博",
+                        )
+                    }
                 }
             }
         }

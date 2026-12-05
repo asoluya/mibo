@@ -1390,3 +1390,32 @@ fun RepostComposerHost() {
         },
     )
 }
+
+/**
+ * 全局评论框宿主：信息流（首页/超话/搜索等）点评论时由 [App.requestComment] 唤起，
+ * 参数与详情页的评论框一致。挂在 Root 的全局弹层里，采样根背板。
+ */
+@Composable
+fun CommentComposerHost() {
+    val target = App.commentTarget ?: return
+    ComposerBottomSheet(
+        title = "评论",
+        hint = "写评论",
+        submitText = "发布",
+        maxImages = 1,
+        onDismiss = { App.dismissComment() },
+        onSubmit = { text, images, _ ->
+            try {
+                val picIds = images.map { App.repo.uploadImage(it) }
+                App.repo.comment(target.id, target.mid, text, picIds)
+                App.toast("评论成功")
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                App.toast(t.message ?: "评论失败")
+                false
+            }
+        },
+    )
+}

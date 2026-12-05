@@ -490,6 +490,13 @@ private fun LazyListScope.feedSettingsItems(
                 modifier = Modifier.testTag("settings_like_confirm"),
             )
             SwitchPreference(
+                checked = App.settings.favoriteConfirm,
+                onCheckedChange = { App.settings.applyFavoriteConfirm(it) },
+                title = "收藏前确认",
+                summary = "收藏时先弹柔光玻璃确认框，防误触",
+                modifier = Modifier.testTag("settings_favorite_confirm"),
+            )
+            SwitchPreference(
                 checked = App.settings.searchHideHotSearch,
                 onCheckedChange = { App.settings.applySearchHideHotSearch(it) },
                 title = "搜索隐藏热搜",

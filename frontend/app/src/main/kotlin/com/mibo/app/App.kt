@@ -267,6 +267,22 @@ object App {
         repostTarget = null
     }
 
+    /** 信息流里点评论：全局评论框的目标微博，宿主在 Root 渲染（详情页有自己的评论框，不走这里）。 */
+    var commentTarget by mutableStateOf<Status?>(null)
+        private set
+
+    fun requestComment(status: Status) {
+        if (repo.guest) {
+            toast("请先登录")
+            return
+        }
+        commentTarget = status
+    }
+
+    fun dismissComment() {
+        commentTarget = null
+    }
+
     /** 本地屏蔽的博主：列表给设置页管理，uid 集合给信息流过滤。 */
     var blockedAuthors by mutableStateOf<List<BlockedAuthor>>(emptyList())
         private set
@@ -329,6 +345,38 @@ object App {
         val current = likeConfirm ?: return
         likeConfirm = null
         current.deferred.complete(ok)
+    }
+
+    /** 收藏前确认的挂起请求：与点赞确认同理，根节点的柔光玻璃对话框宿主渲染它。 */
+    class FavConfirmRequest(
+        val status: Status,
+        val deferred: CompletableDeferred<Boolean>,
+        val anchor: Rect? = null,
+    )
+
+    var favConfirm by mutableStateOf<FavConfirmRequest?>(null)
+        private set
+
+    fun resolveFavConfirm(ok: Boolean) {
+        val current = favConfirm ?: return
+        favConfirm = null
+        current.deferred.complete(ok)
+    }
+
+    /**
+     * 收藏前确认闸门：开关关或访客直接放行；已有确认在等时视为取消，防重复弹。
+     */
+    suspend fun awaitFavoriteConfirm(status: Status, anchor: Rect? = null): Boolean {
+        if (!settings.favoriteConfirm || repo.guest) return true
+        if (favConfirm != null) return false
+        val deferred = CompletableDeferred<Boolean>()
+        favConfirm = FavConfirmRequest(status, deferred, anchor)
+        return try {
+            deferred.await()
+        } catch (c: CancellationException) {
+            if (favConfirm?.deferred === deferred) favConfirm = null
+            throw c
+        }
     }
 
     /**
