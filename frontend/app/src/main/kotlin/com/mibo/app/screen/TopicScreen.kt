@@ -232,6 +232,7 @@ fun TopicScreen(nav: NavState, initial: String = "") {
                 val r = App.repo.checkinAllFollowedSuperTopics()
                 batchNote = when {
                     r.stoppedReason.isNotBlank() -> "已签 ${r.done}/${r.total}，中断：${r.stoppedReason}"
+                    r.verify > 0 -> "已签 ${r.done}/${r.total}，${r.verify} 个需要验证：${r.verifyNames.joinToString("、")}"
                     r.failed > 0 -> "已签 ${r.done}/${r.total}，失败 ${r.failed} 个"
                     r.fresh > 0 -> "签到完成：新签 ${r.fresh} 个，共 ${r.done}/${r.total}"
                     else -> "今日已全部签到（${r.done}/${r.total}）"

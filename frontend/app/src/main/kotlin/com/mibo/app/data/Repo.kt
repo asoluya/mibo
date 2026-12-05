@@ -2236,8 +2236,9 @@ class Repo(private val context: Context, private val store: Store) {
 
     /**
      * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个调
-     * [superTopicCheckin]，个间停顿 600ms 防 418 限频；撞到「太频繁/需要验证」就停下
-     * 剩余的，把已完成情况汇总交调用方播报。
+     * [superTopicCheckin]，个间停顿 600ms 防 418 限频；需要极验的超话只跳过它自己、
+     * 不中断其余；只有「太频繁/需要身份验证」这类账号级问题才停下剩余的。
+     * 结果汇总交调用方播报。
      */
     suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult {
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
@@ -2246,6 +2247,8 @@ class Repo(private val context: Context, private val store: Store) {
         var fresh = 0
         var failed = 0
         var stopped = ""
+        var verify = 0
+        val verifyNames = ArrayList<String>()
         for (topic in topics) {
             val cid = topic.containerId ?: continue
             if (superTopicCheckedInToday(cid)) {
@@ -2261,18 +2264,17 @@ class Repo(private val context: Context, private val store: Store) {
                         fresh++
                     }
                     r.alreadyChecked -> done++
-                    else -> {
-                        failed++
-                        if (r.message.contains("验证")) {
-                            stopped = r.message
-                            halt = true
-                        }
+                    r.needsCaptcha -> {
+                        // 极验是话题级设置，只拦这一个超话，跳过继续签后面的。
+                        verify++
+                        verifyNames += topic.title
                     }
+                    else -> failed++
                 }
             } catch (e: ApiException) {
                 failed++
                 val msg = e.message.orEmpty()
-                if (msg.contains("频繁") || msg.contains("验证")) {
+                if (msg.contains("频繁") || msg.contains("身份验证")) {
                     stopped = msg
                     halt = true
                 }
@@ -2286,6 +2288,8 @@ class Repo(private val context: Context, private val store: Store) {
             fresh = fresh,
             failed = failed,
             stoppedReason = stopped,
+            verify = verify,
+            verifyNames = verifyNames,
         )
     }
 

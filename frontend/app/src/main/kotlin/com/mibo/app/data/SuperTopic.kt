@@ -95,15 +95,19 @@ data class SuperTopicCheckinResult(
     val message: String,
     val alertTitle: String = "",
     val alertSubtitle: String = "",
+    /** 402004：该超话签到要先过极验滑块（话题级设置，官方 App 同样弹）。 */
+    val needsCaptcha: Boolean = false,
 )
 
-/** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数。 */
+/** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数，verify 是被极验拦下、跳过的个数。 */
 data class SuperTopicBatchCheckinResult(
     val total: Int,
     val done: Int,
     val fresh: Int,
     val failed: Int,
     val stoppedReason: String = "",
+    val verify: Int = 0,
+    val verifyNames: List<String> = emptyList(),
 )
 
 /**
@@ -141,6 +145,7 @@ fun parseSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
             success = false,
             alreadyChecked = false,
             message = "该超话签到需要验证，请先在官方 App 里完成一次验证",
+            needsCaptcha = true,
         )
         else -> SuperTopicCheckinResult(
             success = false,
