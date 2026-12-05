@@ -2235,6 +2235,61 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     /**
+     * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个调
+     * [superTopicCheckin]，个间停顿 600ms 防 418 限频；撞到「太频繁/需要验证」就停下
+     * 剩余的，把已完成情况汇总交调用方播报。
+     */
+    suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult {
+        if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
+        val topics = followedSuperTopics()
+        var done = 0
+        var fresh = 0
+        var failed = 0
+        var stopped = ""
+        for (topic in topics) {
+            val cid = topic.containerId ?: continue
+            if (superTopicCheckedInToday(cid)) {
+                done++
+                continue
+            }
+            var halt = false
+            try {
+                val r = superTopicCheckin(cid)
+                when {
+                    r.success -> {
+                        done++
+                        fresh++
+                    }
+                    r.alreadyChecked -> done++
+                    else -> {
+                        failed++
+                        if (r.message.contains("验证")) {
+                            stopped = r.message
+                            halt = true
+                        }
+                    }
+                }
+            } catch (e: ApiException) {
+                failed++
+                val msg = e.message.orEmpty()
+                if (msg.contains("频繁") || msg.contains("验证")) {
+                    stopped = msg
+                    halt = true
+                }
+            }
+            if (halt) break
+            delay(600)
+        }
+        return SuperTopicBatchCheckinResult(
+            total = topics.size,
+            done = done,
+            fresh = fresh,
+            failed = failed,
+            stoppedReason = stopped,
+        )
+    }
+
+    /**
      * 超话「视频」流（`_-_video`）的 `card_type=52` 仅带精简标题、封面与 `mid`，
      * 缺少博主头像和可播放的视频流地址；按 `mid` 并发通过 `statuses/show` 补全完整微博。
      */

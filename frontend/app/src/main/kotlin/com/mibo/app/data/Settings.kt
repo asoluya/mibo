@@ -258,6 +258,9 @@ class Settings(context: Context) {
     var favoriteConfirm by mutableStateOf(sp.getBoolean("favorite_confirm", true))
         private set
 
+    var superTopicAutoCheckin by mutableStateOf(sp.getBoolean("super_topic_auto_checkin", false))
+        private set
+
     /** 搜索隐藏热搜：开启后搜索页只显示搜索框与搜索历史，热搜区不显示也不再请求热搜数据。默认关。 */
     var searchHideHotSearch by mutableStateOf(sp.getBoolean("search_hide_hot_search", false))
         private set
@@ -545,6 +548,11 @@ class Settings(context: Context) {
     fun applyFavoriteConfirm(value: Boolean) {
         favoriteConfirm = value
         sp.edit().putBoolean("favorite_confirm", value).apply()
+    }
+
+    fun applySuperTopicAutoCheckin(value: Boolean) {
+        superTopicAutoCheckin = value
+        sp.edit().putBoolean("super_topic_auto_checkin", value).apply()
     }
 
     fun applySearchHideHotSearch(value: Boolean) {

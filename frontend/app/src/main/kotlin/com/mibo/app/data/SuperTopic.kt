@@ -97,6 +97,15 @@ data class SuperTopicCheckinResult(
     val alertSubtitle: String = "",
 )
 
+/** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数。 */
+data class SuperTopicBatchCheckinResult(
+    val total: Int,
+    val done: Int,
+    val fresh: Int,
+    val failed: Int,
+    val stoppedReason: String = "",
+)
+
 /**
  * 解析客户端通道超话签到（`api.weibo.cn/2/page/button` 转发 huati
  * `mobile/super/active_checkin`）的响应：`result=1` 成功；`382004` 今日已签到
