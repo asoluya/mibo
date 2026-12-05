@@ -24,7 +24,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -201,6 +203,11 @@ fun TopicScreen(nav: NavState, initial: String = "") {
     var query by remember { mutableStateOf(initial) }
     val store = remember { SuperTopicSearchStore() }
     var recents by remember { mutableStateOf(App.settings.recentSuperTopics()) }
+    var followed by remember { mutableStateOf<List<TopicItem>>(emptyList()) }
+    var followedLoaded by remember { mutableStateOf(false) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var batchNote by remember { mutableStateOf("") }
+    var checkinTick by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val listState = rememberLazyListState()
@@ -214,6 +221,36 @@ fun TopicScreen(nav: NavState, initial: String = "") {
         val original = topic.scheme.takeIf { it != id && superTopicId(it) == id }
         val fallback = original?.let(::resolveWeiboLink) ?: "https://m.weibo.cn/p/index?containerid=$id"
         nav.push(Route.SuperTopic(id, fallback))
+    }
+
+    fun runBatchCheckin() {
+        if (batchBusy) return
+        batchBusy = true
+        batchNote = ""
+        scope.launch {
+            try {
+                val r = App.repo.checkinAllFollowedSuperTopics()
+                batchNote = when {
+                    r.stoppedReason.isNotBlank() -> "已签 ${r.done}/${r.total}，中断：${r.stoppedReason}"
+                    r.failed > 0 -> "已签 ${r.done}/${r.total}，失败 ${r.failed} 个"
+                    r.fresh > 0 -> "签到完成：新签 ${r.fresh} 个，共 ${r.done}/${r.total}"
+                    else -> "今日已全部签到（${r.done}/${r.total}）"
+                }
+                App.toast(batchNote)
+            } catch (e: ApiException) {
+                batchNote = e.message ?: "签到失败"
+            }
+            checkinTick++
+            batchBusy = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (App.repo.hasSession()) {
+            followed = App.repo.followedSuperTopics()
+            followedLoaded = true
+            if (App.settings.superTopicAutoCheckin) runBatchCheckin()
+        }
     }
 
     fun submit() {
@@ -252,6 +289,87 @@ fun TopicScreen(nav: NavState, initial: String = "") {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val showSections = !store.loading && store.error == null && !store.completed && store.results.isEmpty()
+                if (showSections && followedLoaded) {
+                    item(key = "checkin_card_$checkinTick") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .softGlassCapsule(18.dp)
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("超话自动签到", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                if (followed.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .softGlassCapsule(50.dp)
+                                            .clickable(enabled = !batchBusy) { runBatchCheckin() }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(if (batchBusy) "签到中…" else "一键签到", fontSize = 13.sp)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .softGlassCapsule(50.dp)
+                                        .clickable {
+                                            val next = !App.settings.superTopicAutoCheckin
+                                            App.settings.applySuperTopicAutoCheckin(next)
+                                            if (next) runBatchCheckin()
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (App.settings.superTopicAutoCheckin) "已开启" else "已关闭", fontSize = 13.sp)
+                                }
+                            }
+                            val doneCount = followed.count {
+                                it.containerId?.let { cid -> App.repo.superTopicCheckedInToday(cid) } == true
+                            }
+                            val note = when {
+                                batchBusy -> "正在给关注的超话签到…"
+                                batchNote.isNotBlank() -> batchNote
+                                followed.isEmpty() -> "暂无关注的超话"
+                                doneCount >= followed.size -> "今日已全部签到（${followed.size} 个）"
+                                else -> "今日已签 $doneCount/${followed.size} 个"
+                            }
+                            Text(
+                                note,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                    }
+                }
+                if (showSections && followed.isNotEmpty()) {
+                    item {
+                        Text("我关注的超话", fontSize = 14.sp)
+                    }
+                    items(followed.chunked(2), key = { "followed_row_" + it.first().containerId }) { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (topic in pair) {
+                                Box(Modifier.weight(1f)) {
+                                    TopicRow(
+                                        title = topic.title,
+                                        description = if (
+                                            topic.containerId?.let { App.repo.superTopicCheckedInToday(it) } == true
+                                        ) {
+                                            "今日已签到"
+                                        } else {
+                                            ""
+                                        },
+                                        onClick = { openTopic(topic) },
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
                 if (showSections && recents.isNotEmpty()) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
