@@ -2189,7 +2189,13 @@ class Repo(private val context: Context, private val store: Store) {
      * 与 [desktopSuperTopicTab] 同一条桌面 cookie 通道，网页/客户端登录都能用。
      * 成功与「今日已签到」都会把当天日期记进设置，按钮状态当天内保持已签到。
      */
-    suspend fun superTopicCheckin(containerId: String): SuperTopicCheckinResult {
+    suspend fun superTopicCheckin(containerId: String): SuperTopicCheckinResult =
+        superTopicCheckin(containerId, captchaTried = false)
+
+    private suspend fun superTopicCheckin(
+        containerId: String,
+        captchaTried: Boolean,
+    ): SuperTopicCheckinResult {
         val id = superTopicId(containerId) ?: throw ApiException("无效的超话地址")
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
         // 官方 App 同款通道：api.weibo.cn/2/page/button 网关转发 huati 的移动端签到
@@ -2230,15 +2236,26 @@ class Repo(private val context: Context, private val store: Store) {
         val result = parseSuperTopicCheckin(json)
         if (result.success || result.alreadyChecked) {
             App.settings.markSuperTopicCheckin(id)
+            return result
+        }
+        // 402004 是账号级安全验证（2026-12-06 真机日志实证：五个超话全回 402004、
+        // msg「行为异常」+ scheme 指向 security.weibo.com 验证页，不是话题级极验）。
+        // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
+        // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
+        if (result.needsCaptcha && !captchaTried && result.verifyUrl.isNotBlank()) {
+            val solved = CaptchaGate.await(result.verifyUrl)
+            ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
+            if (solved) return superTopicCheckin(containerId, captchaTried = true)
         }
         return result
     }
 
     /**
      * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个调
-     * [superTopicCheckin]，个间停顿 600ms 防 418 限频；需要极验的超话只跳过它自己、
-     * 不中断其余；只有「太频繁/需要身份验证」这类账号级问题才停下剩余的。
-     * 结果汇总交调用方播报。
+     * [superTopicCheckin]，个间停顿 600ms 防 418 限频。402004 安全验证在单个签到
+     * 内部就地弹页处理：过完验证该话题自动重试、后续话题一般随之放行；若验证没过
+     * （取消或重试仍被拦）说明账号级风控未解，停下整批，避免连环弹页、加重风控。
+     * 「太频繁」同理停下。结果汇总交调用方播报。
      */
     suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult {
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
@@ -2247,8 +2264,6 @@ class Repo(private val context: Context, private val store: Store) {
         var fresh = 0
         var failed = 0
         var stopped = ""
-        var verify = 0
-        val verifyNames = ArrayList<String>()
         for (topic in topics) {
             val cid = topic.containerId ?: continue
             if (superTopicCheckedInToday(cid)) {
@@ -2265,9 +2280,10 @@ class Repo(private val context: Context, private val store: Store) {
                     }
                     r.alreadyChecked -> done++
                     r.needsCaptcha -> {
-                        // 极验是话题级设置，只拦这一个超话，跳过继续签后面的。
-                        verify++
-                        verifyNames += topic.title
+                        // 验证在单个签到内部弹页处理过了，回到这里说明没过：
+                        // 账号级风控未解，后面的签到必然同样被拦，整批停下。
+                        stopped = "需要安全验证，其余签到已暂停"
+                        halt = true
                     }
                     else -> failed++
                 }
@@ -2288,8 +2304,6 @@ class Repo(private val context: Context, private val store: Store) {
             fresh = fresh,
             failed = failed,
             stoppedReason = stopped,
-            verify = verify,
-            verifyNames = verifyNames,
         )
     }
 

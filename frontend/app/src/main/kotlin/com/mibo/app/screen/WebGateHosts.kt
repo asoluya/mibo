@@ -25,6 +25,7 @@ import com.mibo.app.App
 import com.mibo.app.data.Api
 import com.mibo.app.data.CaptchaGate
 import com.mibo.app.data.CookieVault
+import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.VisitorMintGate
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.components.BackIconButton
@@ -83,9 +84,19 @@ fun CaptchaHost() {
 }
 
 private fun checkCaptchaSolved(finishedUrl: String) {
-    if (CaptchaGate.pendingUrl == null) return
+    val pending = CaptchaGate.pendingUrl ?: return
+    // 账号安全验证（security.weibo.com/verify）的完成落地页尚无样本：全程记下
+    // 落地地址，真机一跑就知道过完验证跳回哪，再按实证收紧判定。
+    if (pending.contains("security.weibo.com")) {
+        ProbeLog.appendText("captcha_gate", "security finished=$finishedUrl")
+    }
     if (finishedUrl.contains("captcha", ignoreCase = true)) return
-    if (!finishedUrl.contains("m.weibo.cn")) return
+    // 安全验证的放行口径放宽：验证页已离开 /verify/index 且落点还在 weibo.com 域内，
+    // 同样认作已过（原口径只认 m.weibo.cn，保留优先）。
+    val leftSecurityVerify = pending.contains("security.weibo.com") &&
+        !finishedUrl.contains("/verify/index") &&
+        finishedUrl.contains("weibo.com")
+    if (!finishedUrl.contains("m.weibo.cn") && !leftSecurityVerify) return
     val manager = CookieManager.getInstance()
     manager.flush()
     if (!manager.getCookie("https://m.weibo.cn").orEmpty().contains("SUB=")) return

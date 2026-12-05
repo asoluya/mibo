@@ -95,19 +95,19 @@ data class SuperTopicCheckinResult(
     val message: String,
     val alertTitle: String = "",
     val alertSubtitle: String = "",
-    /** 402004：该超话签到要先过极验滑块（话题级设置，官方 App 同样弹）。 */
+    /** 402004：账号级安全验证（行为异常风控），响应 scheme 是官方验证页地址。 */
     val needsCaptcha: Boolean = false,
+    /** 402004 响应里的官方验证页地址（security.weibo.com/verify/index?key=…），每次现签现发。 */
+    val verifyUrl: String = "",
 )
 
-/** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数，verify 是被极验拦下、跳过的个数。 */
+/** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数。 */
 data class SuperTopicBatchCheckinResult(
     val total: Int,
     val done: Int,
     val fresh: Int,
     val failed: Int,
     val stoppedReason: String = "",
-    val verify: Int = 0,
-    val verifyNames: List<String> = emptyList(),
 )
 
 /**
@@ -144,8 +144,9 @@ fun parseSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
         resultCode == 402004 -> SuperTopicCheckinResult(
             success = false,
             alreadyChecked = false,
-            message = "该超话签到需要验证，请先在官方 App 里完成一次验证",
+            message = msg.ifBlank { "你最近的行为存在异常，请先验证身份后再进行操作。" },
             needsCaptcha = true,
+            verifyUrl = root.optString("scheme").ifBlank { data?.optString("scheme").orEmpty() },
         )
         else -> SuperTopicCheckinResult(
             success = false,
