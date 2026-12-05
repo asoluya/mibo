@@ -89,6 +89,19 @@ private fun checkCaptchaSolved(finishedUrl: String) {
     // 落地地址，真机一跑就知道过完验证跳回哪，再按实证收紧判定。
     if (pending.contains("security.weibo.com")) {
         ProbeLog.appendText("captcha_gate", "security finished=$finishedUrl")
+        // 2026-12-06 真机实证：验证过完跳 huati 的 /super/browser/close 关闭页，
+        // 这页就是成功信号（官方 App 在此关窗）。此前卡在 m.weibo.cn 的 SUB 校验上
+        // 没认出来，用户被迫手点第二次才签上。这里见到关闭页直接认作已过：
+        // 会话回写尽力而为（表里有 SUB 才写），不让它再拦放行。
+        if (finishedUrl.contains("/super/browser/close")) {
+            val manager = CookieManager.getInstance()
+            manager.flush()
+            val table = CookieVault.readDomains()
+            val header = CookieVault.authHeader(table, "m.weibo.cn")
+            if (header.contains("SUB=")) App.repo.onCaptchaSolved(header, table)
+            CaptchaGate.resolve(true)
+            return
+        }
     }
     if (finishedUrl.contains("captcha", ignoreCase = true)) return
     // 安全验证的放行口径放宽：验证页已离开 /verify/index 且落点还在 weibo.com 域内，
