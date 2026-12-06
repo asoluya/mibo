@@ -1126,8 +1126,6 @@ fun ProfileHubContent(
     val scope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     val scheme = MiuixTheme.colorScheme
-    var showRewardCode by remember { mutableStateOf(false) }
-
     LaunchedEffect(guest, state) {
         if (guest) {
             onActiveCover(null)
@@ -1318,12 +1316,6 @@ fun ProfileHubContent(
                         )
                     }
                     ArrowPreference(
-                        title = "打赏",
-                        startAction = { HubRowIcon(MiboIcons.PraiseThumb) },
-                        modifier = Modifier.testTag("hub_reward_code"),
-                        onClick = { showRewardCode = true },
-                    )
-                    ArrowPreference(
                         title = "草稿",
                         startAction = { HubRowIcon(MeIcons.Drafts) },
                         modifier = Modifier.testTag("hub_drafts"),
@@ -1395,10 +1387,6 @@ fun ProfileHubContent(
         ) {
             content()
         }
-    }
-
-    if (showRewardCode) {
-        RewardCodeDialog(onDismiss = { showRewardCode = false })
     }
 }
 
