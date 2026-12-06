@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1011,6 +1013,27 @@ fun BarPositionScreen(nav: NavState) {
                 }
             }
         }
+    }
+}
+
+/** 打赏浮窗：只展示作者的微信赞赏码图片，无标题无边框，点浮窗外关闭。 */
+@Composable
+internal fun RewardCodeDialog(onDismiss: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { show = true }
+    OverlayDialog(
+        show = show,
+        title = null,
+        outsideMargin = DpSize(16.dp, 8.dp),
+        largeScreen = true,
+        onDismissRequest = { show = false },
+        onDismissFinished = onDismiss,
+    ) {
+        Image(
+            painter = painterResource(com.mibo.app.R.drawable.reward_code),
+            contentDescription = "打赏",
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

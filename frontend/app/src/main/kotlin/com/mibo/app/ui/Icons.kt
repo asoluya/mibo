@@ -543,6 +543,38 @@ object MiboIcons {
 
 
 
+    /** 赞赏码专用：Miuix 风格实心大拇指（官方图标库没有点赞图标，按其填充字形风格自绘）。 */
+    val PraiseThumb: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "PraiseThumb",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                // 袖口
+                moveTo(2.8f, 10.6f)
+                horizontalLineTo(6.6f)
+                verticalLineTo(20.2f)
+                horizontalLineTo(2.8f)
+                close()
+                // 手掌与翘起的大拇指
+                moveTo(7.6f, 20.2f)
+                verticalLineTo(11.4f)
+                lineTo(12.6f, 3.9f)
+                curveTo(13.0f, 3.3f, 13.8f, 3.1f, 14.4f, 3.5f)
+                curveTo(15.6f, 4.2f, 16.1f, 5.7f, 15.7f, 7.2f)
+                lineTo(15.1f, 9.6f)
+                horizontalLineTo(20.3f)
+                curveTo(21.3f, 9.6f, 22.0f, 10.5f, 21.8f, 11.5f)
+                lineTo(20.4f, 18.4f)
+                curveTo(20.2f, 19.4f, 19.4f, 20.2f, 18.4f, 20.2f)
+                close()
+            }
+        }.build()
+    }
+
     /** 收到的赞：线性大拇指轮廓。 */
     val ThumbUp: ImageVector by lazy {
         outline("ThumbUp") {
