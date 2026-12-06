@@ -471,8 +471,8 @@ private fun UpdatePrompt() {
  * page's SearchBar) call this again after that handler so the predictive gesture reaches the
  * navigator instead of collapsing the route without an animation.
  *
- * 设置里关掉预测性返回后，这里换成普通的 [BackHandler]：返回键照常能用，只是页面不再跟着
- * 手指往回收，抬手才走。
+ * 设置里关掉「预测性返回手势」后，这里改用普通的 [BackHandler] 直接返回：页面不再跟着
+ * 手指往回收预览，返回一次到位。
  */
 @Composable
 fun MiboPredictiveBackHandler(nav: NavState) {
@@ -481,6 +481,13 @@ fun MiboPredictiveBackHandler(nav: NavState) {
     // A pane page never covered the window, so there is no card to shrink back into and no page
     // underneath to preview: back simply closes it, like a regular panel.
     if (nav.paneEntry != null) {
+        BackHandler(enabled = hasPage) {
+            if (nav.stack.lastOrNull()?.exiting != true) nav.pop()
+        }
+        return
+    }
+    // Predictive back turned off in settings: plain back handling, no gesture preview.
+    if (!App.settings.predictiveBack) {
         BackHandler(enabled = hasPage) {
             if (nav.stack.lastOrNull()?.exiting != true) nav.pop()
         }
@@ -513,7 +520,7 @@ fun MiboPredictiveBackHandler(nav: NavState) {
             return@PredictiveBackHandler
         }
 
-        // 跟手轨迹恒定开启（原预测性返回设置已去掉）：卡片详情返回跟手；
+        // 跟手轨迹（「预测性返回手势」关闭时已在上方改走普通 BackHandler，不会走到这里）：卡片详情返回跟手；
         // 图片查看器已在上面摘掉手势驱动，滑页路由只跟进度、不跟轨迹。
         val trackFinger = entry.expand
         val dragTracker = if (trackFinger) PredictiveBackDragTracker() else null

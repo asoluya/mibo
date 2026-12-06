@@ -161,6 +161,7 @@ private class SettingsUiState(context: Context) {
     var expandAutoClose by mutableStateOf(App.settings.expandAutoClose)
     var hideBarsOnScroll by mutableStateOf(App.settings.hideBarsOnScroll)
     var inAppBrowser by mutableStateOf(App.settings.inAppBrowser)
+    var predictiveBack by mutableStateOf(App.settings.predictiveBack)
     var message by mutableStateOf("")
     var feedFarLeftTab by mutableStateOf(App.settings.feedFarLeftTab)
     var feedLeftTab by mutableStateOf(App.settings.feedLeftTab)
@@ -362,6 +363,16 @@ private fun LazyListScope.displaySettingsItems(
                 title = "滑动时隐藏顶栏和底栏",
                 summary = "向下滑动浏览时自动收起顶栏与底栏，向上滑动恢复",
                 modifier = Modifier.testTag("settings_hide_bars_on_scroll"),
+            )
+            SwitchPreference(
+                checked = state.predictiveBack,
+                onCheckedChange = {
+                    state.predictiveBack = it
+                    App.settings.applyPredictiveBack(it)
+                },
+                title = "预测性返回手势",
+                summary = "关闭后返回不再跟手预览，按普通返回处理",
+                modifier = Modifier.testTag("settings_predictive_back"),
             )
             SwitchPreference(
                 checked = state.inAppBrowser,

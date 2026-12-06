@@ -233,6 +233,10 @@ class Settings(context: Context) {
     var inAppBrowser by mutableStateOf(sp.getBoolean("in_app_browser", true))
         private set
 
+    /** 预测性返回手势：开启后返回手势跟手预览页面，关闭后按普通返回处理。默认开。 */
+    var predictiveBack by mutableStateOf(sp.getBoolean("predictive_back", true))
+        private set
+
     /** 实况图滑动自动播放：开启后进入或滑动到实况图时自动播放一次，结束后仅支持长按重播。默认开。 */
     var livePhotoAutoPlay by mutableStateOf(sp.getBoolean("live_photo_auto_play", true))
         private set
@@ -503,6 +507,11 @@ class Settings(context: Context) {
     fun applyInAppBrowser(value: Boolean) {
         inAppBrowser = value
         sp.edit().putBoolean("in_app_browser", value).apply()
+    }
+
+    fun applyPredictiveBack(value: Boolean) {
+        predictiveBack = value
+        sp.edit().putBoolean("predictive_back", value).apply()
     }
 
 
