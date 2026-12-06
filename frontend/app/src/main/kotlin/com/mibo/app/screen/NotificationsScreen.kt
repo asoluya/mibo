@@ -173,6 +173,15 @@ private class NotificationTabState(private val tab: NotificationTab) {
                 end = true
             }
             loaded = true
+            if (reset) {
+                // 首屏看过就算已看：记下榜首，底栏「消息」红点的通知部分据此消长。
+                val topId = if (tab == NotificationTab.AtWeibo) {
+                    statuses.firstOrNull()?.id
+                } else {
+                    items.firstOrNull()?.id
+                }
+                if (!topId.isNullOrBlank()) App.markNotificationTabSeen(tab, topId)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

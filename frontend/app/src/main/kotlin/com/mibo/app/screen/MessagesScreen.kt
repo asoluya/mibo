@@ -98,6 +98,8 @@ class MessagesTabState {
             page = nextPage + 1
             if (list.isEmpty()) end = true
             loaded = true
+            // 底栏「消息」红点的私信部分跟着这份现成列表走，不再单独打一次接口。
+            App.syncDmUnread(items)
         } catch (t: Throwable) {
             error = t.message ?: "加载失败"
         } finally {
@@ -106,6 +108,17 @@ class MessagesTabState {
         }
     }
 }
+
+/** 会话键：群聊没有 uid，已读记录改用 gid 当键，否则所有群聊会挤在同一条记录里。 */
+internal fun MessageItem.chatKey(): String =
+    if (gid.isNotBlank()) "gid:$gid" else user?.id.orEmpty()
+
+/**
+ * 这条会话有没有没看的新消息：服务端没有已读接口，只能拿「上次点进去时这条会话的
+ * 预览文字」比——服务端 unread 还亮着且预览变了就是新消息（行尾小点与底栏红点同款判定）。
+ */
+internal fun MessageItem.hasUnread(): Boolean =
+    unread > 0 && App.store.chatSeen(chatKey()) != text
 
 @Composable
 fun MessagesScreen(
@@ -165,12 +178,10 @@ fun MessagesScreen(
             }
             itemsIndexed(items, key = { index, item -> "${item.id.ifBlank { item.scheme }}#$index" }) { index, item ->
                 val uid = item.user?.id.orEmpty()
-                // 群聊没有 uid，已读记录改用 gid 当会话键，否则所有群聊会挤在同一条记录里。
-                val chatKey = if (item.gid.isNotBlank()) "gid:${item.gid}" else uid
+                val chatKey = item.chatKey()
                 MessageRow(
                     item = item,
-                    // 服务端没有已读接口，只能拿「上次点进去时这条会话的预览文字」比：文字变了就是新消息。
-                    seen = App.store.chatSeen(chatKey) == item.text,
+                    seen = !item.hasUnread(),
                     modifier = Modifier.testTag("message_row_$index"),
                     // 长按删除整段会话（群聊没有删除接口，不触发）。
                     onLongClick = if (item.gid.isBlank() && uid.isNotBlank()) {

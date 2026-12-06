@@ -488,6 +488,28 @@ class Store(private val context: Context) {
         write("chat-seen.json", o)
     }
 
+    /**
+     * 通知类别名 -> 看过的最新一条通知 id（通知页某类首屏加载成功时记下）。
+     *
+     * 通知接口同样没有未读数，只能拿最新榜首和看过的榜首比：榜首变了就是有没看过的新通知，
+     * 「消息」底栏红点的通知部分按这个判定（与后台轮询服务记榜首的做法一致，但各记各的）。
+     */
+    private fun readNotifSeen(): JSONObject {
+        val f = file("notif-seen.json")
+        if (!f.exists()) return JSONObject()
+        return runCatching { JSONObject(f.readText()) }.getOrDefault(JSONObject())
+    }
+
+    fun notifSeen(tab: String): String = readNotifSeen().optString(tab)
+
+    fun markNotifSeen(tab: String, topId: String) {
+        if (tab.isBlank() || topId.isBlank()) return
+        val o = readNotifSeen()
+        if (o.optString(tab) == topId) return
+        o.put(tab, topId)
+        write("notif-seen.json", o)
+    }
+
     private fun readProfileRenameMap(): JSONObject {
         val f = file("profile-rename.json")
         if (!f.exists()) return JSONObject()

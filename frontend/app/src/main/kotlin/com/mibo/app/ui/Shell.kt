@@ -570,6 +570,12 @@ fun MainShell(nav: NavState) {
         }
     }
     val isTopRoute = rememberIsTopRoute(nav)
+    // 「消息」底栏红点：主壳回到最上层时重算一次（启动、回前台、从聊天/通知等子页读完
+    // 返回都算）；消息列表已加载过就把现成列表交给 App 算私信部分，不多打接口。
+    LaunchedEffect(appResumed, isTopRoute) {
+        if (!appResumed || !isTopRoute) return@LaunchedEffect
+        App.refreshMessageBadge(if (messagesState.loaded) messagesState.items else null)
+    }
     val profileCoverContrast = rememberCoverContrast(
         coverUrl = if (guest) null else profileActiveCover,
         topBarHeight = pageTopInset,
@@ -890,6 +896,7 @@ fun MainShell(nav: NavState) {
                 FloatingBottomBar(
                     tab = tab,
                     guest = guest,
+                    messagesDot = App.hasMessageUnread,
                     onSearch = {
                         if (!feedPanelCovering) {
                             nav.setTab(0)
@@ -2250,6 +2257,7 @@ private fun DropdownItem.toGlassMenuItem(): App.GlassMenuItem = App.GlassMenuIte
 fun FloatingBottomBar(
     tab: Int,
     guest: Boolean,
+    messagesDot: Boolean = false,
     onSearch: () -> Unit,
     onTab: (Int) -> Unit,
 
@@ -2333,6 +2341,7 @@ fun FloatingBottomBar(
                     icon = MiboIcons.MessagesOutline,
                     selectedIcon = MiboIcons.MessagesFilled,
                     label = "消息",
+                    showDot = messagesDot,
                     highlightOverride = swipeHover.value?.let { it == 0 },
                     modifier = Modifier.testTag("bottom_tab_messages"),
                 )
@@ -2464,6 +2473,8 @@ private fun FloatingTabItem(
     icon: ImageVector,
     selectedIcon: ImageVector,
     label: String,
+    // 未读小红点（仅「消息」项用）：叠在图标右上角，不占布局、不改条目尺寸。
+    showDot: Boolean = false,
     // 底栏横滑期间的视觉高亮覆盖（v1.99）：非 null 时图标/tint 按它画，
     // 让用户预知松手会打开哪个；无障碍语义仍用真实的 selected，不受覆盖影响。
     highlightOverride: Boolean? = null,
@@ -2493,12 +2504,23 @@ private fun FloatingTabItem(
         verticalArrangement = Arrangement.Center,
     ) {
         // 底栏只留图标不留文字（用户 2026-11-29 定）；label 只作无障碍描述。
-        Image(
-            imageVector = if (shownSelected) selectedIcon else icon,
-            contentDescription = label,
-            modifier = Modifier.size(26.dp),
-            colorFilter = ColorFilter.tint(tint),
-        )
+        Box {
+            Image(
+                imageVector = if (shownSelected) selectedIcon else icon,
+                contentDescription = label,
+                modifier = Modifier.size(26.dp),
+                colorFilter = ColorFilter.tint(tint),
+            )
+            if (showDot) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .size(8.dp)
+                        .background(colorScheme.error, CircleShape),
+                )
+            }
+        }
     }
 }
 

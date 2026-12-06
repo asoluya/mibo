@@ -17,17 +17,24 @@ import com.mibo.app.data.FeedSnapshotStore
 import com.mibo.app.data.FollowTags
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import com.mibo.app.data.MessageItem
+import com.mibo.app.data.NotificationTab
 import com.mibo.app.data.Repo
 import com.mibo.app.data.Settings
 import com.mibo.app.data.Status
 import com.mibo.app.data.BlockedAuthor
 import com.mibo.app.data.Store
+import com.mibo.app.screen.hasUnread
 import com.mibo.app.data.UpdateInfo
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
 import com.mibo.app.data.WeiboEmojiBitmaps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MiboApplication : Application() {
     override fun onCreate() {
@@ -190,6 +197,90 @@ object App {
 
     fun notifyPublished() {
         feedVersion++
+    }
+
+    /** 「消息」底栏红点：有没看的私信或互动通知时为 true，由 [refreshMessageBadge] 维护。 */
+    var hasMessageUnread by mutableStateOf(false)
+        private set
+
+    private val badgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val badgeGate = AtomicBoolean(false)
+
+    /** 红点要查的互动通知类别（与后台轮询 NotifyPollService 同一组；「发出」是自己发的评论，不算未读）。 */
+    private val badgeTabs = listOf(
+        NotificationTab.Like,
+        NotificationTab.Comment,
+        NotificationTab.AtWeibo,
+        NotificationTab.AtComment,
+    )
+
+    /** 最近一次拉到的各类通知榜首 id；与 [Store.notifSeen] 比，对不上就是有没看过的。 */
+    private val badgeNotifTops = HashMap<NotificationTab, String>()
+    private var badgeDmUnread = false
+
+    /**
+     * 重算「消息」红点（主壳回到最上层时调：启动、回前台、从子页读完返回都走这里）。
+     *
+     * 私信部分：[dmItems] 给了就用现成列表（消息页已加载时），没给才拉第一页——
+     * 客户端通道的分页游标在 Repo 里，列表正用着时不能乱拉第一页把它打乱。
+     * 通知部分逐类拉第一页比榜首；从没记过已看榜首的类先静默记下、不点亮
+     * （与后台轮询首次只记不报的策略一致，免得被历史通知点亮）。
+     * 任一处拉取失败都保留旧结论，不因网络抖动把红点闪没。
+     */
+    fun refreshMessageBadge(dmItems: List<MessageItem>? = null) {
+        if (!isRepoReady() || repo.guest) {
+            hasMessageUnread = false
+            return
+        }
+        if (!badgeGate.compareAndSet(false, true)) return
+        badgeScope.launch {
+            try {
+                if (dmItems != null) {
+                    badgeDmUnread = dmItems.any { it.hasUnread() }
+                } else {
+                    runCatching { repo.messages(1, force = true) }
+                        .getOrNull()
+                        ?.let { fresh -> badgeDmUnread = fresh.any { it.hasUnread() } }
+                }
+                for (tab in badgeTabs) {
+                    val page = runCatching { repo.notifications(tab) }.getOrNull() ?: continue
+                    val topId = page.statuses.firstOrNull()?.id
+                        ?: page.notifications.firstOrNull()?.id
+                        ?: continue
+                    if (topId.isBlank()) continue
+                    badgeNotifTops[tab] = topId
+                    if (store.notifSeen(tab.name).isBlank()) {
+                        store.markNotifSeen(tab.name, topId)
+                    }
+                }
+                publishMessageBadge()
+            } finally {
+                badgeGate.set(false)
+            }
+        }
+    }
+
+    /** 消息页列表加载/刷新完调：用已加载的会话重算私信部分（零额外请求）。 */
+    fun syncDmUnread(items: List<MessageItem>) {
+        badgeDmUnread = items.any { it.hasUnread() }
+        publishMessageBadge()
+    }
+
+    /** 通知页某类首屏看过后调：记下已看榜首并重算红点（零额外请求）。 */
+    fun markNotificationTabSeen(tab: NotificationTab, topId: String) {
+        if (topId.isBlank()) return
+        badgeNotifTops[tab] = topId
+        store.markNotifSeen(tab.name, topId)
+        publishMessageBadge()
+    }
+
+    private fun publishMessageBadge() {
+        val notifUnread = badgeTabs.any { tab ->
+            val top = badgeNotifTops[tab]
+            val seen = store.notifSeen(tab.name)
+            !top.isNullOrBlank() && seen.isNotBlank() && top != seen
+        }
+        hasMessageUnread = badgeDmUnread || notifUnread
     }
 
     fun requestFeedTop(scrollToTop: Boolean = true) {
