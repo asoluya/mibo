@@ -115,7 +115,7 @@ data class UpdateInfo(
  * pre-release，而本项目的日常版本全是 `-pre`，所以自己拉列表按版本号挑最大的一个。
  */
 object Updater {
-    private const val ReleasesUrl = "https://api.github.com/repos/asoluya/mibo/releases?per_page=20"
+    private const val ReleasesUrl = "https://api.github.com/repos/asoluya/mibo/releases?per_page=100"
 
     /** 上一次成功拿到的列表和它的 ETag，见 [fetchReleases]。 */
     private const val CachePrefs = "updater"
