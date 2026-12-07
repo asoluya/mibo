@@ -686,6 +686,22 @@ class Settings(context: Context) {
         return superTopicCheckinDay(containerId) == today
     }
 
+    /** 账号级安全验证最近一次过完的当地日期：签到每日首撞验证时，弹窗文案靠它判断是不是「今日首次」。 */
+    fun captchaSolvedDay(): String =
+        sp.getString("captcha_solved_day", "").orEmpty()
+
+    fun markCaptchaSolvedToday() {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        sp.edit().putString("captcha_solved_day", today).apply()
+    }
+
+    fun isCaptchaSolvedToday(): Boolean {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        return captchaSolvedDay() == today
+    }
+
     /** 浏览过的超话：打开超话页时记录（id/名称/头像），最近在前，最多 24 条。 */
     fun recentSuperTopics(): List<RecentSuperTopic> {
         val raw = sp.getString("recent_super_topics", "").orEmpty()

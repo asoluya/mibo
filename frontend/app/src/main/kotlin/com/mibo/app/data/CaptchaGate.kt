@@ -23,22 +23,31 @@ object CaptchaGate {
     var pendingUrl by mutableStateOf<String?>(null)
         private set
 
+    /** 本次弹窗顶部的说明文案，非空时宿主用它替换默认文案（由调用方经 [await] 传入）。 */
+    var pendingNote by mutableStateOf<String?>(null)
+        private set
+
     /** 弹窗宿主是否已挂载。后台拉数据时没人能过验证，直接跳过。 */
     var uiAttached by mutableStateOf(false)
 
     private var deferred: CompletableDeferred<Boolean>? = null
 
-    /** 挂起当前协程等用户过验证；true = 已过验证（会话已由 UI 层回写），false = 取消/超时/无 UI。 */
-    suspend fun await(url: String): Boolean {
+    /**
+     * 挂起当前协程等用户过验证；true = 已过验证（会话已由 UI 层回写），false = 取消/超时/无 UI。
+     * [note] 非空时作为本次弹窗顶部的说明文案，弹窗关闭后自动清空。
+     */
+    suspend fun await(url: String, note: String? = null): Boolean {
         if (!uiAttached || url.isBlank()) return false
         if (deferred != null) return false
         val mine = CompletableDeferred<Boolean>()
         deferred = mine
         pendingUrl = url
+        pendingNote = note
         val solved = withTimeoutOrNull(AWAIT_TIMEOUT_MS) { mine.await() } ?: false
         if (deferred === mine) {
             deferred = null
             pendingUrl = null
+            pendingNote = null
         }
         return solved
     }
@@ -46,6 +55,7 @@ object CaptchaGate {
     /** UI 层在验证完成（[solved] = true）或用户关闭弹窗（false）时调用。 */
     fun resolve(solved: Boolean) {
         pendingUrl = null
+        pendingNote = null
         val mine = deferred
         deferred = null
         mine?.complete(solved)

@@ -67,7 +67,7 @@ fun CaptchaHost() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                text = "完成验证后将自动继续加载",
+                text = CaptchaGate.pendingNote ?: "完成验证后将自动继续加载",
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

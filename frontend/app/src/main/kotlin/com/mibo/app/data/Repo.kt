@@ -486,6 +486,7 @@ class Repo(private val context: Context, private val store: Store) {
         if (!newHeader.contains("SUB=")) return
         store.updateCookies(table)
         session = active.copy(cookies = table, cookie = newHeader)
+        App.settings.markCaptchaSolvedToday()
         cachedConfig = null
         configCookie = null
         cachedConfigAt = 0L
@@ -2243,7 +2244,11 @@ class Repo(private val context: Context, private val store: Store) {
         // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
         // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
         if (result.needsCaptcha && !captchaTried && result.verifyUrl.isNotBlank()) {
-            val solved = CaptchaGate.await(result.verifyUrl)
+            // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
+            // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
+            val note = if (App.settings.isCaptchaSolvedToday()) null
+                else "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
+            val solved = CaptchaGate.await(result.verifyUrl, note)
             ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
             if (solved) return superTopicCheckin(containerId, captchaTried = true)
         }
