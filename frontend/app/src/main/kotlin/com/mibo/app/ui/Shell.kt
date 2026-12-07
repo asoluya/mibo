@@ -983,6 +983,10 @@ fun MainShell(nav: NavState) {
                                     if (tab != 0) nav.setTab(0)
                                     App.requestFeedTop(scrollToTop = true)
                                 },
+                                onScrollToTop = {
+                                    if (tab != 0) nav.setTab(0)
+                                    App.requestFeedScrollToTop()
+                                },
                             )
                         }
                         ScaledBarDensity(App.settings.barScale) {
@@ -2644,22 +2648,32 @@ private fun ExpandCircleButton(
     }
 }
 
-/** 悬浮刷新圆钮：点按触发回顶刷新，箭头同时转一整圈。 */
+/**
+ * 悬浮刷新圆钮：普通模式点按触发回顶刷新，图标同时转一整圈。
+ * 逆序浏览开启时换成向上箭头（回到顶部）：点按只滑回列表起点、不刷新——
+ * 逆序读法下刷新会把人送去未读起点，回顶是单独的动作，故单开一条只回顶的通道。
+ * 判定只看设置开关本身（[com.mibo.app.data.Settings.reverseBrowse]，状态读取会随开关变化重组）。
+ */
 @Composable
-private fun RefreshCircleButton(onRefresh: () -> Unit) {
+private fun RefreshCircleButton(onRefresh: () -> Unit, onScrollToTop: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rotation = remember { Animatable(0f) }
+    val reverse = App.settings.reverseBrowse
     GlassCircleButton(
-        icon = MiuixIcons.Refresh,
-        contentDescription = "刷新",
+        icon = if (reverse) MiuixIcons.ExpandLess else MiuixIcons.Refresh,
+        contentDescription = if (reverse) "回到顶部" else "刷新",
         onClick = {
-            scope.launch {
-                rotation.snapTo(0f)
-                rotation.animateTo(360f, tween(600))
+            if (reverse) {
+                onScrollToTop()
+            } else {
+                scope.launch {
+                    rotation.snapTo(0f)
+                    rotation.animateTo(360f, tween(600))
+                }
+                onRefresh()
             }
-            onRefresh()
         },
-        iconModifier = Modifier.rotate(rotation.value),
+        iconModifier = if (reverse) Modifier else Modifier.rotate(rotation.value),
         modifier = Modifier.testTag("refresh_fab"),
     )
 }

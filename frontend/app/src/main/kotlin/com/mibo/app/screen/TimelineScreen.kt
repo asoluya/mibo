@@ -851,6 +851,14 @@ fun TimelineScreen(
         }
     }
     LaunchedEffect(Unit) {
+        App.feedScrollTopEvents.collect {
+            // 只回顶不刷新：逆序浏览时悬浮钮变「回到顶部」，滑回列表起点（第 0 条），
+            // 不触发刷新——逆序读法下刷新会把人送去未读起点，回顶是单独的动作。
+            val page = pagerState.currentPage
+            listStates.getOrNull(page)?.glideToTop()
+        }
+    }
+    LaunchedEffect(Unit) {
         App.friendsTopEvents.collect {
             // 自动刷新只针对关注页与特别关注页：当前页正是这两条流之一才回顶刷新，
             // 在推荐等页面时直接忽略。

@@ -174,6 +174,8 @@ object App {
     }
 
     val feedTopEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    /** 只回顶不刷新：逆序浏览开启时悬浮钮的动作（滑回列表起点，不动数据）。 */
+    val feedScrollTopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** 监测新帖专用：只有关注页在看时才回顶刷新，其它页（推荐等）不打扰。 */
     val friendsTopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val detailRefreshEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -285,6 +287,10 @@ object App {
 
     fun requestFeedTop(scrollToTop: Boolean = true) {
         feedTopEvents.tryEmit(scrollToTop)
+    }
+
+    fun requestFeedScrollToTop() {
+        feedScrollTopEvents.tryEmit(Unit)
     }
 
     fun requestFriendsTop() {
