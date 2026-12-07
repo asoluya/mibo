@@ -500,30 +500,31 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         onRepost = { repostComment = it },
                         onReport = { nav.push(Route.Web(commentReportUrl(effectiveMid(), it.id), "投诉")) },
                         onUser = { nav.push(Route.Profile(it.id)) },
+                        onLike = {
+                            val at = comments.indexOfFirst { it.id == comment.id }
+                            if (at < 0) return@CommentCard
+                            val current = comments[at]
+                            if (App.repo.isCommentLikeInFlight(current.id)) return@CommentCard
+                            scope.launch {
+                                // 改之前重新找一遍位置：列表可能刚刷新过。
+                                if (App.repo.isCommentLikeInFlight(current.id)) return@launch
+                                val now = comments.indexOfFirst { it.id == current.id }
+                                if (now < 0) return@launch
+                                comments[now] = current.copy(
+                                    liked = !current.liked,
+                                    likes = (current.likes + if (current.liked) -1 else 1).coerceAtLeast(0),
+                                )
+                                // Comment likes have their own endpoints; api/attitudes/* is statuses only.
+                                runCatching { App.repo.likeComment(current.id, current.liked) }
+                                    .onFailure {
+                                        val back = comments.indexOfFirst { it.id == current.id }
+                                        if (back >= 0) comments[back] = current
+                                        App.toast(it.message ?: "操作失败")
+                                    }
+                            }
+                        },
                         onDeleted = { removeTopComment(it) },
-                    ) {
-                        val at = comments.indexOfFirst { it.id == comment.id }
-                        if (at < 0) return@CommentCard
-                        val current = comments[at]
-                        if (App.repo.isCommentLikeInFlight(current.id)) return@CommentCard
-                        scope.launch {
-                            // 改之前重新找一遍位置：列表可能刚刷新过。
-                            if (App.repo.isCommentLikeInFlight(current.id)) return@launch
-                            val now = comments.indexOfFirst { it.id == current.id }
-                            if (now < 0) return@launch
-                            comments[now] = current.copy(
-                                liked = !current.liked,
-                                likes = (current.likes + if (current.liked) -1 else 1).coerceAtLeast(0),
-                            )
-                            // Comment likes have their own endpoints; api/attitudes/* is statuses only.
-                            runCatching { App.repo.likeComment(current.id, current.liked) }
-                                .onFailure {
-                                    val back = comments.indexOfFirst { it.id == current.id }
-                                    if (back >= 0) comments[back] = current
-                                    App.toast(it.message ?: "操作失败")
-                                }
-                        }
-                    }
+                    )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = scheme.dividerLine.copy(alpha = 0.6f),
