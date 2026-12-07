@@ -115,6 +115,7 @@ import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.components.Avatar
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.ComposerBottomSheet
+import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
 import com.mibo.app.ui.components.LongImageBadge
@@ -145,6 +146,7 @@ import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.Forward
 import top.yukonga.miuix.kmp.icon.extended.More
@@ -192,6 +194,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
     // A link may carry a Base62 mblogid or numeric id; once loaded, prefer the canonical numeric id and mid.
     fun effectiveId(): String = status?.id?.takeIf { it.isNotBlank() } ?: id
     fun effectiveMid(): String = status?.mid?.takeIf { it.isNotBlank() } ?: mid
+
+    /** 顶层评论删除成功后的本地收尾：从评论列表摘除，微博评论数同步减一。 */
+    fun removeTopComment(deleted: Comment) {
+        val at = comments.indexOfFirst { it.id == deleted.id }
+        if (at < 0) return
+        comments.removeAt(at)
+        status?.let { s -> status = s.copy(comments = (s.comments - 1).coerceAtLeast(0)) }
+    }
 
     suspend fun loadComments(reset: Boolean, force: Boolean = false) {
         if (loadingComments) return
@@ -490,6 +500,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         onRepost = { repostComment = it },
                         onReport = { nav.push(Route.Web(commentReportUrl(effectiveMid(), it.id), "投诉")) },
                         onUser = { nav.push(Route.Profile(it.id)) },
+                        onDeleted = { removeTopComment(it) },
                     ) {
                         val at = comments.indexOfFirst { it.id == comment.id }
                         if (at < 0) return@CommentCard
@@ -650,6 +661,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                 if (idx >= 0) comments[idx] = updated
                 if (activeCommentDetail?.id == updated.id) activeCommentDetail = updated
             },
+            onDeleteComment = { removeTopComment(it) },
             onClose = { activeCommentDetail = null },
         )
     }
@@ -918,6 +930,9 @@ private data class CommentMenuEntry(
 /**
  * 评论 ID 那一行右端的三点菜单：复制、转发、投诉、回复，跟官方客户端长按评论给的四项一致。
  * 只读流（本地关注、纯本地模式）没有账号可写，「转发」「回复」变灰不可点，复制和投诉照常。
+ * 评论是当前账号自己发的时末尾多一项「删除」（与微博卡片删自己的微博同一判断口径）：
+ * 先弹确认框，确认后调 [com.mibo.app.data.Repo.deleteComment]，成功才回调 [onDeleted]
+ * 让宿主把这条从本地列表摘掉并修正计数；失败只透传服务端提示，列表不动。
  */
 @Composable
 internal fun CommentMoreButton(
@@ -927,10 +942,17 @@ internal fun CommentMoreButton(
     onRepost: () -> Unit,
     onReport: () -> Unit,
     onReply: () -> Unit,
+    onDeleted: () -> Unit = {},
 ) {
     val scheme = MiuixTheme.colorScheme
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var expanded by remember(comment.id) { mutableStateOf(false) }
+    val mine = !App.repo.guest &&
+        !comment.user?.id.isNullOrBlank() &&
+        comment.user?.id == App.repo.session?.uid
+    var confirmDelete by remember(comment.id) { mutableStateOf(false) }
+    var deleting by remember(comment.id) { mutableStateOf(false) }
 
     fun copyText() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -940,12 +962,17 @@ internal fun CommentMoreButton(
         App.toast("已复制")
     }
 
-    val entries = listOf(
-        CommentMenuEntry("复制", MiuixIcons.Copy, true, ::copyText),
-        CommentMenuEntry("转发", MiuixIcons.Forward, !readOnly, onRepost),
-        CommentMenuEntry("投诉", MiuixIcons.Report, true, onReport),
-        CommentMenuEntry("回复", MiuixIcons.Reply, !readOnly, onReply),
-    )
+    val entries = buildList {
+        add(CommentMenuEntry("复制", MiuixIcons.Copy, true, ::copyText))
+        add(CommentMenuEntry("转发", MiuixIcons.Forward, !readOnly, onRepost))
+        add(CommentMenuEntry("投诉", MiuixIcons.Report, true, onReport))
+        add(CommentMenuEntry("回复", MiuixIcons.Reply, !readOnly, onReply))
+        if (mine) {
+            add(CommentMenuEntry("删除", MiuixIcons.Delete, true) {
+                if (!deleting) confirmDelete = true
+            })
+        }
+    }
     val buttonSize = if (compact) 18.dp else 20.dp
     val iconSize = if (compact) 16.dp else 18.dp
 
@@ -1005,6 +1032,30 @@ internal fun CommentMoreButton(
             }
         }
     }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "删除评论",
+            message = "删除后不可恢复，确定删除这条评论吗？",
+            confirmText = "删除",
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                if (deleting) return@ConfirmDialog
+                deleting = true
+                scope.launch {
+                    runCatching { App.repo.deleteComment(comment.id) }
+                        .onSuccess {
+                            App.toast("已删除")
+                            onDeleted()
+                        }
+                        .onFailure {
+                            App.toast(it.message ?: "删除失败")
+                        }
+                    deleting = false
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1021,6 +1072,8 @@ private fun CommentCard(    comment: Comment,
     onReport: (Comment) -> Unit,
     onUser: (User) -> Unit = {},
     onLike: () -> Unit,
+    /** 顶层评论本体被删除成功后回调宿主（正文页列表摘除 + 微博评论数 -1）。 */
+    onDeleted: (Comment) -> Unit = {},
 ) {
     val scheme = MiuixTheme.colorScheme
     // 楼中楼、引用回复这些嵌套块的底色：平铺后用卡片白，不然看不出还是一个独立的块。
@@ -1073,6 +1126,13 @@ private fun CommentCard(    comment: Comment,
         replyTotal += 1
         val at = replies.indexOfFirst { it.id == reply.id }
         if (at >= 0) replies[at] = reply else replies.add(0, reply)
+    }
+
+    /** 楼中楼回复删除成功：从本地列表摘除并把总数减一（与 showNewReply 的 +1 对称）。 */
+    fun deleteReply(reply: Comment) {
+        val at = replies.indexOfFirst { it.id == reply.id }
+        if (at >= 0) replies.removeAt(at)
+        replyTotal = (replyTotal - 1).coerceAtLeast(0)
     }
 
     fun likeReply(reply: Comment) {
@@ -1185,6 +1245,7 @@ private fun CommentCard(    comment: Comment,
                         onRepost = { onRepost(comment) },
                         onReport = { onReport(comment) },
                         onReply = { replyTarget = comment },
+                        onDeleted = { onDeleted(comment) },
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -1246,6 +1307,7 @@ private fun CommentCard(    comment: Comment,
                                 onRepost = onRepost,
                                 onReport = onReport,
                                 onUser = onUser,
+                                onDeleted = ::deleteReply,
                             )
                         }
                         when {
@@ -1389,6 +1451,8 @@ internal fun ReplyRow(
     onRepost: (Comment) -> Unit = {},
     onReport: (Comment) -> Unit = {},
     onUser: (User) -> Unit = {},
+    /** 这条回复被删除成功后回调宿主摘除本地行并修正计数。 */
+    onDeleted: (Comment) -> Unit = {},
 ) {
     val scheme = MiuixTheme.colorScheme
     val avatarSize = if (compact) 22.dp else 36.dp
@@ -1446,6 +1510,7 @@ internal fun ReplyRow(
                         onRepost = { onRepost(reply) },
                         onReport = { onReport(reply) },
                         onReply = onReply,
+                        onDeleted = { onDeleted(reply) },
                     )
                 }
             }

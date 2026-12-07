@@ -130,6 +130,8 @@ internal fun CommentDetailOverlay(
     onReport: (Comment) -> Unit,
     onUser: (User) -> Unit,
     onSyncComment: (Comment) -> Unit,
+    /** 根评论被删除成功后回调宿主（正文页列表摘除 + 评论数 -1）；本层随后自行关闭。 */
+    onDeleteComment: (Comment) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -162,6 +164,7 @@ internal fun CommentDetailOverlay(
             onReport = onReport,
             onUser = onUser,
             onSyncComment = onSyncComment,
+            onDeleteComment = onDeleteComment,
             onClose = onClose,
         )
     }
@@ -179,6 +182,7 @@ private fun CommentDetailSheetContent(
     onReport: (Comment) -> Unit,
     onUser: (User) -> Unit,
     onSyncComment: (Comment) -> Unit,
+    onDeleteComment: (Comment) -> Unit,
     onClose: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -302,6 +306,13 @@ private fun CommentDetailSheetContent(
         }
     }
 
+    /** 楼中楼回复删除成功：从本地列表摘除并把总数减一。 */
+    fun deleteSubReply(target: Comment) {
+        val idx = rawReplies.indexOfFirst { it.id == target.id }
+        if (idx >= 0) rawReplies.removeAt(idx)
+        replyTotal = (replyTotal - 1).coerceAtLeast(0)
+    }
+
     fun toggleSubLike(target: Comment) {
         val idx = rawReplies.indexOfFirst { it.id == target.id }
         if (idx < 0) return
@@ -408,6 +419,10 @@ private fun CommentDetailSheetContent(
                                             onRepost = { onRepost(rootComment) },
                                             onReport = { onReport(rootComment) },
                                             onReply = { replyTarget = rootComment },
+                                            onDeleted = {
+                                                onDeleteComment(rootComment)
+                                                onClose()
+                                            },
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -549,6 +564,7 @@ private fun CommentDetailSheetContent(
                                             onRepost = onRepost,
                                             onReport = onReport,
                                             onUser = onUser,
+                                            onDeleted = ::deleteSubReply,
                                         )
                                     }
                                 }

@@ -3629,6 +3629,22 @@ class Repo(private val context: Context, private val store: Store) {
             ?: throw ApiException("回复失败")
     }
 
+    /**
+     * 删除自己发出的一条评论（顶层评论与楼中楼回复共用，[cid] 即评论 id）。
+     * 客户端通道走容器协议 `comments/destroy`（cid），与 comments/create、comments/reply 同族；
+     * 网页通道走 m 站 `api/comments/delete`（cid，postJson 自动带 st）。
+     * 删完清缓存，免得正文重进时还从缓存里读到这条评论。
+     */
+    suspend fun deleteComment(cid: String): Boolean {
+        if (isClientChannel()) {
+            containerPost("comments/destroy", form = mapOf("cid" to cid))
+        } else {
+            postOk("https://m.weibo.cn/api/comments/delete", mapOf("cid" to cid))
+        }
+        App.cache.clear()
+        return true
+    }
+
     suspend fun repost(
         id: String,
         mid: String,
