@@ -2660,7 +2660,7 @@ private fun RefreshCircleButton(onRefresh: () -> Unit, onScrollToTop: () -> Unit
     val rotation = remember { Animatable(0f) }
     val reverse = App.settings.reverseBrowse
     GlassCircleButton(
-        icon = if (reverse) MiuixIcons.ExpandLess else MiuixIcons.Refresh,
+        icon = if (reverse) MiboIcons.ArrowUp else MiuixIcons.Refresh,
         contentDescription = if (reverse) "回到顶部" else "刷新",
         onClick = {
             if (reverse) {

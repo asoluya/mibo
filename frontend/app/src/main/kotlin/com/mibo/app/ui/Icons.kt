@@ -505,6 +505,31 @@ object MiboIcons {
 
     val Check: ImageVector get() = MiuixIcons.Ok
 
+    /** 回到顶部：实心向上箭头（Material ArrowUpward 同款路径，带箭杆；Miuix 图标集无对应的独立向上箭头，故自绘）。 */
+    val ArrowUp: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ArrowUp",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(4f, 12f)
+                lineToRelative(1.41f, 1.41f)
+                lineTo(11f, 7.83f)
+                verticalLineTo(20f)
+                horizontalLineToRelative(2f)
+                verticalLineTo(7.83f)
+                lineToRelative(5.58f, 5.59f)
+                lineTo(20f, 12f)
+                lineToRelative(-8f, -8f)
+                lineToRelative(-8f, 8f)
+                close()
+            }
+        }.build()
+    }
+
     /** 网页查看：地球经纬线轮廓，外径与多线视觉字重对齐 COUI Regular 顶栏图标。 */
     val Globe: ImageVector by lazy {
         ImageVector.Builder(
