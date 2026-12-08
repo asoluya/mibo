@@ -8,6 +8,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -205,6 +206,16 @@ object App {
     var hasMessageUnread by mutableStateOf(false)
         private set
 
+    /**
+     * 通知四类（赞/评论/@微博/@评论）各自有没有没看过的，与 [publishMessageBadge]
+     * 同一份判定，供消息页「通知」入口与通知页分类读；没有具体计数，只有布尔。
+     */
+    val notifTabUnread = mutableStateMapOf<NotificationTab, Boolean>()
+
+    /** 通知里任一类有没看过的（消息页「通知」入口行红点用；私信未读不算在这里）。 */
+    var hasNotifUnread by mutableStateOf(false)
+        private set
+
     private val badgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val badgeGate = AtomicBoolean(false)
 
@@ -232,6 +243,8 @@ object App {
     fun refreshMessageBadge(dmItems: List<MessageItem>? = null) {
         if (!isRepoReady() || repo.guest) {
             hasMessageUnread = false
+            hasNotifUnread = false
+            notifTabUnread.clear()
             return
         }
         if (!badgeGate.compareAndSet(false, true)) return
@@ -277,11 +290,16 @@ object App {
     }
 
     private fun publishMessageBadge() {
-        val notifUnread = badgeTabs.any { tab ->
+        // 逐类判定与原聚合判定同一公式，顺手把每类结论写进 notifTabUnread 供分类红点读。
+        var notifUnread = false
+        for (tab in badgeTabs) {
             val top = badgeNotifTops[tab]
             val seen = store.notifSeen(tab.name)
-            !top.isNullOrBlank() && seen.isNotBlank() && top != seen
+            val unread = !top.isNullOrBlank() && seen.isNotBlank() && top != seen
+            notifTabUnread[tab] = unread
+            if (unread) notifUnread = true
         }
+        hasNotifUnread = notifUnread
         hasMessageUnread = badgeDmUnread || notifUnread
     }
 
