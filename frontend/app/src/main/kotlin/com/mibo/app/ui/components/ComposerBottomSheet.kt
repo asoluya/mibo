@@ -100,7 +100,6 @@ import com.mibo.app.App
 import com.mibo.app.data.ComposerTrigger
 import com.mibo.app.data.FallbackWeiboEmojiSections
 import com.mibo.app.data.FollowGroup
-import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.TopicSuggestion
 import com.mibo.app.data.User
 import com.mibo.app.data.WeiboEmoji
@@ -126,6 +125,7 @@ import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.CancellationException
@@ -469,11 +469,9 @@ fun ComposerBottomSheet(
             if (showVisibility) {
                 VisibilityPill(visibility = visibility) {
                     if (!submitting) {
-                        ProbeLog.appendText("vis_probe", "01 pill_click source=composer")
                         input.clearFocus()
                         focusManager.clearFocus()
                         visibilityDialog = true
-                        ProbeLog.appendText("vis_probe", "02 pill_flag_set source=composer")
                     }
                 }
             }
@@ -707,78 +705,60 @@ fun VisibilityPill(
     }
 }
 
-/**
- * 可见范围对话框闪退探针（2026-12-08 加，定案后连同各调用点一并删除）：
- * 在组合关键位置落一条 ProbeLog；remember 保证同一组合实例只落一次，
- * appendText 同步落盘，闪退后读日志中最后一个 vis_probe 点，其后一步即真凶。
- */
-@Composable
-private fun VisProbeMark(tag: String) {
-    remember {
-        ProbeLog.appendText("vis_probe", tag)
-        0
-    }
-}
-
 @Composable
 fun VisibilityPickerDialog(
     selected: WeiboVisibility,
     onPick: (WeiboVisibility) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    VisProbeMark("03 dialog_compose_begin selected=$selected guest=${App.repo.guest}")
     val scheme = MiuixTheme.colorScheme
     val rowShape = remember { RoundedCornerShape(14.dp) }
+    // 探针定案（2026-12-08）：点开必闪退，死点在对话框内容组合里第一行选项进入
+    // 组合之前——内容 lambda 已开始、分组已加载，唯独首行自身的第一条语句没跑到。
+    // 这一段里只剩两件依赖组合上下文的事：给首行求图标（符号图标转 ImageVector）
+    // 和行内读 MiuixTheme.colorScheme。两件都提前到对话框本层组合里做完（与底部
+    // 「公开」pill 同一组合上下文，pill 一直正常），结果当普通参数传进内容，
+    // 内容组合里不再做这两件事。
+    val fixedOptionIcons = remember {
+        WeiboVisibility.entries.map { option -> option to visibilityIcon(option) }
+    }
+    val groupRowIcon = remember { MiuixIcons.GridView }
+    val selectedRowIcon = remember { MiuixIcons.Ok }
     val isGuest = App.repo.guest
     var groups by remember { mutableStateOf<List<FollowGroup>>(emptyList()) }
     var groupsLoading by remember { mutableStateOf(!isGuest) }
     var groupsError by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    // 开关改成与全应用其他 OverlayDialog 一致的自管理式：挂载后自己翻开，
+    // 开关用与全应用其他 OverlayDialog 一致的自管理式：挂载后自己翻开，
     // 关闭动画走完（onDismissFinished）再把选择结果递给调用方，并补上其他
-    // 对话框都传的 outsideMargin。此前这里是全应用唯一由外部 show 直接驱动、
-    // 且常驻组合的 OverlayDialog；Miuix 0.9.5-rc05 重写了对话框内部实现
-    // （DialogContentLayout 自带可见性状态机）之后，这个写法一点开就闪退，
-    // 其余对话框（删除评论确认框、更新框、资料框等）都是自管理式且正常。
+    // 对话框都传的 outsideMargin。（此前是全应用唯一由外部 show 直接驱动、
+    // 且常驻组合的 OverlayDialog；改自管理后真机仍闪退，才有了上面的探针定案。）
     var show by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<WeiboVisibility?>(null) }
     var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        ProbeLog.appendText("vis_probe", "05 show_flip_effect")
-        show = true
-    }
-    LaunchedEffect(show) {
-        ProbeLog.appendText("vis_probe", "17 show_state=$show")
-    }
+    LaunchedEffect(Unit) { show = true }
 
     LaunchedEffect(isGuest, reloadNonce) {
-        ProbeLog.appendText("vis_probe", "11 groups_effect_start guest=$isGuest nonce=$reloadNonce")
         if (isGuest) {
             groups = emptyList()
             groupsLoading = false
             groupsError = false
-            ProbeLog.appendText("vis_probe", "12 groups_skipped_guest")
             return@LaunchedEffect
         }
         groupsLoading = true
         groupsError = false
         try {
             groups = App.repo.followGroups(force = reloadNonce > 0)
-            ProbeLog.appendText("vis_probe", "13 groups_loaded n=${groups.size}")
         } catch (e: CancellationException) {
-            ProbeLog.appendText("vis_probe", "14 groups_cancelled")
             throw e
-        } catch (e: Throwable) {
-            ProbeLog.appendText("vis_probe", "15 groups_error ${e.javaClass.name}: ${e.message}")
+        } catch (_: Throwable) {
             groupsError = true
         } finally {
             groupsLoading = false
-            ProbeLog.appendText("vis_probe", "16 groups_effect_end")
         }
     }
 
-    VisProbeMark("04 overlay_call")
     OverlayDialog(
         show = show,
         title = "谁可以看",
@@ -792,7 +772,6 @@ fun VisibilityPickerDialog(
             }
         },
     ) {
-        VisProbeMark("06 content_begin")
         Column(
             Modifier
                 .fillMaxWidth()
@@ -800,23 +779,22 @@ fun VisibilityPickerDialog(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            VisProbeMark("07 rows_begin")
-            WeiboVisibility.entries.forEach { option ->
+            fixedOptionIcons.forEach { (option, icon) ->
                 VisibilityOptionRow(
-                    icon = visibilityIcon(option),
+                    icon = icon,
                     label = option.label,
                     summary = option.summary,
                     selected = option == selected,
                     rowShape = rowShape,
+                    scheme = scheme,
+                    selectedIcon = selectedRowIcon,
                     onClick = {
                         picked = option
                         show = false
                     },
                 )
             }
-            VisProbeMark("08 rows_done")
             if (!isGuest) {
-                VisProbeMark("09 groups_section_begin")
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     color = scheme.dividerLine,
@@ -855,11 +833,13 @@ fun VisibilityPickerDialog(
                         val option = WeiboVisibility.Group(listId = group.gid, groupName = group.title)
                         val isSelected = selected is WeiboVisibility.Group && selected.listId == group.gid
                         VisibilityOptionRow(
-                            icon = MiuixIcons.GridView,
+                            icon = groupRowIcon,
                             label = group.title,
                             summary = option.summary,
                             selected = isSelected,
                             rowShape = rowShape,
+                            scheme = scheme,
+                            selectedIcon = selectedRowIcon,
                             onClick = {
                                 picked = option
                                 show = false
@@ -868,7 +848,6 @@ fun VisibilityPickerDialog(
                     }
                 }
             }
-            VisProbeMark("10 content_compose_done")
         }
     }
 }
@@ -880,10 +859,10 @@ private fun VisibilityOptionRow(
     summary: String,
     selected: Boolean,
     rowShape: Shape,
+    scheme: Colors,
+    selectedIcon: ImageVector,
     onClick: () -> Unit,
 ) {
-    val scheme = MiuixTheme.colorScheme
-    VisProbeMark("row_begin label=$label selected=$selected")
     Row(
         Modifier
             .fillMaxWidth()
@@ -915,14 +894,13 @@ private fun VisibilityOptionRow(
         }
         if (selected) {
             Icon(
-                imageVector = MiuixIcons.Ok,
+                imageVector = selectedIcon,
                 contentDescription = "已选择",
                 modifier = Modifier.size(20.dp),
                 tint = scheme.primary,
             )
         }
     }
-    VisProbeMark("row_end label=$label")
 }
 
 @Composable
