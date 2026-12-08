@@ -202,12 +202,35 @@ class ComposerInputState internal constructor(initialText: String) {
 fun rememberComposerInputState(initialText: String = ""): ComposerInputState =
     remember { ComposerInputState(initialText) }
 
+/**
+ * 编辑层草稿暂存（仅内存、按目标 key）：输入状态只活在编辑层的 remember 里，层一旦离开组合就没了，
+ * 所以误触关闭后同一目标重开要靠这里恢复。发送成功或点 ✕ 明确放弃时清除；key 由调用点按目标 id
+ * 给出，不同目标互不串草稿。
+ */
+internal object ComposerDraftStore {
+    private val drafts = HashMap<String, String>()
+
+    @Synchronized
+    fun get(key: String): String? = drafts[key]
+
+    @Synchronized
+    fun put(key: String, text: String) {
+        if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
+    }
+
+    @Synchronized
+    fun clear(key: String) {
+        drafts.remove(key)
+    }
+}
+
 @Composable
 fun ComposerBottomSheet(
     title: String,
     hint: String,
     submitText: String = "发布",
     initialText: String = "",
+    draftKey: String? = null,
     allowEmpty: Boolean = false,
     showVisibility: Boolean = false,
     maxLength: Int = 500,
@@ -217,7 +240,12 @@ fun ComposerBottomSheet(
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val input = rememberComposerInputState(initialText)
+    val restoredDraft = remember(draftKey) { draftKey?.let { ComposerDraftStore.get(it) } }
+    val input = rememberComposerInputState(restoredDraft ?: initialText)
+
+    LaunchedEffect(input.text) {
+        if (draftKey != null) ComposerDraftStore.put(draftKey, input.text)
+    }
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var emojiPanel by remember { mutableStateOf(false) }
     var visibility by remember { mutableStateOf<WeiboVisibility>(WeiboVisibility.Public) }
@@ -306,7 +334,13 @@ fun ComposerBottomSheet(
                 .heightIn(min = ComposerPanel.ToolbarHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CloseCapsule(onClick = { if (!submitting) leave(onDismiss) })
+            CloseCapsule(onClick = {
+                if (!submitting) {
+                    // ✕ 是明确放弃：草稿一并清掉；点层外/返回键关掉属误触，草稿保留待重开恢复。
+                    if (draftKey != null) ComposerDraftStore.clear(draftKey)
+                    leave(onDismiss)
+                }
+            })
             Text(
                 text = title,
                 style = MiuixTheme.textStyles.body1,
@@ -452,7 +486,10 @@ fun ComposerBottomSheet(
                 scope.launch {
                     val ok = onSubmit(input.text.trim(), images, visibility)
                     submitting = false
-                    if (ok) leave(onDismiss)
+                    if (ok) {
+                        if (draftKey != null) ComposerDraftStore.clear(draftKey)
+                        leave(onDismiss)
+                    }
                 }
             },
         )
@@ -1399,6 +1436,7 @@ fun RepostComposerHost() {
         hint = "说点什么",
         submitText = "转发",
         allowEmpty = true,
+        draftKey = "repost:${target.id}",
         showVisibility = true,
         maxImages = 1,
         onDismiss = { App.dismissRepost() },
@@ -1429,6 +1467,7 @@ fun CommentComposerHost() {
         title = "评论",
         hint = "写评论",
         submitText = "发布",
+        draftKey = "comment:${target.id}",
         maxImages = 1,
         onDismiss = { App.dismissComment() },
         onSubmit = { text, images, _ ->

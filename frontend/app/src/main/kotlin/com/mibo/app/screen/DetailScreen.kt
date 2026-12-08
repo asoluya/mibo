@@ -676,6 +676,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     hint = "说点什么",
                     submitText = "转发",
                     allowEmpty = true,
+                    draftKey = if (quoting != null) "repost:$id:${quoting.id}" else "repost:$id",
                     // 评论的「转发」= 转发这条微博并把该评论引用在正文里，跟官方客户端一致。
                     initialText = quoting?.let {
                         "//@${it.user?.name.orEmpty()}：${stripHtml(it.textHtml)}"
@@ -713,6 +714,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     title = "评论",
                     hint = "写评论",
                     submitText = "发布",
+                    draftKey = "comment:$id",
                     maxImages = 1,
                     onDismiss = { commentDialog = false },
                     onSubmit = { text, images, _ ->
@@ -1356,6 +1358,7 @@ private fun CommentCard(    comment: Comment,
             title = "回复 @${target.user?.name.orEmpty()}",
             hint = "写回复",
             submitText = "回复",
+            draftKey = "reply:${target.id}",
             maxImages = 1,
             onDismiss = { replyTarget = null },
             onSubmit = { text, images, _ ->

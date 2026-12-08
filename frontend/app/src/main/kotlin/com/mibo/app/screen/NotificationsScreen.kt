@@ -425,6 +425,7 @@ fun NotificationsScreen(
                 title = "回复 @${target.user?.name.orEmpty()}",
                 hint = "写回复",
                 submitText = "回复",
+                draftKey = "reply:${target.commentId}",
                 maxImages = 1,
                 onDismiss = { replyTarget = null },
                 onSubmit = { text, images, _ ->
