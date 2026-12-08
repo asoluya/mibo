@@ -239,11 +239,7 @@ fun MessagesScreen(
     }
 }
 
-/**
- * 消息页顶部固定的「通知」入口行（原底栏「消息」弹窗里的通知项移到这里）。
- * 通知任一类有没看过的时行尾亮红点（与底栏「消息」红点同款 8dp error 色），
- * 点进去看过后由 App.markNotificationTabSeen 的既有已读逻辑自动熄灭。
- */
+/** 消息页顶部固定的「通知」入口行（原底栏「消息」弹窗里的通知项移到这里）。 */
 @Composable
 private fun NotificationEntryRow(onClick: () -> Unit) {
     val scheme = MiuixTheme.colorScheme
@@ -270,14 +266,6 @@ private fun NotificationEntryRow(onClick: () -> Unit) {
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
         )
-        if (App.hasNotifUnread) {
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .background(scheme.error, CircleShape),
-            )
-        }
     }
 }
 
