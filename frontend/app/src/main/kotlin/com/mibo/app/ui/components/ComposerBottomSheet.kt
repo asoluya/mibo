@@ -100,6 +100,7 @@ import com.mibo.app.App
 import com.mibo.app.data.ComposerTrigger
 import com.mibo.app.data.FallbackWeiboEmojiSections
 import com.mibo.app.data.FollowGroup
+import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.TopicSuggestion
 import com.mibo.app.data.User
 import com.mibo.app.data.WeiboEmoji
@@ -468,6 +469,7 @@ fun ComposerBottomSheet(
             Spacer(Modifier.weight(1f))
             if (showVisibility) {
                 VisibilityPill(visibility = visibility) {
+                    ProbeLog.appendText("vis_probe", "01 pill_click source=composer")
                     if (!submitting) {
                         input.clearFocus()
                         focusManager.clearFocus()
@@ -711,6 +713,11 @@ fun VisibilityPickerDialog(
     onPick: (WeiboVisibility) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 探针：与 crash_stack 段对照的入口标记，同一组合实例只落一次。
+    remember {
+        ProbeLog.appendText("vis_probe", "03 dialog_compose_begin selected=$selected guest=${App.repo.guest}")
+        Unit
+    }
     val scheme = MiuixTheme.colorScheme
     val rowShape = remember { RoundedCornerShape(14.dp) }
     // 探针定案（2026-12-08）：点开必闪退，死点在对话框内容组合里第一行选项进入
