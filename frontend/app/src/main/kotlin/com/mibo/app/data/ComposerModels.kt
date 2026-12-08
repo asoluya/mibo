@@ -48,13 +48,13 @@ sealed interface WeiboVisibility {
     }
 
     companion object {
-        val entries: List<WeiboVisibility> = listOf(
-            Public,
-            Fans,
-            Circle,
-            CloseFriends,
-            Self,
-        )
+        // 必须是计算属性、不能是初始化求值的 val：val 会在 companion 的 <clinit> 里
+        // 把五个 data object 的 INSTANCE 引用一次性冻结进列表，类初始化时序异常时
+        // 会冻进一个 null，且冻结后整个进程内不变——可见范围对话框每次打开都对
+        // 这个 null 读 label 而闪退（2026-12-08 #314/#316 两轮堆栈定案）。
+        // 改成每次访问现取单例：对话框打开时五个类早已初始化完毕，不可能拿到 null。
+        val entries: List<WeiboVisibility>
+            get() = listOf(Public, Fans, Circle, CloseFriends, Self)
     }
 }
 
