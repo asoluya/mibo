@@ -389,15 +389,16 @@ fun PublishScreen(nav: NavState, draft: String) {
         )
     }
 
-    VisibilityPickerDialog(
-        show = visibilityDialog,
-        selected = visibility,
-        onPick = {
-            visibility = it
-            visibilityDialog = false
-        },
-        onDismiss = { visibilityDialog = false },
-    )
+    if (visibilityDialog) {
+        VisibilityPickerDialog(
+            selected = visibility,
+            onPick = {
+                visibility = it
+                visibilityDialog = false
+            },
+            onDismiss = { visibilityDialog = false },
+        )
+    }
 }
 
 private fun formatVideoDuration(ms: Long): String {

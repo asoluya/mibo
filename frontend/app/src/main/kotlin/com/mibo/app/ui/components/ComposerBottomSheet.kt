@@ -458,19 +458,20 @@ fun ComposerBottomSheet(
         )
     }
 
-    VisibilityPickerDialog(
-        show = visibilityDialog,
-        selected = visibility,
-        onPick = {
-            visibility = it
-            visibilityDialog = false
-            if (!emojiPanel) input.focus()
-        },
-        onDismiss = {
-            visibilityDialog = false
-            if (!emojiPanel) input.focus()
-        },
-    )
+    if (visibilityDialog) {
+        VisibilityPickerDialog(
+            selected = visibility,
+            onPick = {
+                visibility = it
+                visibilityDialog = false
+                if (!emojiPanel) input.focus()
+            },
+            onDismiss = {
+                visibilityDialog = false
+                if (!emojiPanel) input.focus()
+            },
+        )
+    }
 }
 
 @Composable
@@ -668,7 +669,6 @@ fun VisibilityPill(
 
 @Composable
 fun VisibilityPickerDialog(
-    show: Boolean,
     selected: WeiboVisibility,
     onPick: (WeiboVisibility) -> Unit,
     onDismiss: () -> Unit,
@@ -681,13 +681,22 @@ fun VisibilityPickerDialog(
     var groupsError by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(show, isGuest, reloadNonce) {
-        if (!show || isGuest) {
-            if (isGuest) {
-                groups = emptyList()
-                groupsLoading = false
-                groupsError = false
-            }
+    // 开关改成与全应用其他 OverlayDialog 一致的自管理式：挂载后自己翻开，
+    // 关闭动画走完（onDismissFinished）再把选择结果递给调用方，并补上其他
+    // 对话框都传的 outsideMargin。此前这里是全应用唯一由外部 show 直接驱动、
+    // 且常驻组合的 OverlayDialog；Miuix 0.9.5-rc05 重写了对话框内部实现
+    // （DialogContentLayout 自带可见性状态机）之后，这个写法一点开就闪退，
+    // 其余对话框（删除评论确认框、更新框、资料框等）都是自管理式且正常。
+    var show by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<WeiboVisibility?>(null) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { show = true }
+
+    LaunchedEffect(isGuest, reloadNonce) {
+        if (isGuest) {
+            groups = emptyList()
+            groupsLoading = false
+            groupsError = false
             return@LaunchedEffect
         }
         groupsLoading = true
@@ -703,7 +712,19 @@ fun VisibilityPickerDialog(
         }
     }
 
-    OverlayDialog(show = show, title = "谁可以看", onDismissRequest = onDismiss) {
+    OverlayDialog(
+        show = show,
+        title = "谁可以看",
+        outsideMargin = DpSize(16.dp, 8.dp),
+        onDismissRequest = { show = false },
+        onDismissFinished = {
+            if (!settled) {
+                settled = true
+                val value = picked
+                if (value != null) onPick(value) else onDismiss()
+            }
+        },
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -718,7 +739,10 @@ fun VisibilityPickerDialog(
                     summary = option.summary,
                     selected = option == selected,
                     rowShape = rowShape,
-                    onClick = { onPick(option) },
+                    onClick = {
+                        picked = option
+                        show = false
+                    },
                 )
             }
             if (!isGuest) {
@@ -765,7 +789,10 @@ fun VisibilityPickerDialog(
                             summary = option.summary,
                             selected = isSelected,
                             rowShape = rowShape,
-                            onClick = { onPick(option) },
+                            onClick = {
+                                picked = option
+                                show = false
+                            },
                         )
                     }
                 }
