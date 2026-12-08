@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mibo.app.App
 import androidx.compose.runtime.LaunchedEffect
-import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.WeiboVisibility
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -347,7 +346,6 @@ fun PublishScreen(nav: NavState, draft: String) {
                 ActionIcon(MiboIcons.Topic, "", onClick = { insertAtSelection("##", cursorBack = 1) })
                 Spacer(Modifier.weight(1f))
                 VisibilityPill(visibility = visibility) {
-                    ProbeLog.appendText("vis_probe", "01 pill_click source=publish")
                     visibilityDialog = true
                 }
                 Spacer(Modifier.width(8.dp))

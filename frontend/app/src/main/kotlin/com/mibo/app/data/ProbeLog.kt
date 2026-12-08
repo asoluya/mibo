@@ -16,26 +16,35 @@ internal object ProbeLog {
      * 只有带探针/需要导日志调试的版本才在本轮改包里改成 true。
      * 隐藏只是不显示入口，日志照常落盘。
      */
-    const val ENTRY_VISIBLE: Boolean = true
+    const val ENTRY_VISIBLE: Boolean = false
 
     private const val MAX_BYTES = 180_000
     private val lock = Any()
 
     private fun file(): File = File(App.context.filesDir, "livephoto_probe.txt")
 
+    // crash_stack 单独落盘（2026-12-08 防抹改动，保留）：此前与其它段共用一个
+    // 180KB 文件，write() 超限时整文件清空再写——正常刷几页超话大 JSON 就能顶满，
+    // 下一次写入会把 crash_stack 一并抹掉。单独文件后不再受清空逻辑影响。
+    private fun crashFile(): File = File(App.context.filesDir, "crash_stack.txt")
+
     fun append(section: String, json: JSONObject?) {
         runCatching {
             val body = if (json == null) "<null>" else redact(json).toString(2)
-            write("==== $section ====\n$body\n")
+            write(section, "==== $section ====\n$body\n")
         }
     }
 
     fun appendText(section: String, body: String) {
-        runCatching { write("==== $section ====\n$body\n") }
+        runCatching { write(section, "==== $section ====\n$body\n") }
     }
 
-    private fun write(text: String) {
+    private fun write(section: String, text: String) {
         synchronized(lock) {
+            if (section == "crash_stack") {
+                crashFile().appendText(text)
+                return
+            }
             val f = file()
             if (f.exists() && f.length() > MAX_BYTES) f.writeText("")
             f.appendText(text)
@@ -43,7 +52,8 @@ internal object ProbeLog {
     }
 
     fun read(): String = runCatching {
-        file().takeIf { it.exists() }?.readText().orEmpty()
+        file().takeIf { it.exists() }?.readText().orEmpty() +
+            crashFile().takeIf { it.exists() }?.readText().orEmpty()
     }.getOrDefault("")
 
     private fun redactValue(key: String, value: Any?): Any? {

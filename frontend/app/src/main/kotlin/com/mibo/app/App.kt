@@ -18,7 +18,6 @@ import com.mibo.app.data.FollowTags
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import com.mibo.app.data.MessageItem
-import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.NotificationTab
 import com.mibo.app.data.Repo
 import com.mibo.app.data.Settings
@@ -35,40 +34,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.PrintWriter
-import java.io.StringWriter
 import java.util.concurrent.atomic.AtomicBoolean
-
-/**
- * 探针版全局未捕获异常处理器（2026-12-08 可见范围对话框闪退定案用）：
- * 崩溃退出前先把 throwable 的完整堆栈（异常类名、message、全部帧、cause 链）
- * 经 ProbeLog 同步落盘到 crash_stack 段，再链回原默认处理器让进程照常崩溃，
- * 不吞异常、不改崩溃行为。定案后随探针一并剥除。
- */
-object CrashProbe {
-    private var installed = false
-
-    fun install() {
-        if (installed) return
-        installed = true
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
-                val trace = StringWriter().also { sw -> error.printStackTrace(PrintWriter(sw)) }.toString()
-                ProbeLog.appendText(
-                    "crash_stack",
-                    "time=${System.currentTimeMillis()} thread=${thread.name}\n$trace",
-                )
-            }
-            previous?.uncaughtException(thread, error)
-        }
-    }
-}
 
 class MiboApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        CrashProbe.install()
         App.init(this)
         WeiboEmojiBitmaps.attach(this)
         // 表情表先有内置的一整份，这里只是顺手把接口里的新表情补进来；失败就继续用内置表。
