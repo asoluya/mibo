@@ -2040,20 +2040,19 @@ private val FullTextAnchorHrefRegex = Regex(
 /**
  * 评论的 IP 属地。各通道字段不一：H5/网页版形态的评论把属地放在 `source` 里
  * （值形如「来自河北」，不是设备名）；客户端形态可能给 `region_name` / `ip_location`。
- * `source` 是设备名（「iPhone客户端」之类）时不能当属地用，所以只认「来自<短地名>」形态。
+ * `source` 是设备名（「iPhone客户端」之类）时不能当属地用，所以只认短地名形态：
+ * 「来自<短地名>」，以及服务端后来改给的裸地名（形如「重庆」），同一套守卫判定。
  * 候选都没命中时落一条一次性探针到实验数据，下次导出就能确认该通道的真实字段。
  */
 private fun commentLocationOf(o: JSONObject): String {
     val region = o.str("region_name").ifBlank { o.str("ip_location") }
     if (region.isNotBlank()) return region.removePrefix("发布于").trim()
     val source = stripHtml(o.str("source")).trim()
-    if (source.startsWith("来自")) {
-        val place = source.removePrefix("来自").trim()
-        if (place.isNotBlank() && place.length <= 12 &&
-            !place.contains("客户") && !place.contains("网页") && !place.contains("微博")
-        ) {
-            return place
-        }
+    val place = source.removePrefix("来自").trim()
+    if (place.isNotBlank() && place.length <= 12 &&
+        !place.contains("客户") && !place.contains("网页") && !place.contains("微博")
+    ) {
+        return place
     }
     if (o.has("source") && commentLocationProbeFired.compareAndSet(false, true)) {
         val keys = ArrayList<String>()
