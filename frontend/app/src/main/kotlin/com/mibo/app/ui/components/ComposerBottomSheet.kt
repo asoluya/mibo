@@ -100,6 +100,7 @@ import com.mibo.app.App
 import com.mibo.app.data.ComposerTrigger
 import com.mibo.app.data.FallbackWeiboEmojiSections
 import com.mibo.app.data.FollowGroup
+import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.TopicSuggestion
 import com.mibo.app.data.User
 import com.mibo.app.data.WeiboEmoji
@@ -468,9 +469,11 @@ fun ComposerBottomSheet(
             if (showVisibility) {
                 VisibilityPill(visibility = visibility) {
                     if (!submitting) {
+                        ProbeLog.appendText("vis_probe", "01 pill_click source=composer")
                         input.clearFocus()
                         focusManager.clearFocus()
                         visibilityDialog = true
+                        ProbeLog.appendText("vis_probe", "02 pill_flag_set source=composer")
                     }
                 }
             }
@@ -704,12 +707,26 @@ fun VisibilityPill(
     }
 }
 
+/**
+ * 可见范围对话框闪退探针（2026-12-08 加，定案后连同各调用点一并删除）：
+ * 在组合关键位置落一条 ProbeLog；remember 保证同一组合实例只落一次，
+ * appendText 同步落盘，闪退后读日志中最后一个 vis_probe 点，其后一步即真凶。
+ */
+@Composable
+private fun VisProbeMark(tag: String) {
+    remember {
+        ProbeLog.appendText("vis_probe", tag)
+        0
+    }
+}
+
 @Composable
 fun VisibilityPickerDialog(
     selected: WeiboVisibility,
     onPick: (WeiboVisibility) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    VisProbeMark("03 dialog_compose_begin selected=$selected guest=${App.repo.guest}")
     val scheme = MiuixTheme.colorScheme
     val rowShape = remember { RoundedCornerShape(14.dp) }
     val isGuest = App.repo.guest
@@ -727,28 +744,41 @@ fun VisibilityPickerDialog(
     var show by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<WeiboVisibility?>(null) }
     var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { show = true }
+    LaunchedEffect(Unit) {
+        ProbeLog.appendText("vis_probe", "05 show_flip_effect")
+        show = true
+    }
+    LaunchedEffect(show) {
+        ProbeLog.appendText("vis_probe", "17 show_state=$show")
+    }
 
     LaunchedEffect(isGuest, reloadNonce) {
+        ProbeLog.appendText("vis_probe", "11 groups_effect_start guest=$isGuest nonce=$reloadNonce")
         if (isGuest) {
             groups = emptyList()
             groupsLoading = false
             groupsError = false
+            ProbeLog.appendText("vis_probe", "12 groups_skipped_guest")
             return@LaunchedEffect
         }
         groupsLoading = true
         groupsError = false
         try {
             groups = App.repo.followGroups(force = reloadNonce > 0)
+            ProbeLog.appendText("vis_probe", "13 groups_loaded n=${groups.size}")
         } catch (e: CancellationException) {
+            ProbeLog.appendText("vis_probe", "14 groups_cancelled")
             throw e
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            ProbeLog.appendText("vis_probe", "15 groups_error ${e.javaClass.name}: ${e.message}")
             groupsError = true
         } finally {
             groupsLoading = false
+            ProbeLog.appendText("vis_probe", "16 groups_effect_end")
         }
     }
 
+    VisProbeMark("04 overlay_call")
     OverlayDialog(
         show = show,
         title = "谁可以看",
@@ -762,6 +792,7 @@ fun VisibilityPickerDialog(
             }
         },
     ) {
+        VisProbeMark("06 content_begin")
         Column(
             Modifier
                 .fillMaxWidth()
@@ -769,6 +800,7 @@ fun VisibilityPickerDialog(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
+            VisProbeMark("07 rows_begin")
             WeiboVisibility.entries.forEach { option ->
                 VisibilityOptionRow(
                     icon = visibilityIcon(option),
@@ -782,7 +814,9 @@ fun VisibilityPickerDialog(
                     },
                 )
             }
+            VisProbeMark("08 rows_done")
             if (!isGuest) {
+                VisProbeMark("09 groups_section_begin")
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     color = scheme.dividerLine,
@@ -834,6 +868,7 @@ fun VisibilityPickerDialog(
                     }
                 }
             }
+            VisProbeMark("10 content_compose_done")
         }
     }
 }
@@ -848,6 +883,7 @@ private fun VisibilityOptionRow(
     onClick: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
+    VisProbeMark("row_begin label=$label selected=$selected")
     Row(
         Modifier
             .fillMaxWidth()
@@ -886,6 +922,7 @@ private fun VisibilityOptionRow(
             )
         }
     }
+    VisProbeMark("row_end label=$label")
 }
 
 @Composable
