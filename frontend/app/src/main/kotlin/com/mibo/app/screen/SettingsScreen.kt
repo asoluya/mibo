@@ -140,8 +140,8 @@ import kotlinx.coroutines.launch
  * 设置页分组定义，用于在「我」一级页面展示分组目录，并跳转到对应的二级设置页。
  */
 enum class SettingsGroup(val title: String, val summary: String) {
-    Display("显示交互", "深色模式、强调色、字号、手势与「我」页布局"),
-    Feed("浏览设置", "主页分栏与昵称标识"),
+    Display("显示交互", "深色模式、强调色、手势与「我」页布局"),
+    Feed("浏览设置", "字号、主页分栏与昵称标识"),
     Other("应用相关", "检查更新、清理缓存、关于与账号退出"),
 }
 
@@ -315,18 +315,6 @@ private fun LazyListScope.displaySettingsItems(
                 onClick = { state.darkMode = App.settings.cycleDarkMode() },
             )
             SliderPreference(
-                value = state.fontScale,
-                // 拖动时只动本地状态（滑块和百分比）：字号是全局密度，逐帧应用会让整棵界面
-                // 每帧按新字号重排，必然卡顿。松手时一次性应用到全局。
-                onValueChange = { state.fontScale = it },
-                onValueChangeFinished = { App.settings.applyFontScale(state.fontScale) },
-                title = "字号",
-                summary = "全局字体缩放，100% 为标准大小",
-                valueText = "${(state.fontScale * 100).toInt()}%",
-                valueRange = 0.8f..1.2f,
-                modifier = Modifier.testTag("settings_font"),
-            )
-            SliderPreference(
                 value = state.barGlassAlpha,
                 onValueChange = {
                     state.barGlassAlpha = it
@@ -425,6 +413,18 @@ private fun LazyListScope.feedSettingsItems(
                 modifier = Modifier.testTag("settings_feed_far_right_tab"),
                 summary = state.feedFarRightTab.label,
                 onClick = { state.pickFeedFarRight = true },
+            )
+            SliderPreference(
+                value = state.fontScale,
+                // 拖动时只动本地状态（滑块和百分比）：字号是全局密度，逐帧应用会让整棵界面
+                // 每帧按新字号重排，必然卡顿。松手时一次性应用到全局。
+                onValueChange = { state.fontScale = it },
+                onValueChangeFinished = { App.settings.applyFontScale(state.fontScale) },
+                title = "字号",
+                summary = "全局字体缩放，100% 为标准大小",
+                valueText = "${(state.fontScale * 100).toInt()}%",
+                valueRange = 0.8f..1.2f,
+                modifier = Modifier.testTag("settings_font"),
             )
             SwitchPreference(
                 checked = App.settings.monitorNewPosts,
