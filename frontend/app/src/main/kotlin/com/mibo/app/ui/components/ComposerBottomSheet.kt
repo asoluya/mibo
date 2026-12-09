@@ -3,6 +3,8 @@ package com.mibo.app.ui.components
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.text.Editable
 import android.text.InputFilter
@@ -968,6 +970,9 @@ fun WeiboEmojiPanel(
                                     model = emoji.url,
                                     contentDescription = emoji.phrase,
                                     modifier = Modifier.size(30.dp),
+                                    onSuccess = { state ->
+                                        WeiboEmojiBitmaps.cacheFromCoil(emoji.phrase, state.result.image)
+                                    },
                                 )
                             }
                         } else if (isPureUnicode) {
@@ -1032,13 +1037,15 @@ private fun ComposerEditText(
         if (codes.any { !WeiboEmojiBitmaps.hasUrl(it) }) {
             App.repo.emotions()
         }
-        var loadedAny = false
+        var changed = false
         for (code in codes) {
-            if (WeiboEmojiBitmaps.getCached(code) == null && WeiboEmojiBitmaps.ensureLoaded(code)) {
-                loadedAny = true
+            if (WeiboEmojiBitmaps.getCached(code) != null || WeiboEmojiBitmaps.hasFailed(code)) continue
+            // 加载成功要把占位换成真图；刚标记失败也要重绘，把占位撤掉露出文字。
+            if (WeiboEmojiBitmaps.ensureLoaded(code) || WeiboEmojiBitmaps.hasFailed(code)) {
+                changed = true
             }
         }
-        if (loadedAny) {
+        if (changed) {
             state.editText?.reRenderEmoji(emojiSizePx)
         }
     }
@@ -1103,20 +1110,91 @@ private fun ComposerEditText(
     }
 }
 
+private class EmojiImageSpan(
+    drawable: Drawable,
+    val phrase: String,
+    val sizePx: Int,
+    val isPlaceholder: Boolean,
+) : ImageSpan(drawable, DynamicDrawableSpan.ALIGN_CENTER)
+
+private data class DesiredEmojiSpan(
+    val start: Int,
+    val end: Int,
+    val phrase: String,
+    val drawable: Drawable,
+    val isPlaceholder: Boolean,
+)
+
+/**
+ * 表情图 span 按差分更新：没变的 span 原样留着，只增删真正变了的，避免每次敲字都把全部
+ * 表情 span 拆掉重建造成闪烁。图还没下好的表情先用同尺寸透明占位把位置占住，
+ * 下好后原地换真图，文字不会先以 `[doge]` 样子出现、加载完再跳成图。
+ */
 internal fun EditText.renderEmojiSpans(editable: Editable?, sizePx: Int) {
     if (editable == null) return
     runCatching {
-        editable.getSpans(0, editable.length, ImageSpan::class.java).forEach(editable::removeSpan)
-        if (editable.isEmpty()) return
+        if (editable.isEmpty()) {
+            editable.getSpans(0, 0, ImageSpan::class.java).forEach(editable::removeSpan)
+            return
+        }
+        val desired = ArrayList<DesiredEmojiSpan>()
         for (match in emojiCodePattern.findAll(editable)) {
-            val bitmap = WeiboEmojiBitmaps.getCached(match.value) ?: continue
-            val drawable = BitmapDrawable(resources, bitmap).apply {
-                setBounds(0, 0, sizePx, sizePx)
+            val cached = WeiboEmojiBitmaps.getCached(match.value)
+            val (drawable, isPlaceholder) = when {
+                cached != null -> BitmapDrawable(resources, cached).apply {
+                    setBounds(0, 0, sizePx, sizePx)
+                } to false
+                WeiboEmojiBitmaps.hasUrl(match.value) && !WeiboEmojiBitmaps.hasFailed(match.value) ->
+                    ColorDrawable(AndroidColor.TRANSPARENT).apply {
+                        setBounds(0, 0, sizePx, sizePx)
+                    } to true
+                else -> continue
             }
+            desired += DesiredEmojiSpan(
+                start = match.range.first,
+                end = match.range.last + 1,
+                phrase = match.value,
+                drawable = drawable,
+                isPlaceholder = isPlaceholder,
+            )
+        }
+        val existing = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        val existingSorted = existing.sortedBy { editable.getSpanStart(it) }
+        val unchanged = existingSorted.size == desired.size && existingSorted.indices.all { idx ->
+            val span = existingSorted[idx] as? EmojiImageSpan ?: return@all false
+            val target = desired[idx]
+            span.phrase == target.phrase &&
+                span.sizePx == sizePx &&
+                span.isPlaceholder == target.isPlaceholder &&
+                editable.getSpanStart(span) == target.start &&
+                editable.getSpanEnd(span) == target.end
+        }
+        if (unchanged) return
+
+        val reusableByKey = HashMap<Triple<Int, Int, String>, EmojiImageSpan>()
+        for (span in existing) {
+            val emojiSpan = span as? EmojiImageSpan
+            if (emojiSpan != null && emojiSpan.sizePx == sizePx) {
+                val start = editable.getSpanStart(emojiSpan)
+                val end = editable.getSpanEnd(emojiSpan)
+                val key = Triple(start, end, emojiSpan.phrase)
+                val matchTarget = desired.firstOrNull {
+                    it.start == start && it.end == end && it.phrase == emojiSpan.phrase && it.isPlaceholder == emojiSpan.isPlaceholder
+                }
+                if (matchTarget != null && key !in reusableByKey) {
+                    reusableByKey[key] = emojiSpan
+                    continue
+                }
+            }
+            editable.removeSpan(span)
+        }
+        for (target in desired) {
+            val key = Triple(target.start, target.end, target.phrase)
+            if (key in reusableByKey) continue
             editable.setSpan(
-                ImageSpan(drawable, DynamicDrawableSpan.ALIGN_CENTER),
-                match.range.first,
-                match.range.last + 1,
+                EmojiImageSpan(target.drawable, target.phrase, sizePx, target.isPlaceholder),
+                target.start,
+                target.end,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
         }

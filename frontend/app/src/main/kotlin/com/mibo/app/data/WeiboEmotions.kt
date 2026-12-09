@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import coil3.BitmapImage
 import com.mibo.app.App
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +98,25 @@ object WeiboEmojiBitmaps {
     fun getCached(phrase: String): Bitmap? = bitmaps[phrase]
 
     fun hasUrl(phrase: String): Boolean = urls.containsKey(phrase)
+
+    fun hasFailed(phrase: String): Boolean = phrase in failed
+
+    /**
+     * 表情面板那边 Coil 已经把图下好了，顺手存进这里：插入表情时直接有图可用，
+     * 不必再走一遍 [ensureLoaded] 的下载，也不会先以文字样子出现、加载完再跳成图。
+     */
+    fun cacheFromCoil(phrase: String, image: coil3.Image): Boolean {
+        if (phrase.isBlank() || bitmaps.containsKey(phrase)) return false
+        val bmp = (image as? BitmapImage)?.bitmap ?: return false
+        val soft = if (bmp.config == Bitmap.Config.HARDWARE) {
+            bmp.copy(Bitmap.Config.ARGB_8888, false) ?: return false
+        } else {
+            bmp
+        }
+        bitmaps[phrase] = soft
+        failed.remove(phrase)
+        return true
+    }
 
     suspend fun ensureLoaded(phrase: String): Boolean {
         if (bitmaps.containsKey(phrase) || phrase in failed) return false
