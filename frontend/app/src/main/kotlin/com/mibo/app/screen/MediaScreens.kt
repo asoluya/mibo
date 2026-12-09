@@ -1214,6 +1214,7 @@ private fun ZoomableImage(
                 inlineVideoDurationMs = player.duration.coerceAtLeast(0L)
                 if (player.isCurrentMediaItemLive) inlineIsLive = true
                 if (playbackState == Player.STATE_ENDED) {
+                    if (!player.isCurrentMediaItemLive) onFeedback("看什么看，没了还看")
                     player.pause()
                     player.seekTo(0L)
                     inlineVideoPlaying = false
@@ -2829,6 +2830,7 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
             } else null,
         )
     }
+    var expiredRefreshTried by remember(url, oid) { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var pendingDownloadAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var hud by remember { mutableStateOf("") }
@@ -3035,6 +3037,24 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
                 flash = ::flash,
                 onDownload = { u -> startVideoDownload(u, current.referer) },
                 altStreamUrl = current.altUrl,
+                onStreamExpired = {
+                    if (expiredRefreshTried || oid.isBlank()) {
+                        false
+                    } else {
+                        expiredRefreshTried = true
+                        scope.launch {
+                            val fresh = withTimeoutOrNull(8000) {
+                                withContext(Dispatchers.IO) { resolveWeiboVideoByFid(oid, context.cacheDir) }
+                            } as? ResolvedVideo.DirectStream
+                            if (fresh != null && fresh.url.isNotBlank() && fresh.url != current.url) {
+                                resolved = fresh
+                            } else {
+                                flash("视频播放失败（ERROR_CODE_IO_BAD_HTTP_STATUS）")
+                            }
+                        }
+                        true
+                    }
+                },
             )
         }
 
@@ -3064,6 +3084,7 @@ private fun DirectVideoPlayer(
     flash: (String) -> Unit,
     onDownload: (String) -> Unit,
     altStreamUrl: String? = null,
+    onStreamExpired: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -3111,6 +3132,7 @@ private fun DirectVideoPlayer(
                                     activeStreamUrl = fallback
                                     return
                                 }
+                                if (!isLive && error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && onStreamExpired()) return
                                 flash(if (isLive) "直播加载失败（${error.errorCodeName}）" else "视频播放失败（${error.errorCodeName}）")
                             }
                         },
@@ -3220,6 +3242,9 @@ private fun DirectVideoPlayer(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 syncPlayerState()
+                if (playbackState == Player.STATE_ENDED && !currentLiveMode) {
+                    flash("看什么看，没了还看")
+                }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -3241,6 +3266,7 @@ private fun DirectVideoPlayer(
                         activeStreamUrl = fallback
                         return
                     }
+                    if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && onStreamExpired()) return
                     flash("视频播放失败（${error.errorCodeName}）")
                 }
             }
