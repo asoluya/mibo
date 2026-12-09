@@ -30,6 +30,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -101,6 +102,8 @@ import coil3.compose.AsyncImage
 import com.mibo.app.App
 import com.mibo.app.data.ComposerTrigger
 import com.mibo.app.data.FallbackWeiboEmojiSections
+import com.mibo.app.data.Pic
+import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.TopicSuggestion
 import com.mibo.app.data.User
@@ -238,6 +241,8 @@ fun ComposerBottomSheet(
     showVisibility: Boolean = false,
     maxLength: Int = 500,
     maxImages: Int = 0,
+    /** 已有的原图（编辑微博用）：只展示、不可增删，保存时由调用方按 pid 原样回传。 */
+    lockedPics: List<Pic> = emptyList(),
     onDismiss: () -> Unit,
     onSubmit: suspend (String, List<Uri>, WeiboVisibility) -> Boolean,
 ) {
@@ -361,7 +366,7 @@ fun ComposerBottomSheet(
         Spacer(Modifier.height(ComposerPanel.ToolbarToBodyGap))
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val belowField = (if (images.isNotEmpty()) ComposerPanel.MediaPreviewHeight else 0.dp) +
+            val belowField = (if (images.isNotEmpty() || lockedPics.isNotEmpty()) ComposerPanel.MediaPreviewHeight else 0.dp) +
                 (if (activeTrigger != null) ComposerPanel.SuggestHeight else 0.dp) +
                 (if (emojiPanel) ComposerPanel.EmojiHeight else 0.dp) +
                 ComposerPanel.ToolsGap + ComposerPanel.ToolsHeight +
@@ -409,6 +414,10 @@ fun ComposerBottomSheet(
                 onRemove = { uri -> images = images - uri },
                 onPreviewClick = ::pickImages,
             )
+        }
+
+        if (lockedPics.isNotEmpty()) {
+            LockedPicStrip(pics = lockedPics)
         }
 
         if (activeTrigger != null) {
@@ -1410,6 +1419,36 @@ private fun ActionCapsule(
     }
 }
 
+/** 编辑微博时原图的只读预览条：没有移除按钮、也不能加图，保存时按 pid 原样回传。 */
+@Composable
+private fun LockedPicStrip(pics: List<Pic>) {
+    val thumbShape = remember { RoundedCornerShape(12.dp) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        pics.forEach { pic ->
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(thumbShape)
+                    .background(ComposerPanel.surfaceColor()),
+            ) {
+                AsyncImage(
+                    model = pic.thumb.ifBlank { pic.large },
+                    contentDescription = "原图",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ComposerImageStrip(
     images: List<Uri>,
@@ -1547,6 +1586,39 @@ fun RepostComposerHost() {
                 throw e
             } catch (t: Throwable) {
                 App.toast(t.message ?: "转发失败")
+                false
+            }
+        },
+    )
+}
+
+/**
+ * 全局编辑微博框宿主：卡片 ⋯ 菜单点「编辑微博」、Repo.editCheck 通过后由 [App.requestEdit] 唤起。
+ * 只改文字：原图锁定展示、不可增删，保存时 Repo 按 pid 原样回传；保存成功后把新本体
+ * 塞回 [StatusMemory] 并通知详情页刷新，列表下次加载也会是新文本。
+ */
+@Composable
+fun EditStatusComposerHost() {
+    val draft = App.editTarget ?: return
+    ComposerBottomSheet(
+        title = "编辑微博",
+        hint = "编辑微博",
+        submitText = "保存",
+        initialText = draft.status.plainText,
+        maxLength = 2000,
+        lockedPics = draft.status.pics,
+        onDismiss = { App.dismissEdit() },
+        onSubmit = { text, _, _ ->
+            try {
+                val updated = App.repo.editStatus(draft, text)
+                StatusMemory.remember(updated)
+                App.requestDetailRefresh(updated.id)
+                App.toast("已保存")
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                App.toast(t.message ?: "保存失败")
                 false
             }
         },

@@ -102,6 +102,7 @@ import com.mibo.app.ui.components.SaveHud
 import com.mibo.app.ui.components.SaveImageItem
 import com.mibo.app.ui.components.SaveImagesMenu
 import com.mibo.app.ui.components.CommentComposerHost
+import com.mibo.app.ui.components.EditStatusComposerHost
 import com.mibo.app.ui.components.RepostComposerHost
 import com.mibo.app.ui.components.UpdateDialog
 import com.mibo.app.ui.components.rememberImageSaveState
@@ -434,6 +435,7 @@ fun MiboRoot(nav: NavState) {
                     FavConfirmHost()
                     RepostComposerHost()
                     CommentComposerHost()
+                    EditStatusComposerHost()
                     SaveImagesMenu(
                         items = saveTargets,
                         index = saveIndex,

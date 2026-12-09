@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mibo.app.data.CacheStore
+import com.mibo.app.data.EditDraft
 import com.mibo.app.data.FeedSnapshotStore
 import com.mibo.app.data.FollowTags
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -396,6 +397,22 @@ object App {
 
     fun dismissComment() {
         commentTarget = null
+    }
+
+    /** 编辑自己微博：卡片菜单点「编辑微博」并通过 Repo.editCheck 后把素材放这里，宿主在 Root 渲染编辑框。 */
+    var editTarget by mutableStateOf<EditDraft?>(null)
+        private set
+
+    fun requestEdit(draft: EditDraft) {
+        if (repo.guest) {
+            toast("请先登录")
+            return
+        }
+        editTarget = draft
+    }
+
+    fun dismissEdit() {
+        editTarget = null
     }
 
     /** 本地屏蔽的博主：列表给设置页管理，uid 集合给信息流过滤。 */

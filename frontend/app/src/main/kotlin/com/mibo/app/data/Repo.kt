@@ -2710,6 +2710,164 @@ class Repo(private val context: Context, private val store: Store) {
         }
     }
 
+    /**
+     * 编辑前检查：问 weibo.com 这条微博现在还能不能改。服务端拒绝（非本人、编辑次数上限、
+     * 带广告等）回 `ok: 0` + `message` 原句，直接透传给用户看；通过也可能带 `tip_message`
+     * （服务端引导去官方客户端），同样原样透传、不打开编辑器。通过时回包里的 status 是
+     * 微博的最新本体，编辑器拿它预填——列表里的卡片副本可能已过期，拿它保存会把别处
+     * 刚改好的内容覆盖回去。
+     */
+    suspend fun editCheck(mid: String): EditDraft {
+        if (guest) throw ApiException(LOGIN_REQUIRED)
+        val root = Api.getDesktop(
+            Api.url(
+                "https://weibo.com/ajax/statuses/checkCanEdit",
+                mapOf("mid" to mid),
+            ),
+            desktopCookie(),
+        )
+        if (root.optInt("ok", 1) == 0) {
+            throw ApiException(
+                root.str("message").ifBlank { root.str("msg", "这条微博现在不能编辑") },
+            )
+        }
+        val tip = root.str("tip_message")
+        if (tip.isNotBlank()) throw ApiException(tip)
+        val statusObj = root.optJSONObject("status")
+            ?: throw ApiException("这条微博现在不能编辑")
+        editBlockedReason(statusObj)?.let { throw ApiException(it) }
+        var status = Status.from(statusObj)
+            ?: throw ApiException("这条微博现在不能编辑")
+        // 长文只拿到截断版时先补全文：把截断版存回去等于把微博后半截删掉。
+        if (status.longTextPending) {
+            val full = runCatching { detail(mid) }.getOrNull()
+            if (full == null || full.longTextPending) {
+                throw ApiException("没有取到这条长微博的全文，暂时不能编辑")
+            }
+            status = status.copy(
+                textHtml = full.textHtml,
+                isLongText = true,
+                longTextPending = false,
+            )
+        }
+        // 原图 pid 以回包为准（顺序即展示顺序）；图在但 pid 凑不齐说明有图认不出来，
+        // 保存时回传不全会把那张图弄丢，直接拒编。
+        val picIds = editPicIds(statusObj, status)
+        if (status.pics.isNotEmpty() && picIds.size != status.pics.size) {
+            throw ApiException("这条微博的图片认不出来，编辑会丢图，请在微博官方客户端编辑")
+        }
+        val visibleType = status.visibility?.type?.takeIf { it >= 0 }
+        return EditDraft(status, picIds, visibleType)
+    }
+
+    /**
+     * 保存编辑：只改文字。原图按 pid 原样回传、可见范围带回原值，
+     * 避免一次编辑顺手把图清掉或把可见性改成公开。
+     */
+    suspend fun editStatus(draft: EditDraft, content: String): Status {
+        if (guest) throw ApiException(LOGIN_REQUIRED)
+        val form = LinkedHashMap<String, String>()
+        form["content"] = content
+        form["mid"] = draft.status.mid.ifBlank { draft.status.id }
+        draft.visibleType?.let { form["visible"] = it.toString() }
+        if (draft.picIds.isNotEmpty()) {
+            val arr = JSONArray()
+            for (pid in draft.picIds) {
+                arr.put(JSONObject().put("type", editPicType(pid)).put("pid", pid))
+            }
+            form["pic_id"] = arr.toString()
+            form["need_transcode"] = "1"
+        }
+        val root = desktopPost("/ajax/statuses/modify", form = form)
+        if (root.optInt("ok", 1) == 0) {
+            throw ApiException(
+                root.str("msg").ifBlank { root.str("message", "保存失败") },
+            )
+        }
+        return Status.from(root.optJSONObject("data"))
+            ?: throw ApiException(
+                root.str("msg").ifBlank { root.str("message", "保存失败") },
+            )
+    }
+
+    /**
+     * 编辑的防丢护栏（对着 checkCanEdit 回包的原始 JSON 判，比解析后的模型全）：
+     * modify 只回传文字与图片，带视频/音频/头条文章的微博存回去会把那些内容弄丢，
+     * 这类一律拒编、引导去官方客户端。返回 null 表示可编。
+     */
+    private fun editBlockedReason(statusObj: JSONObject): String? {
+        val page = statusObj.optJSONObject("page_info")
+        if (page != null) {
+            val type = page.str("type").lowercase()
+            val objType = page.str("object_type").lowercase()
+            if (type == "video" || objType == "video" || objType == "podcast_audio" || type == "44") {
+                return "带视频或音频的微博请在微博官方客户端编辑"
+            }
+            if (type == "article") return "带头条文章的微博请在微博官方客户端编辑"
+            val link = page.str("page_url")
+                .ifBlank { page.str("url") }
+                .ifBlank { page.str("scheme") }
+            val host = hostOf(link)
+            if (host == "card.weibo.com" || host == "media.weibo.cn") {
+                return "带头条文章的微博请在微博官方客户端编辑"
+            }
+        }
+        if (statusObj.optJSONObject("blog_audio") != null) {
+            return "带视频或音频的微博请在微博官方客户端编辑"
+        }
+        // 混排图集里的内嵌视频同样带不回来。
+        val mixItems = statusObj.optJSONObject("mix_media_info")?.optJSONArray("items")
+        if (mixItems != null) {
+            for (i in 0 until mixItems.length()) {
+                if (mixItems.optJSONObject(i)?.str("type").equals("video", ignoreCase = true)) {
+                    return "带视频或音频的微博请在微博官方客户端编辑"
+                }
+            }
+        }
+        return null
+    }
+
+    /** checkCanEdit 回包里原图的 pid 列表：优先 `pic_ids` 数组，缺了退回 `pic_infos` 的键序。 */
+    private fun editPicIds(statusObj: JSONObject, status: Status): List<String> {
+        val ids = statusObj.optJSONArray("pic_ids")
+        val fromJson = buildList {
+            if (ids != null) {
+                for (i in 0 until ids.length()) {
+                    ids.optString(i).orEmpty().takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+            if (isEmpty()) {
+                val infos = statusObj.optJSONObject("pic_infos")
+                if (infos != null) {
+                    val keys = infos.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (key.isNotBlank()) add(key)
+                    }
+                }
+            }
+        }
+        if (fromJson.size == status.pics.size) return fromJson
+        // JSON 里凑不齐时再从图片地址的文件名里认 pid（单图微博只有 original_pic 一路）。
+        val fromUrls = status.pics.map { pic -> sinaPidOf(pic.large) ?: sinaPidOf(pic.thumb) }
+        if (fromUrls.size == status.pics.size && fromUrls.all { it != null }) {
+            return fromUrls.filterNotNull()
+        }
+        return fromJson
+    }
+
+    /** sinaimg 地址末段文件名（去扩展名）就是 pid；占位地址与外链认不出时返回 null。 */
+    private fun sinaPidOf(url: String): String? {
+        if (!url.contains("sinaimg.cn/")) return null
+        val name = url.substringBefore('?').substringBefore('#').substringAfterLast('/')
+        val pid = name.substringBefore('.')
+        return pid.takeIf { it.length >= 16 && it.all { c -> c.isLetterOrDigit() } }
+    }
+
+    /** GIF 的 pid 第 22 个字符是 g，保存时 type 要如实报，不然动图会被转成静图。 */
+    private fun editPicType(pid: String): String =
+        if (pid.length > 21 && (pid[21] == 'g' || pid[21] == 'G')) "image/gif" else "image/jpeg"
+
     private val voteCache = java.util.concurrent.ConcurrentHashMap<String, VoteInfo>()
     private val statusVoteIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val photoPageCache = java.util.concurrent.ConcurrentHashMap<String, List<Pic>>()

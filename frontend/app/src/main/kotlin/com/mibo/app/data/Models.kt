@@ -1949,6 +1949,17 @@ data class EditVersion(
     }
 }
 
+/**
+ * 一条可编辑微博的编辑素材：`checkCanEdit` 回的新鲜微博本体 + 保存时要原样回传的数据。
+ * [picIds] 是原图的 pid（按原顺序），保存时按 pid 回传保图；[visibleType] 是原博自己的
+ * 可见范围类型，保存时原样带回，避免一次编辑顺手改掉可见性；拿不到时为 null（不传 = 保持原样）。
+ */
+data class EditDraft(
+    val status: Status,
+    val picIds: List<String>,
+    val visibleType: Int?,
+)
+
 data class Comment(
     val id: String,
     val textHtml: String,

@@ -106,6 +106,7 @@ import top.yukonga.miuix.kmp.icon.extended.Community
 import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Lock
@@ -154,6 +155,29 @@ fun StatusCard(
         status.user?.id == App.repo.session?.uid
     var confirmDelete by remember(status.id) { mutableStateOf(false) }
     var deleting by remember(status.id) { mutableStateOf(false) }
+    var checkingEdit by remember(status.id) { mutableStateOf(false) }
+    // 编辑微博：与删除同一口径（本人微博 + 已登录）。先在卡片侧拦带视频/文章的，
+    // 再问服务端 checkCanEdit，被拒的文案原样透传，通过才打开编辑框。
+    val handleEdit: (() -> Unit)? = if (canDelete) {
+        {
+            if (!checkingEdit) {
+                val blocked = editCardBlockedReason(status)
+                if (blocked != null) {
+                    App.toast(blocked)
+                } else {
+                    checkingEdit = true
+                    scope.launch {
+                        runCatching { App.repo.editCheck(status.mid.ifBlank { status.id }) }
+                            .onSuccess { App.requestEdit(it) }
+                            .onFailure { App.toast(it.message ?: "这条微博现在不能编辑") }
+                        checkingEdit = false
+                    }
+                }
+            }
+        }
+    } else {
+        null
+    }
     val handleFavorite: () -> Unit = {
         val nowFavorited = App.repo.toggleLocalFavorite(status)
         App.toast(if (nowFavorited) "已收藏" else "已取消收藏")
@@ -250,6 +274,7 @@ fun StatusCard(
             cloudFavorited = cloudFavorited,
             onToggleCloudFavorite = null,
             onDelete = if (canDelete) { { if (!deleting) confirmDelete = true } } else null,
+            onEdit = handleEdit,
             onCopyLinks = handleCopyLinks,
             onCopyWeiboLink = handleCopyWeiboLink,
             onBlockAuthor = handleBlockAuthor,
@@ -392,6 +417,22 @@ fun StatusCard(
     }
 }
 
+/**
+ * 卡片侧先行的编辑护栏（与 Repo.editCheck 里对新鲜回包的复核口径一致）：
+ * 编辑只回传文字与图片，带视频/头条文章的微博存回去会把那些内容弄丢，这类不给编。
+ * 返回 null 表示卡片这一关先放行，最终以服务端的 checkCanEdit 为准。
+ */
+private fun editCardBlockedReason(status: Status): String? {
+    if (status.video != null || status.pics.any { it.isVideo }) {
+        return "带视频或音频的微博请在微博官方客户端编辑"
+    }
+    val scheme = status.bigPic?.scheme.orEmpty()
+    if (scheme.contains("card.weibo.com/article") || scheme.contains("media.weibo.cn/")) {
+        return "带头条文章的微博请在微博官方客户端编辑"
+    }
+    return null
+}
+
 @Composable
 fun StatusHeader(
     status: Status,
@@ -403,6 +444,7 @@ fun StatusHeader(
     onToggleFavorite: (() -> Unit)? = null,
     onToggleCloudFavorite: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
     onCopyLinks: (() -> Unit)? = null,
     onCopyWeiboLink: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
@@ -451,7 +493,7 @@ fun StatusHeader(
                         FollowTagBadge(tag, compact = true)
                     }
                 }
-                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onCopyLinks != null || onCopyWeiboLink != null || onBlockAuthor != null || onNotInterested != null)) {
+                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onEdit != null || onCopyLinks != null || onCopyWeiboLink != null || onBlockAuthor != null || onNotInterested != null)) {
                     Spacer(Modifier.width(6.dp))
                     StatusMoreButton(
                         statusId = status.id,
@@ -460,6 +502,7 @@ fun StatusHeader(
                         onToggleFavorite = onToggleFavorite,
                         onToggleCloudFavorite = onToggleCloudFavorite,
                         onDelete = onDelete,
+                        onEdit = onEdit,
                         onCopyLinks = onCopyLinks,
                         onCopyWeiboLink = onCopyWeiboLink,
                         onBlockAuthor = onBlockAuthor,
@@ -531,6 +574,7 @@ private fun StatusMoreButton(
     onToggleFavorite: (() -> Unit)?,
     onToggleCloudFavorite: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
     onCopyLinks: (() -> Unit)?,
     onCopyWeiboLink: (() -> Unit)?,
     onBlockAuthor: (() -> Unit)?,
@@ -587,6 +631,15 @@ private fun StatusMoreButton(
                         }
                         if (onBlockAuthor != null) {
                             add(App.GlassMenuItem(text = "屏蔽博主", icon = MiboIcons.Block, onClick = onBlockAuthor))
+                        }
+                        if (onEdit != null) {
+                            add(
+                                App.GlassMenuItem(
+                                    text = "编辑微博",
+                                    icon = MiuixIcons.Edit,
+                                    onClick = onEdit,
+                                )
+                            )
                         }
                         if (onDelete != null) {
                             add(
