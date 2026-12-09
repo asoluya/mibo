@@ -1214,7 +1214,7 @@ private fun ZoomableImage(
                 inlineVideoDurationMs = player.duration.coerceAtLeast(0L)
                 if (player.isCurrentMediaItemLive) inlineIsLive = true
                 if (playbackState == Player.STATE_ENDED) {
-                    if (!player.isCurrentMediaItemLive) onFeedback("看什么看，没了还看")
+                    if (!player.isCurrentMediaItemLive) onFeedback("播放结束")
                     player.pause()
                     player.seekTo(0L)
                     inlineVideoPlaying = false
@@ -3166,6 +3166,7 @@ private fun DirectVideoPlayer(
     var speedMenu by remember { mutableStateOf(false) }
     var longPressSpeedActive by remember { mutableStateOf(false) }
     var longPressSpeedLocked by remember { mutableStateOf(false) }
+    var endedExitPending by remember { mutableStateOf(false) }
     val effectivePlaybackSpeed = if (liveMode) {
         1f
     } else if (longPressSpeedActive || longPressSpeedLocked) {
@@ -3188,6 +3189,14 @@ private fun DirectVideoPlayer(
                 player.playWhenReady = true
                 player.play()
             }
+        }
+    }
+
+    LaunchedEffect(endedExitPending) {
+        if (endedExitPending) {
+            flash("播放结束")
+            delay(1200)
+            nav.pop()
         }
     }
 
@@ -3243,7 +3252,9 @@ private fun DirectVideoPlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 syncPlayerState()
                 if (playbackState == Player.STATE_ENDED && !currentLiveMode) {
-                    flash("看什么看，没了还看")
+                    endedExitPending = true
+                } else if (playbackState != Player.STATE_ENDED) {
+                    endedExitPending = false
                 }
             }
 
