@@ -2186,8 +2186,10 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     /**
-     * 超话签到：走桌面端 `p/aj/general/button` 转发 huati 的 `aj/super/checkin`，
-     * 与 [desktopSuperTopicTab] 同一条桌面 cookie 通道，网页/客户端登录都能用。
+     * 超话签到：客户端网关优先（官方 App 同款 `page/button` 转发 huati 的
+     * `mobile/super/active_checkin`，gsid 体系鉴权）；客户端通道本身失败时再走桌面端
+     * `p/aj/general/button` 兜底。任一通道报安全验证时，先「预热」探一次桌面 extend
+     * 是否其实已签、并重取新鲜的签到链接重试客户端，都消化不掉才弹 CaptchaGate。
      * 成功与「今日已签到」都会把当天日期记进设置，按钮状态当天内保持已签到。
      */
     suspend fun superTopicCheckin(containerId: String): SuperTopicCheckinResult =
@@ -2199,11 +2201,71 @@ class Repo(private val context: Context, private val store: Store) {
     ): SuperTopicCheckinResult {
         val id = superTopicId(containerId) ?: throw ApiException("无效的超话地址")
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
-        // 官方 App 同款通道：api.weibo.cn/2/page/button 网关转发 huati 的移动端签到
-        // mobile/super/active_checkin，用客户端会话（gsid 体系）鉴权。网页通道
-        // （p/aj/general/button + aj/super/checkin）已证伪：客户端登录拼出的组合 Cookie
-        // 不是完整网页 SSO 会话，huati 恒回 382001（见 supertopic-checkin-research.md）。
-        val requestUrl = "http://i.huati.weibo.com/mobile/super/active_checkin?pageid=$id"
+        // 客户端通道的 HTTP 层错误（418 太频繁 / 511 需身份验证）仍按原文案抛出，
+        // 其余异常先落成失败结果，给桌面端兜底留机会。
+        val result = try {
+            clientSuperTopicCheckin(id)
+        } catch (e: ApiException) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("频繁") || msg.contains("身份验证")) throw e
+            SuperTopicCheckinResult(false, false, msg.ifBlank { "签到失败" })
+        }
+        if (result.success || result.alreadyChecked) {
+            App.settings.markSuperTopicCheckin(id)
+            return result
+        }
+        // 桌面端兜底通道：客户端撞 appkey 限制/风控时，桌面端可能直接签成。
+        // 注意客户端登录拼出的组合 Cookie 不是完整网页 SSO 会话，桌面端历史上恒回
+        // 382001（见 supertopic-checkin-research.md），失败只记日志、静默回落客户端结果。
+        val desktop = desktopSuperTopicCheckin(id)
+        if (desktop != null && (desktop.success || desktop.alreadyChecked)) {
+            App.settings.markSuperTopicCheckin(id)
+            return desktop
+        }
+        var verify = when {
+            result.needsCaptcha -> result
+            desktop?.needsCaptcha == true -> desktop
+            else -> null
+        }
+        if (verify != null && !captchaTried) {
+            // 预热重试：通道报验证不等于没签上，先探 extend 的已签状态，再重取
+            // 新鲜的签到链接重试一次客户端，能在本地消化的就不弹验证页。
+            val warmed = warmupSuperTopicCheckin(id)
+            if (warmed != null) {
+                if (warmed.success || warmed.alreadyChecked) {
+                    App.settings.markSuperTopicCheckin(id)
+                    return warmed
+                }
+                if (warmed.needsCaptcha) verify = warmed
+            }
+        }
+        // 402004 是账号级安全验证（2026-12-06 真机日志实证：五个超话全回 402004、
+        // msg「行为异常」+ scheme 指向 security.weibo.com 验证页，不是话题级极验）。
+        // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
+        // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
+        if (verify != null && !captchaTried && verify.verifyUrl.isNotBlank()) {
+            // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
+            // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
+            val note = if (App.settings.isCaptchaSolvedToday()) null
+                else "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
+            val solved = CaptchaGate.await(verify.verifyUrl, note)
+            ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
+            if (solved) return superTopicCheckin(containerId, captchaTried = true)
+            return verify
+        }
+        if (verify != null) return verify
+        // 两条通道都没成且不涉及验证：桌面端结果只用于成功路径，
+        // 失败文案仍以客户端通道为准（桌面端的 382001 等码对用户没有意义）。
+        if (result.authExpired) return result
+        if (desktop != null && desktop.authExpired) return desktop
+        return result
+    }
+
+    /** 客户端通道签到一次：网关 `page/button` 转发移动端签到，errno=402003 最多重试 2 次。 */
+    private suspend fun clientSuperTopicCheckin(
+        id: String,
+        requestUrl: String = "http://i.huati.weibo.com/mobile/super/active_checkin?pageid=$id",
+    ): SuperTopicCheckinResult {
         var root: JSONObject? = null
         // errno=402003 是网关的「重试」信号，最多试 2 次。
         for (attempt in 1..2) {
@@ -2234,33 +2296,88 @@ class Repo(private val context: Context, private val store: Store) {
             if (root == null || root.optInt("errno", -1) != 402003) break
         }
         val json = root ?: throw ApiException("签到失败")
-        val result = parseSuperTopicCheckin(json)
-        if (result.success || result.alreadyChecked) {
-            App.settings.markSuperTopicCheckin(id)
-            return result
+        return parseSuperTopicCheckin(json)
+    }
+
+    /** 桌面端兜底签到：无桌面 cookie 或通道异常时返回 null（静默回落，不打断主流程）。 */
+    private suspend fun desktopSuperTopicCheckin(id: String): SuperTopicCheckinResult? {
+        val cookie = desktopCookieOrNull() ?: return null
+        val url = Api.url(
+            "https://weibo.com/p/aj/general/button",
+            linkedMapOf(
+                "ajwvr" to "6",
+                "api" to "http://i.huati.weibo.com/aj/super/checkin",
+                "texta" to "签到",
+                "textb" to "已签到",
+                "status" to "0",
+                "id" to id,
+                "location" to "page_100808_super_index",
+                "timezone" to "GMT 0800",
+                "lang" to "zh-cn",
+                "plat" to "Win32",
+                "__rnd" to System.currentTimeMillis().toString(),
+            ),
+        )
+        return try {
+            val root = Api.getDesktop(url, cookie, "https://weibo.com/p/$id/super_index")
+            ProbeLog.appendText("super_checkin_desktop", "id=$id resp=${root.toString().take(500)}")
+            parseDesktopSuperTopicCheckin(root)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            ProbeLog.appendText("super_checkin_desktop", "id=$id error=${e.message}")
+            null
         }
-        // 402004 是账号级安全验证（2026-12-06 真机日志实证：五个超话全回 402004、
-        // msg「行为异常」+ scheme 指向 security.weibo.com 验证页，不是话题级极验）。
-        // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
-        // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
-        if (result.needsCaptcha && !captchaTried && result.verifyUrl.isNotBlank()) {
-            // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
-            // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
-            val note = if (App.settings.isCaptchaSolvedToday()) null
-                else "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
-            val solved = CaptchaGate.await(result.verifyUrl, note)
-            ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
-            if (solved) return superTopicCheckin(containerId, captchaTried = true)
+    }
+
+    /**
+     * 预热重试：先调桌面 extend 看今日是否已签（已签直接记成功）；没签则重拉超话页，
+     * 取服务端现下发的签到 request_url 再试一次客户端。全程失败返回 null，交回原验证结果。
+     */
+    private suspend fun warmupSuperTopicCheckin(id: String): SuperTopicCheckinResult? {
+        val signed = try {
+            val root = Api.getDesktop(
+                Api.url("https://weibo.com/ajax_proxy/chaohua/page/extend", mapOf("page_id" to id)),
+                desktopCookieOrNull(),
+                "https://weibo.com/p/$id/super_index",
+            )
+            parseSuperTopicExtendSigned(root)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            ProbeLog.appendText("super_checkin_warmup", "id=$id extend_error=${e.message}")
+            false
         }
-        return result
+        if (signed) {
+            ProbeLog.appendText("super_checkin_warmup", "id=$id extend_signed=1")
+            return SuperTopicCheckinResult(
+                success = false,
+                alreadyChecked = true,
+                message = "今日已签到",
+            )
+        }
+        val freshUrl = try {
+            val page = containerGet("page", mapOf("containerid" to "${id}_-_feed"))
+            extractSuperTopicCheckinRequestUrl(page)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            ProbeLog.appendText("super_checkin_warmup", "id=$id page_error=${e.message}")
+            null
+        } ?: return null
+        ProbeLog.appendText("super_checkin_warmup", "id=$id retry_url=$freshUrl")
+        return try {
+            clientSuperTopicCheckin(id, freshUrl)
+        } catch (e: ApiException) {
+            ProbeLog.appendText("super_checkin_warmup", "id=$id retry_error=${e.message}")
+            null
+        }
     }
 
     /**
      * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个调
      * [superTopicCheckin]，个间停顿 600ms 防 418 限频。402004 安全验证在单个签到
-     * 内部就地弹页处理：过完验证该话题自动重试、后续话题一般随之放行；若验证没过
-     * （取消或重试仍被拦）说明账号级风控未解，停下整批，避免连环弹页、加重风控。
-     * 「太频繁」同理停下。结果汇总交调用方播报。
+     * 内部就地弹页处理：过完验证该话题自动重试、后续话题一般随之放行。停手规则：
+     * 登录失效立即停；验证没过（取消或重试仍被拦）先给后面的超话一次机会，
+     * 连续两次仍被拦说明账号级风控未解，停下整批，避免连环弹页、加重风控；
+     * 「太频繁」同理立即停。结果汇总交调用方播报。
      */
     suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult {
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
@@ -2269,6 +2386,7 @@ class Repo(private val context: Context, private val store: Store) {
         var fresh = 0
         var failed = 0
         var stopped = ""
+        var consecutiveVerifies = 0
         for (topic in topics) {
             val cid = topic.containerId ?: continue
             if (superTopicCheckedInToday(cid)) {
@@ -2282,22 +2400,44 @@ class Repo(private val context: Context, private val store: Store) {
                     r.success -> {
                         done++
                         fresh++
+                        consecutiveVerifies = 0
                     }
-                    r.alreadyChecked -> done++
-                    r.needsCaptcha -> {
-                        // 验证在单个签到内部弹页处理过了，回到这里说明没过：
-                        // 账号级风控未解，后面的签到必然同样被拦，整批停下。
-                        stopped = "需要安全验证，其余签到已暂停"
+                    r.alreadyChecked -> {
+                        done++
+                        consecutiveVerifies = 0
+                    }
+                    r.authExpired -> {
+                        // 登录失效，后面的签到必然同样失败，立即停下整批。
+                        stopped = "登录已失效，其余签到已暂停"
                         halt = true
                     }
-                    else -> failed++
+                    r.needsCaptcha -> {
+                        // 验证在单个签到内部弹页处理过了，回到这里说明没过。
+                        // 偶发一次先继续给后面的超话机会；连续两次仍被拦
+                        // 说明账号级风控未解，停下整批。
+                        consecutiveVerifies++
+                        if (consecutiveVerifies >= 2) {
+                            stopped = "连续签到需要安全验证，其余签到已暂停"
+                            halt = true
+                        }
+                    }
+                    else -> {
+                        failed++
+                        consecutiveVerifies = 0
+                    }
                 }
             } catch (e: ApiException) {
-                failed++
-                val msg = e.message.orEmpty()
-                if (msg.contains("频繁") || msg.contains("身份验证")) {
-                    stopped = msg
+                if (e.errno == "-100") {
+                    stopped = "登录已失效，其余签到已暂停"
                     halt = true
+                } else {
+                    failed++
+                    consecutiveVerifies = 0
+                    val msg = e.message.orEmpty()
+                    if (msg.contains("频繁") || msg.contains("身份验证")) {
+                        stopped = msg
+                        halt = true
+                    }
                 }
             }
             if (halt) break

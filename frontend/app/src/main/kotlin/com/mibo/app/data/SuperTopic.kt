@@ -99,6 +99,8 @@ data class SuperTopicCheckinResult(
     val needsCaptcha: Boolean = false,
     /** 402004 响应里的官方验证页地址（security.weibo.com/verify/index?key=…），每次现签现发。 */
     val verifyUrl: String = "",
+    /** 登录态已失效（桌面端 100003 / 客户端 -100）：批量签到据此立即停下整批。 */
+    val authExpired: Boolean = false,
 )
 
 /** 批量签到汇总：done 是今日已签到总数（含本次新签与接口回的已签），fresh 是本次新签数。 */
@@ -148,12 +150,131 @@ fun parseSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
             needsCaptcha = true,
             verifyUrl = root.optString("scheme").ifBlank { data?.optString("scheme").orEmpty() },
         )
+        resultCode == -100 -> SuperTopicCheckinResult(
+            success = false,
+            alreadyChecked = false,
+            message = "登录态已失效，请重新登录",
+            authExpired = true,
+        )
         else -> SuperTopicCheckinResult(
             success = false,
             alreadyChecked = false,
             message = errorMsg.ifBlank { msg.ifBlank { "签到失败" } },
         )
     }
+}
+
+private fun isSuperTopicSignedText(text: String): Boolean {
+    val t = text.trim()
+    if (t.isEmpty()) return false
+    return t.contains("已签") || t.contains("已经签") || t.contains("签过") || t.contains("重复签到")
+}
+
+private fun isSuperTopicVerifyScheme(scheme: String): Boolean {
+    val lower = scheme.trim().lowercase()
+    if (lower.isEmpty()) return false
+    return lower.contains("verify") || lower.contains("captcha") || lower.contains("geetest") ||
+        lower.contains("security") || lower.contains("passport") || lower.contains("challenge") ||
+        lower.contains("validate") || lower.contains("anti")
+}
+
+/**
+ * 解析桌面端超话签到（`weibo.com/p/aj/general/button` 转发 huati 的 `aj/super/checkin`）的响应：
+ * `100000` 成功（data 带 alert_title/alert_subtitle）；`382004` 今日已签到；
+ * `388000` 或响应带验证 scheme 时需要安全验证（scheme 即验证页地址）；
+ * `100003`/`ok=-100` 是登录失效。其余（含历史实证的 `382001`）按失败原样带回 msg。
+ */
+fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
+    val code = root.opt("code")?.toString()?.trim()?.takeIf { it != "null" }.orEmpty()
+    val ok = root.optInt("ok", 1)
+    val msg = root.str("msg").ifBlank { root.str("message") }.trim()
+    val data = root.optJSONObject("data")
+    val alertTitle = data?.str("alert_title")?.trim().orEmpty()
+    val alertSubtitle = data?.str("alert_subtitle")?.trim().orEmpty()
+    val detailMsg = listOf(alertTitle, msg).firstOrNull { it.isNotBlank() }.orEmpty()
+    val scheme = root.str("scheme").ifBlank { data?.str("scheme").orEmpty() }.trim()
+    return when {
+        code == "100003" || ok == -100 || msg == "请先登录" -> SuperTopicCheckinResult(
+            success = false,
+            alreadyChecked = false,
+            message = "登录态已失效，请重新登录",
+            authExpired = true,
+        )
+        code == "382004" || isSuperTopicSignedText(msg) || isSuperTopicSignedText(detailMsg) ->
+            SuperTopicCheckinResult(
+                success = false,
+                alreadyChecked = true,
+                message = detailMsg.ifBlank { "今日已签到" },
+            )
+        code == "388000" || msg.contains("验证") || msg.contains("滑块") ||
+            isSuperTopicVerifyScheme(scheme) -> SuperTopicCheckinResult(
+                success = false,
+                alreadyChecked = false,
+                message = detailMsg.ifBlank { "需要安全验证，请先完成验证后再签到" },
+                needsCaptcha = true,
+                verifyUrl = scheme,
+            )
+        code == "100000" -> SuperTopicCheckinResult(
+            success = true,
+            alreadyChecked = false,
+            message = listOf(alertTitle, alertSubtitle)
+                .filter { it.isNotBlank() }
+                .joinToString("，")
+                .ifBlank { msg.ifBlank { "签到成功" } },
+            alertTitle = alertTitle,
+            alertSubtitle = alertSubtitle,
+        )
+        scheme.isNotBlank() -> SuperTopicCheckinResult(
+            success = false,
+            alreadyChecked = false,
+            message = detailMsg.ifBlank { "需要安全验证，请先完成验证后再签到" },
+            needsCaptcha = true,
+            verifyUrl = scheme,
+        )
+        else -> SuperTopicCheckinResult(
+            success = false,
+            alreadyChecked = false,
+            message = detailMsg.ifBlank { "签到失败" },
+        )
+    }
+}
+
+/**
+ * 判读桌面超话扩展接口（`ajax_proxy/chaohua/page/extend`）里今日是否已签：
+ * `is_sign`/`sign_status` 为 1，或签到按钮文案已是已签态。预热重试用它消化
+ * 「通道报验证、其实已经签上」的误判，避免多弹一次验证页。
+ */
+fun parseSuperTopicExtendSigned(root: JSONObject): Boolean =
+    root.optInt("is_sign", -1) == 1 ||
+        root.optInt("sign_status", -1) == 1 ||
+        isSuperTopicSignedText(root.str("sign_btn_text"))
+
+/**
+ * 从超话页（客户端 `page` 容器）响应里提取签到按钮的 `request_url`：服务端现下发的
+ * 链接带新鲜参数，预热重试优先用它，而不是本地拼的固定地址。找不到时返回 null。
+ */
+fun extractSuperTopicCheckinRequestUrl(root: JSONObject): String? {
+    val pageInfo = root.optJSONObject("pageInfo") ?: return null
+    fun findInButtons(arr: JSONArray?): String? {
+        if (arr == null) return null
+        for (i in 0 until arr.length()) {
+            val btn = arr.optJSONObject(i) ?: continue
+            val params = btn.optJSONObject("params")
+            val candidates = listOf(
+                params?.str("request_url").orEmpty(),
+                btn.str("request_url"),
+                btn.str("scheme"),
+            )
+            val matched = candidates.firstOrNull { url ->
+                url.contains("checkin", ignoreCase = true) &&
+                    (url.startsWith("http://") || url.startsWith("https://"))
+            }
+            if (!matched.isNullOrBlank()) return matched
+        }
+        return null
+    }
+    return findInButtons(pageInfo.optJSONArray("buttons"))
+        ?: findInButtons(pageInfo.optJSONArray("toolbar_menus"))
 }
 
 private val superTopicContainer = Regex("100808[0-9a-fA-F]{32}")
