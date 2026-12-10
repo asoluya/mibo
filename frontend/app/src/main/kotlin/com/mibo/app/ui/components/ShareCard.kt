@@ -23,6 +23,7 @@ import coil3.request.SuccessResult
 import coil3.size.Precision
 import coil3.size.Size
 import com.mibo.app.App
+import com.mibo.app.data.ProbeLog
 import com.mibo.app.data.Status
 import com.mibo.app.data.chatPlainText
 import com.mibo.app.data.formatWeiboTime
@@ -31,6 +32,7 @@ import java.io.FileOutputStream
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -71,34 +73,87 @@ private const val COL_AVATAR_FALLBACK = 0xFFC9C9C9.toInt()
 
 /** 分享入口：补全文 → 取图 → 渲染 → 落 cache → 拉起系统分享面板。失败抛异常由调用方提示。 */
 suspend fun shareStatusImage(context: Context, status: Status) {
-    val full = withFullText(status)
-    val fetched = fetchImages(context, full)
-    val rtFetched = full.retweeted?.let { fetchImages(context, it) }
-    val bitmap = renderShareCard(full, fetched, rtFetched)
+    // SHARE_PROBE：阶段标记只为失败时定位死在哪一段，成功路径无副作用。
+    var probeStage = "fulltext"
+    var probeFetch = ""
     try {
-        val uri = withContext(Dispatchers.IO) {
-            val dir = File(context.cacheDir, "share").apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
-            val file = File(dir, "mibo_share_${full.id}.png")
-            FileOutputStream(file).use { out ->
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "分享图保存失败" }
+        val full = withFullText(status)
+        probeStage = "fetch"
+        val fetched = fetchImages(context, full)
+        probeFetch = shareProbeFetchSummary(fetched)
+        val rtFetched = full.retweeted?.let { fetchImages(context, it) }
+        probeStage = "render"
+        val bitmap = renderShareCard(full, fetched, rtFetched)
+        try {
+            probeStage = "save_share"
+            val uri = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }
+                val file = File(dir, "mibo_share_${full.id}.png")
+                FileOutputStream(file).use { out ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "分享图保存失败" }
+                }
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        }
-        withContext(Dispatchers.Main) {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            withContext(Dispatchers.Main) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(send, "分享图片")
+                if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
             }
-            val chooser = Intent.createChooser(send, "分享图片")
-            if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooser)
+        } finally {
+            bitmap.recycle()
         }
-    } finally {
-        bitmap.recycle()
+    } catch (t: Throwable) {
+        // SHARE_PROBE：整单失败（含协程取消）先落探针再原样抛出，调用方提示口径不变。
+        shareProbeLog(probeStage, status, probeFetch, t)
+        throw t
     }
 }
+
+// ===== SHARE_PROBE（分享图失败探针，定案后本段与 shareStatusImage 内的探针行整段删除）=====
+
+/** 取图结果摘要（只记成败与张数，不记任何地址）。 */
+private fun shareProbeFetchSummary(f: FetchedImages): String =
+    "avatar=${f.avatar != null} pics=${f.pics.count { it != null }}/${f.pics.size}" +
+        " videoCover=${f.videoCover != null} bigPic=${f.bigPic != null}"
+
+/** 整单失败时把阶段、异常堆栈与帖子关键字段落 ProbeLog（设置「实验数据」里看 share_card_fail 段）。 */
+private fun shareProbeLog(stage: String, status: Status, fetchSummary: String, t: Throwable) {
+    val body = buildString {
+        append("stage=").append(stage)
+        append(" cancelled=").append(t is CancellationException)
+        append("\nstatus id=").append(status.id)
+        append(" mid=").append(status.mid)
+        append(" user=").append(status.user?.id.orEmpty())
+        append("\npics=").append(status.pics.size)
+        status.pics.take(9).forEachIndexed { i, p ->
+            append("\n pic[").append(i).append("]=").append(p.width).append('x').append(p.height)
+            append(" preserve=").append(p.preserveUrl)
+            append(" isVideo=").append(p.isVideo)
+            append(" largeBlank=").append(p.large.isBlank())
+        }
+        append("\nvideo=").append(status.video != null)
+        append(" bigPic=").append(status.bigPic != null)
+        status.bigPic?.let {
+            append(" bigPicTitleBlank=").append(it.title.isBlank())
+            append(" bigPicUrlBlank=").append(it.url.isBlank())
+        }
+        append("\ntextHtmlLen=").append(status.textHtml.length)
+        append(" longTextPending=").append(status.longTextPending)
+        append(" retweeted=").append(status.retweeted != null)
+        if (fetchSummary.isNotBlank()) append("\nfetch: ").append(fetchSummary)
+        append("\nerror: ").append(t.javaClass.name).append(": ").append(t.message)
+        append('\n').append(t.stackTraceToString())
+    }
+    ProbeLog.appendText("share_card_fail", body)
+}
+
+// ===== SHARE_PROBE 结束 =====
 
 /** 列表里的长文可能只有截断版：分享图要全文，先按详情页同口径补拉（失败就用手里这份）。 */
 private suspend fun withFullText(status: Status): Status {
@@ -161,12 +216,16 @@ private suspend fun fetchBitmap(context: Context, candidates: List<String>, targ
     val loader = context.imageLoader
     for (url in candidates) {
         if (url.isBlank()) continue
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(Size(targetPx, targetPx))
-            .precision(Precision.INEXACT)
-            .build()
-        val result = runCatching { loader.execute(request) }.getOrNull()
+        // 请求构造也纳入 runCatching：这一环抛错只当这张图取不到，
+        // 不许击穿「单图失败只跳过」的整单降级口径。
+        val result = runCatching {
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .size(Size(targetPx, targetPx))
+                .precision(Precision.INEXACT)
+                .build()
+            loader.execute(request)
+        }.getOrNull()
         if (result is SuccessResult) {
             (result.image as? BitmapImage)?.bitmap?.let { return it }
         }

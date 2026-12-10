@@ -118,6 +118,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 去掉外框后补在列表 12dp 内边距上的横向留白，合计 16dp，与顶栏按钮外框对齐。 */
@@ -247,9 +248,17 @@ fun StatusCard(
             sharing = true
             App.toast("正在生成分享图…")
             scope.launch {
-                runCatching { shareStatusImage(context, status) }
-                    .onFailure { App.toast("分享图生成失败") }
-                sharing = false
+                try {
+                    shareStatusImage(context, status)
+                } catch (e: CancellationException) {
+                    // 卡片离屏等协程取消不是生成失败：失败探针已在 ShareCard 侧记录
+                    // （SHARE_PROBE），这里重新抛出，不误报「分享图生成失败」。
+                    throw e
+                } catch (e: Throwable) {
+                    App.toast("分享图生成失败")
+                } finally {
+                    sharing = false
+                }
             }
         }
     }
