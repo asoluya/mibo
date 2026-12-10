@@ -141,7 +141,6 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import com.mibo.app.ui.MiboIcons
-import com.mibo.app.ui.hyperGlassMaterial
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
@@ -155,14 +154,10 @@ import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Undo
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -643,47 +638,28 @@ private fun ProfileMoreAction(
 }
 
 /**
- * 主页顶栏的搜索圆钮，排在「更多」左边：和返回键同一套玻璃观感，
+ * 主页顶栏的搜索圆钮，排在「更多」左边：和返回键同一套浅磨砂盘
+ * （见 [BackIconButton] 的注释：不用柔光玻璃，小圆盘在真机上会渲成近黑实心盘），
  * 点开 [Route.ProfileSearch] 按关键词搜这个人的微博。uid 还没定下来时不显示。
  */
 @Composable
 private fun ProfileSearchAction(uid: String, nav: NavState) {
     if (uid.isBlank()) return
-    val backdrop = LocalBackdrop.current
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = MiuixTheme.colorScheme
     val onClick = { nav.push(Route.ProfileSearch(uid)) }
-    if (blurEffectsEnabled() && backdrop != null) {
-        Box(
-            modifier = Modifier
-                .padding(end = 8.dp)
-                .size(40.dp)
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = GlassShape(20.dp),
-                    style = GlassDefaults.style(isDark),
-                    alpha = App.settings.barGlassAlpha,
-                    material = hyperGlassMaterial(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shadow = null,
-                    shading = false,
-                )
-                .clip(CircleShape)
-                .clickable(onClick = onClick)
-                .semantics { contentDescription = "搜索TA的微博" }
-                .testTag("profile_search"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(MiuixIcons.Search, "搜索", Modifier.size(24.dp))
-        }
-    } else {
-        IconButton(
-            onClick = onClick,
-            backgroundColor = MiuixTheme.colorScheme.surfaceContainerHigh,
-            cornerRadius = 20.dp,
-            modifier = Modifier.padding(end = 8.dp).testTag("profile_search"),
-        ) {
-            Icon(MiuixIcons.Search, "搜索", Modifier.size(24.dp))
-        }
+    Box(
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.75f))
+            .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "搜索TA的微博" }
+            .testTag("profile_search"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(MiuixIcons.Search, "搜索", Modifier.size(24.dp), tint = scheme.onSurface)
     }
 }
 

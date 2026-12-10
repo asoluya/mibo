@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,15 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import com.mibo.app.App
-import com.mibo.app.ui.LocalBackdrop
-import com.mibo.app.ui.blurEffectsEnabled
-import com.mibo.app.ui.hyperGlassMaterial
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassShape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +55,6 @@ import coil3.compose.AsyncImage
 import com.mibo.app.data.Membership
 import com.mibo.app.data.VerifiedKind
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -411,37 +402,21 @@ private fun toolbarMaterialFill(): Color = MiuixTheme.colorScheme.surfaceContain
 
 @Composable
 fun BackIconButton(onClick: () -> Unit) {
-    // 有柔光玻璃采样层时用整块玻璃圆钮（与展开钮同一套材质），否则回退实色圆钮。
-    val backdrop = LocalBackdrop.current
-    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    if (blurEffectsEnabled() && backdrop != null) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = GlassShape(20.dp),
-                    style = GlassDefaults.style(isDark),
-                    alpha = App.settings.barGlassAlpha,
-                    material = hyperGlassMaterial(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shadow = null,
-                    shading = false,
-                )
-                .clip(CircleShape)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(MiuixIcons.Back, "返回", Modifier.size(24.dp))
-        }
-    } else {
-        IconButton(
-            onClick = onClick,
-            backgroundColor = toolbarMaterialFill(),
-            cornerRadius = 20.dp,
-        ) {
-            Icon(MiuixIcons.Back, "返回", Modifier.size(24.dp))
-        }
+    // 不用柔光玻璃：40dp 小圆盘在真机上会渲成近黑实心盘，图标又随主题走深色，
+    // 压在浅色内容上发黑发闷（2026-12-10 用户截图点名）。改走确定性的浅磨砂盘：
+    // 与文字钮同一份底色（surfaceContainerHigh）降到 75% 不透明 + 细描边，
+    // 图标用 onSurface；深色模式下底色与图标都由主题推导，同样成立。
+    val scheme = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(toolbarMaterialFill().copy(alpha = 0.75f))
+            .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(MiuixIcons.Back, "返回", Modifier.size(24.dp), tint = scheme.onSurface)
     }
 }
 
