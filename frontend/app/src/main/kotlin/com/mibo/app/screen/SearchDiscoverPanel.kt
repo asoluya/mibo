@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.HotBoard
 import com.mibo.app.data.HotItem
+import com.mibo.app.data.formatRelativeMillis
 import com.mibo.app.data.Membership
 import com.mibo.app.data.SearchSuggestEntry
 import com.mibo.app.data.User
@@ -347,15 +348,44 @@ fun HotSearchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            item.rank.toString(),
+            // hotgov 置顶条不占排名：排名格留空对齐，标题旁的 label 说明身份。
+            if (item.pinned) "" else item.rank.toString(),
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (item.rank <= 3) scheme.primary else scheme.onSurfaceSecondary,
             modifier = Modifier.width(28.dp),
         )
-        Text(item.title, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                item.title,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // ajax 榜单才有上榜时刻；容器源回落的条目 onboardAt 为 0，不显示这行。
+            if (item.onboardAt > 0L) {
+                Text(
+                    "${formatRelativeMillis(item.onboardAt)}上榜",
+                    fontSize = 10.sp,
+                    color = scheme.onSurfaceSecondary,
+                )
+            }
+        }
+        if (item.heat.isNotBlank()) {
+            Text(
+                item.heat,
+                fontSize = 12.sp,
+                color = scheme.onSurfaceSecondary,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
         if (item.label.isNotBlank()) {
-            Text(item.label, fontSize = 10.sp, color = scheme.onSurfaceSecondary)
+            Text(
+                item.label,
+                fontSize = 10.sp,
+                color = scheme.onSurfaceSecondary,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
     }
 }

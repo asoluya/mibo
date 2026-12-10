@@ -2331,7 +2331,23 @@ data class CommentPage(
     val nextPage: Int = 0,
 )
 
-data class HotItem(val title: String, val scheme: String, val label: String = "", val rank: Int = 0)
+/**
+ * 热搜榜条目。weibo.com/ajax 榜单（hot_band 系）比容器榜多带热度与上榜时刻：
+ * [heat] 是格式化后的热度文案（如 "301.3万"），[heatValue] 是原始热度数值，
+ * [onboardAt] 是上榜时刻（epoch 毫秒，0 表示未知），[category] 是分类，
+ * [pinned] 是 hotgov 置顶条（不占排名）。容器源回落的条目这几项留空/0。
+ */
+data class HotItem(
+    val title: String,
+    val scheme: String,
+    val label: String = "",
+    val rank: Int = 0,
+    val heat: String = "",
+    val heatValue: Long = 0L,
+    val onboardAt: Long = 0L,
+    val category: String = "",
+    val pinned: Boolean = false,
+)
 
 /**
  * 热搜的榜单。[filterType] 就是 `106003type=25` 容器认的 `filter_type`。
@@ -2340,13 +2356,15 @@ data class HotItem(val title: String, val scheme: String, val label: String = ""
  * 「这里还没有内容」；`region`（同城）要配合城市参数，`personal` / `hotregion` / `friends`
  * 是会回空的子列表，都不适合当固定分类，所以没放进标签栏。
  */
-enum class HotBoard(val label: String, val filterType: String) {
+enum class HotBoard(val label: String, val filterType: String, val ajaxPath: String) {
     // 显示名按用户口径叫「实时」并钉在首位（默认选中跟随首位）；filter_type 仍是 mineband，数据不变。
-    Mine("实时", "mineband"),
-    Realtime("全部热搜", "realtimehot"),
-    Fun("文娱", "fun"),
-    Social("社会", "social"),
-    Life("生活", "lifenav"),
+    // ajaxPath 是 weibo.com/ajax/statuses/ 下的同名榜单（INF 的 hotBoard* 端点表）：
+    // mineBand 要登录态，访客读不到时由调用方回落容器源。
+    Mine("实时", "mineband", "mineBand"),
+    Realtime("全部热搜", "realtimehot", "hot_band"),
+    Fun("文娱", "fun", "entertainment"),
+    Social("社会", "social", "social"),
+    Life("生活", "lifenav", "life"),
     ;
 
     /** 只勾选这一个榜时在标签栏位置显示的小标题。 */
@@ -2626,6 +2644,49 @@ fun formatWeiboTime(raw: String?): String {
     return SimpleDateFormat(pattern, Locale.US).format(date)
 }
 
+/** 把热度数值压成中文习惯的短文案：3012571 → "301.3万"，与 [parseCount] 的单位对齐。 */
+fun formatCompactCount(value: Long): String {
+    if (value <= 0L) return ""
+    if (value >= 100_000_000L) return trimOneDecimal(value / 100_000_000.0) + "亿"
+    if (value >= 10_000L) return trimOneDecimal(value / 10_000.0) + "万"
+    return value.toString()
+}
+
+private fun trimOneDecimal(value: Double): String {
+    val rounded = (value * 10).roundToInt() / 10.0
+    return if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString()
+    else rounded.toString()
+}
+
+/** epoch 毫秒 → "刚刚 / N分钟前 / N小时前 / MM-dd"，与 [formatWeiboTime] 同一套阈值。 */
+fun formatRelativeMillis(millis: Long): String {
+    if (millis <= 0L) return ""
+    val diff = System.currentTimeMillis() - millis
+    if (diff < 0L) return "刚刚"
+    if (diff < 60_000L) return "刚刚"
+    if (diff < 3_600_000L) return "${diff / 60_000L}分钟前"
+    if (diff < 86_400_000L) return "${diff / 3_600_000L}小时前"
+    return SimpleDateFormat("MM-dd", Locale.US).format(Date(millis))
+}
+
+/**
+ * 上下榜时间是 `yyyyMMddHHmm` 北京时间字符串（INF 的 _boardTime 口径）：
+ * 按 GMT+08 解析成绝对时刻，展示时再按设备时区格式化。
+ */
+fun parseBoardTime(text: String?): Long? {
+    val t = text?.trim() ?: return null
+    if (t.length != 12 || t.toLongOrNull() == null) return null
+    return runCatching {
+        SimpleDateFormat("yyyyMMddHHmm", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("GMT+08:00")
+        }.parse(t)?.time
+    }.getOrNull()
+}
+
+/** 上下榜时刻的展示："MM-dd HH:mm"。 */
+fun formatBoardTime(millis: Long): String =
+    SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(millis))
+
 /**
  * 服务端塞进时间线的推广博。
  *
@@ -2685,6 +2746,164 @@ private fun parseHotItemsFromCards(cards: JSONArray?): List<HotItem> {
         }
     }
     return out
+}
+
+/**
+ * weibo.com/ajax/statuses/hot_band 系榜单解析（INF 的 parseHotBand 口径）。
+ * 入参是接口原包（含 data）；我的热搜（mineBand）行在 `realtime` 下，其余榜在 `band_list` 下。
+ * 置顶 hotgov 单列、不占排名；广告条（is_ad/topic_ad）跳过。
+ */
+internal fun parseHotBand(root: JSONObject?, board: HotBoard): List<HotItem> {
+    val data = root?.optJSONObject("data") ?: return emptyList()
+    val out = ArrayList<HotItem>()
+    val gov = data.optJSONObject("hotgov")
+    val govWord = gov?.let { g -> g.str("word").ifBlank { g.str("name") }.trim() }.orEmpty()
+    if (gov != null && govWord.isNotBlank()) {
+        out.add(
+            HotItem(
+                title = govWord.replace("#", ""),
+                scheme = "",
+                label = gov.str("icon_desc").ifBlank { gov.str("small_icon_desc") },
+                pinned = true,
+            )
+        )
+    }
+    val rows = if (board == HotBoard.Mine) data.optJSONArray("realtime")
+    else data.optJSONArray("band_list")
+    if (rows == null) return out
+    var rank = 0
+    for (i in 0 until rows.length()) {
+        val item = rows.optJSONObject(i) ?: continue
+        if (item.optBoolean("is_ad", false) || item.optBoolean("topic_ad", false)) continue
+        val word = item.str("word").ifBlank { item.str("query") }.ifBlank { item.str("note") }.trim()
+        if (word.isBlank()) continue
+        rank++
+        val scheme = item.str("word_scheme").trim()
+        val displayHot = item.str("display_hot").trim()
+        val heatValue = if (displayHot.isNotEmpty()) {
+            parseCount(displayHot)?.toLong() ?: item.optLong("num", 0L)
+        } else {
+            item.optLong("num", 0L)
+        }
+        val heat = if (displayHot.isNotEmpty() && displayHot != heatValue.toString()) {
+            displayHot
+        } else if (heatValue > 0L) {
+            formatCompactCount(heatValue)
+        } else ""
+        val label = item.str("label_name").ifBlank { item.str("icon_desc") }.ifBlank {
+            when (item.int("flag")) {
+                1 -> "新"
+                2 -> "热"
+                else -> ""
+            }
+        }
+        val onboard = item.optLong("onboard_time", 0L)
+        out.add(
+            HotItem(
+                title = word,
+                scheme = scheme,
+                label = label,
+                rank = rank,
+                heat = heat,
+                heatValue = heatValue,
+                onboardAt = if (onboard > 0L) onboard * 1000L else 0L,
+                category = (item.str("category").ifBlank { item.str("display_info") })
+                    .split(",").firstOrNull()?.trim().orEmpty(),
+            )
+        )
+    }
+    return out
+}
+
+/** 话题上榜的一段记录（INF 的 TopicBoardStint 口径；档三的趋势图不做，只列这段）。 */
+data class TopicBoardStint(
+    val board: String,
+    val bestRank: Int?,
+    val minutes: Int,
+    val onAt: Long?,
+    /** 下榜时刻；仍在榜时为 null（INF 口径：距今 12 分钟内的 off 值算在榜中）。 */
+    val offAt: Long?,
+)
+
+/**
+ * #话题# 的头部信息卡（INF 的 parseTopicDetail 口径，档二只取头卡要的字段）。
+ * 全空时解析返回 null，调用方整卡不渲染。
+ */
+data class TopicInfo(
+    val title: String,
+    val lead: String?,
+    val coverUrl: String?,
+    val reads: Long?,
+    val discussions: Long?,
+    val originals: Long?,
+    val interactions: Long?,
+    val host: String?,
+    val hostId: String?,
+    val category: String?,
+    val boards: List<TopicBoardStint> = emptyList(),
+)
+
+internal fun parseTopicDetail(root: JSONObject?): TopicInfo? {
+    val data = root?.optJSONObject("data") ?: return null
+    val base = data.optJSONObject("baseInfo") ?: return null
+    val obj = base.optJSONObject("object")
+    val count = base.optJSONObject("count")
+    val claim = base.optJSONObject("claim_info")
+    val band = base.optJSONObject("band_info")?.optJSONObject("hot_band")?.optJSONObject("ori")
+    val summary = obj?.str("summary")?.let { stripHtml(it).trim() }?.takeIf { it.isNotBlank() }
+    val hostName = claim?.str("screen_name")?.takeIf { it.isNotBlank() }
+    fun positive(key: String): Long? {
+        val v = count?.optLong(key, -1L) ?: -1L
+        return if (v > 0L) v else null
+    }
+    val boards = ArrayList<TopicBoardStint>()
+    val stints = data.optJSONObject("baseData")
+        ?.optJSONObject("m_rank_pos_duration")?.optJSONArray("data")
+    if (stints != null) {
+        val now = System.currentTimeMillis()
+        for (i in 0 until stints.length()) {
+            val item = stints.optJSONObject(i) ?: continue
+            val name = item.str("cate_desc").trim()
+            if (name.isEmpty()) continue
+            val on = parseBoardTime(item.str("on_board_time"))
+            val off = parseBoardTime(item.str("off_board_time"))
+            boards.add(
+                TopicBoardStint(
+                    board = name,
+                    bestRank = item.optInt("top_pos", -1).takeIf { it > 0 },
+                    minutes = item.optInt("duration_minute", 0),
+                    onAt = on,
+                    offAt = if (off != null && now - off > 12 * 60_000L) off else null,
+                )
+            )
+        }
+    }
+    val category = listOfNotNull(
+        band?.str("category"),
+        obj?.str("category_str"),
+        obj?.str("category")?.split("|")?.firstOrNull(),
+    ).firstOrNull { it.isNotBlank() }?.trim()
+    val info = TopicInfo(
+        title = obj?.str("display_name").orEmpty(),
+        lead = summary,
+        coverUrl = obj?.optJSONObject("image")?.str("url")?.takeIf { it.isNotBlank() },
+        reads = positive("read"),
+        discussions = positive("mention"),
+        originals = positive("ori_m"),
+        interactions = positive("interact"),
+        host = hostName,
+        hostId = if (hostName == null) null else {
+            claim?.str("idstr").orEmpty()
+                .ifBlank { claim?.str("id").orEmpty() }
+                .takeIf { it.isNotBlank() }
+        },
+        category = category,
+        boards = boards,
+    )
+    val empty = info.lead == null && info.host == null && info.reads == null &&
+        info.discussions == null && info.originals == null && info.interactions == null &&
+        info.coverUrl == null && info.boards.isEmpty()
+    return if (empty) null else info
 }
 
 fun parseCards(root: JSONObject?): FeedPage =

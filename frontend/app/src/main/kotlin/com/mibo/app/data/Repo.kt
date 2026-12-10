@@ -2009,8 +2009,27 @@ class Repo(private val context: Context, private val store: Store) {
         return FeedPage(items, next.ifBlank { null })
     }
 
-    /** 热搜榜。[board] 换的是容器上的 `filter_type`，几个榜的条目结构完全一样。 */
+    /**
+     * 热搜榜：先走 weibo.com/ajax 榜单（hot_band 系，条目带热度值与上榜时刻）；
+     * 拉取失败或回空时回落旧的 m.weibo.cn 容器源（INF 的 hot_band 换源口径，
+     * 容器源就是 INF 的回落源；两个源的排名/热度可能有分钟级不一致，不混排）。
+     * 我的热搜（mineBand）要登录态：访客读不到时解析为空，同样走回落。
+     */
     suspend fun hot(board: HotBoard = HotBoard.Realtime, force: Boolean = false): List<HotItem> {
+        val ajax = try {
+            parseHotBand(
+                Api.getDesktop(
+                    "https://weibo.com/ajax/statuses/${board.ajaxPath}",
+                    desktopCookieOrNull(),
+                ),
+                board,
+            )
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
+        }
+        if (!ajax.isNullOrEmpty()) return ajax
         val cid = "106003type=25&t=3&disable_hot=1&filter_type=${board.filterType}"
         if (isClientChannel()) {
             val root = containerGet("page", mapOf("containerid" to cid))
@@ -2026,6 +2045,32 @@ class Repo(private val context: Context, private val store: Store) {
             force,
         )
         return parseHotItems(root)
+    }
+
+    /**
+     * #话题# 的头部信息（m.s.weibo.com/ajax_topic/detail，INF 的 topicDetail 口径）：
+     * 无鉴权，但必须带该话题自己的 vtopic 页作 Referer，否则服务端回 100001「非法请求」
+     * （已实测：带 Referer 回 code 100000 全量数据，不带回 100001）。
+     * 非话题词 detail 回空是常态：解析为空时返回 null，调用方整卡不渲染、不报错。
+     */
+    suspend fun topicDetail(topic: String): TopicInfo? {
+        val query = topic.trim()
+        if (query.isEmpty()) return null
+        val referer = "https://m.s.weibo.com/vtopic/detail_new?q=" +
+            java.net.URLEncoder.encode(query, "UTF-8")
+        val root = try {
+            Api.getDesktop(
+                Api.url("https://m.s.weibo.com/ajax_topic/detail", mapOf("q" to query)),
+                desktopCookieOrNull(),
+                referer,
+            )
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            return null
+        }
+        if (root.str("code") != "100000") return null
+        return parseTopicDetail(root)
     }
 
     /**

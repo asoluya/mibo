@@ -1,6 +1,7 @@
 package com.mibo.app.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,7 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -45,8 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.mibo.app.App
+import com.mibo.app.data.TopicBoardStint
 import com.mibo.app.data.TopicChannel
+import com.mibo.app.data.TopicInfo
+import com.mibo.app.data.formatBoardTime
+import com.mibo.app.data.formatCompactCount
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
@@ -92,6 +101,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
@@ -122,6 +132,17 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
         with(density) { barHeightPx.toDp() }
     } else {
         fallbackTopHeight
+    }
+    // 话题头卡（档二）：只拉一次，detail 回空/失败时 topicInfo 保持 null，整卡不渲染。
+    var topicInfo by remember(topic) { mutableStateOf<TopicInfo?>(null) }
+    LaunchedEffect(topic) {
+        topicInfo = try {
+            App.repo.topicDetail(topic)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     Box(Modifier.fillMaxSize().background(pageContainerColor()).testTag("topic_feed_screen")) {
@@ -174,6 +195,13 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                         ),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
+                        // 头卡只挂在首个分类（综合）顶部：话题级信息，进页即见，换分类不重复出现。
+                        val info = topicInfo
+                        if (pageIndex == 0 && info != null) {
+                            item(key = "topic_header") {
+                                TopicHeaderCard(topic = topic, info = info, nav = nav)
+                            }
+                        }
                         if (store.items.isEmpty()) {
                             item(key = "state") {
                                 when {
@@ -407,4 +435,144 @@ private fun TopicChannel.icon(): ImageVector = when (this) {
     TopicChannel.Videos -> MiuixIcons.Play
     TopicChannel.Following -> MiuixIcons.Contacts
     TopicChannel.Hot -> MiuixIcons.Promotions
+}
+
+/**
+ * #话题# 头部信息卡（档二）：封面 + 导语 + 主持人 + 阅读/讨论/原创/互动四计数 + 上榜记录。
+ * detail 回空时调用方不渲染本卡（topicInfo 为 null），帖子流照常。
+ */
+@Composable
+private fun TopicHeaderCard(topic: String, info: TopicInfo, nav: NavState) {
+    val scheme = MiuixTheme.colorScheme
+    val horizontalPadding = searchHorizontalPadding()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceContainer)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!info.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = info.coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = info.title.ifBlank { topic },
+                    color = scheme.onSurface,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!info.category.isNullOrBlank()) {
+                    Text(
+                        text = info.category,
+                        color = scheme.onSurfaceSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (!info.lead.isNullOrBlank()) {
+            Text(
+                text = info.lead.orEmpty(),
+                color = scheme.onSurface,
+                fontSize = 13.sp,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        val counts = listOf(
+            "阅读" to info.reads,
+            "讨论" to info.discussions,
+            "原创" to info.originals,
+            "互动" to info.interactions,
+        ).filter { it.second != null }
+        if (counts.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                counts.forEach { (label, value) ->
+                    Column {
+                        Text(
+                            text = formatCompactCount(value ?: 0L),
+                            color = scheme.onSurface,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = label,
+                            color = scheme.onSurfaceSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        }
+        if (!info.host.isNullOrBlank()) {
+            val hostId = info.hostId.orEmpty()
+            Row(
+                modifier = Modifier.padding(top = 12.dp).then(
+                    if (hostId.isNotBlank()) {
+                        Modifier.clickable { nav.push(Route.Profile(hostId)) }
+                    } else Modifier
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = "主持人：", color = scheme.onSurfaceSecondary, fontSize = 12.sp)
+                Text(text = info.host.orEmpty(), color = scheme.onSurface, fontSize = 12.sp)
+            }
+        }
+        if (info.boards.isNotEmpty()) {
+            Text(
+                text = "上榜记录",
+                color = scheme.onSurface,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            info.boards.forEach { stint ->
+                Text(
+                    text = stintLine(stint),
+                    color = scheme.onSurfaceSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 上榜记录一行："热搜榜 · 最高第1名 · 在榜1小时30分 · 12-10 10:25 上榜 · 在榜中/11:54 下榜"。 */
+private fun stintLine(stint: TopicBoardStint): String {
+    val parts = ArrayList<String>()
+    parts.add(stint.board)
+    stint.bestRank?.let { parts.add("最高第${it}名") }
+    if (stint.minutes > 0) parts.add("在榜${formatStintDuration(stint.minutes)}")
+    stint.onAt?.let { parts.add("${formatBoardTime(it)} 上榜") }
+    if (stint.offAt != null) {
+        parts.add("${formatBoardTime(stint.offAt)} 下榜")
+    } else if (stint.onAt != null) {
+        parts.add("在榜中")
+    }
+    return parts.joinToString(" · ")
+}
+
+private fun formatStintDuration(minutes: Int): String {
+    if (minutes <= 0) return ""
+    val h = minutes / 60
+    val m = minutes % 60
+    return if (h > 0) "${h}小时${if (m > 0) "${m}分钟" else ""}" else "${m}分钟"
 }
