@@ -20,6 +20,7 @@ import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.size.Size
 import com.mibo.app.App
@@ -223,6 +224,8 @@ private suspend fun fetchBitmap(context: Context, candidates: List<String>, targ
                 .data(url)
                 .size(Size(targetPx, targetPx))
                 .precision(Precision.INEXACT)
+                // 分享卡画在离屏软件 Canvas 上：硬件位图会被 drawBitmap 拒绝，必须强制软件位图。
+                .allowHardware(false)
                 .build()
             loader.execute(request)
         }.getOrNull()
