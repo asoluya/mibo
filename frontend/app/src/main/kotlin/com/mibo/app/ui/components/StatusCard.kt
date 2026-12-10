@@ -251,8 +251,7 @@ fun StatusCard(
                 try {
                     shareStatusImage(context, status)
                 } catch (e: CancellationException) {
-                    // 卡片离屏等协程取消不是生成失败：失败探针已在 ShareCard 侧记录
-                    // （SHARE_PROBE），这里重新抛出，不误报「分享图生成失败」。
+                    // 卡片离屏等协程取消不是生成失败，重新抛出，不误报「分享图生成失败」。
                     throw e
                 } catch (e: Throwable) {
                     App.toast("分享图生成失败")
