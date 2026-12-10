@@ -113,6 +113,7 @@ import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Play
+import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -239,6 +240,19 @@ fun StatusCard(
         )
         App.toast("已复制链接")
     }
+    // 分享图片：离屏渲染一张分享卡走系统分享面板（ShareCard.kt）；生成中防重复点。
+    var sharing by remember(status.id) { mutableStateOf(false) }
+    val handleShareImage: () -> Unit = {
+        if (!sharing) {
+            sharing = true
+            App.toast("正在生成分享图…")
+            scope.launch {
+                runCatching { shareStatusImage(context, status) }
+                    .onFailure { App.toast("分享图生成失败") }
+                sharing = false
+            }
+        }
+    }
     // 屏蔽博主：本地名单制，这个博主的微博从此不在信息流出现（设置「应用相关」可取消）。
     val selfUid = if (App.isRepoReady()) App.repo.session?.uid else null
     val blockTarget = status.user?.takeIf { u ->
@@ -277,6 +291,7 @@ fun StatusCard(
             onEdit = handleEdit,
             onCopyLinks = handleCopyLinks,
             onCopyWeiboLink = handleCopyWeiboLink,
+            onShareImage = handleShareImage,
             onBlockAuthor = handleBlockAuthor,
             onNotInterested = handleNotInterested,
         )
@@ -447,6 +462,7 @@ fun StatusHeader(
     onEdit: (() -> Unit)? = null,
     onCopyLinks: (() -> Unit)? = null,
     onCopyWeiboLink: (() -> Unit)? = null,
+    onShareImage: (() -> Unit)? = null,
     onBlockAuthor: (() -> Unit)? = null,
     onNotInterested: (() -> Unit)? = null,
 ) {
@@ -493,7 +509,7 @@ fun StatusHeader(
                         FollowTagBadge(tag, compact = true)
                     }
                 }
-                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onEdit != null || onCopyLinks != null || onCopyWeiboLink != null || onBlockAuthor != null || onNotInterested != null)) {
+                if (showMore && (onToggleFavorite != null || onToggleCloudFavorite != null || onDelete != null || onEdit != null || onCopyLinks != null || onCopyWeiboLink != null || onShareImage != null || onBlockAuthor != null || onNotInterested != null)) {
                     Spacer(Modifier.width(6.dp))
                     StatusMoreButton(
                         statusId = status.id,
@@ -505,6 +521,7 @@ fun StatusHeader(
                         onEdit = onEdit,
                         onCopyLinks = onCopyLinks,
                         onCopyWeiboLink = onCopyWeiboLink,
+                        onShareImage = onShareImage,
                         onBlockAuthor = onBlockAuthor,
                         onNotInterested = onNotInterested,
                     )
@@ -577,6 +594,7 @@ private fun StatusMoreButton(
     onEdit: (() -> Unit)?,
     onCopyLinks: (() -> Unit)?,
     onCopyWeiboLink: (() -> Unit)?,
+    onShareImage: (() -> Unit)?,
     onBlockAuthor: (() -> Unit)?,
     onNotInterested: (() -> Unit)?,
 ) {
@@ -625,6 +643,9 @@ private fun StatusMoreButton(
                         }
                         if (onCopyWeiboLink != null) {
                             add(App.GlassMenuItem(text = "复制链接", icon = MiuixIcons.Link, onClick = onCopyWeiboLink))
+                        }
+                        if (onShareImage != null) {
+                            add(App.GlassMenuItem(text = "分享图片", icon = MiuixIcons.Share, onClick = onShareImage))
                         }
                         if (onNotInterested != null) {
                             add(App.GlassMenuItem(text = "不感兴趣", icon = MiuixIcons.Hide, onClick = onNotInterested))

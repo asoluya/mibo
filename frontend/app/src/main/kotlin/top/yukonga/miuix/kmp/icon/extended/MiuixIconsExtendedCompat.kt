@@ -48,6 +48,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Undo
@@ -138,6 +139,8 @@ val MiuixIcons.Search: ImageVector get() = symbolVector(MiuixIcons.Symbol.Search
 val MiuixIcons.Send: ImageVector get() = symbolVector(MiuixIcons.Symbol.Send)
 
 val MiuixIcons.Settings: ImageVector get() = symbolVector(MiuixIcons.Symbol.Settings)
+
+val MiuixIcons.Share: ImageVector get() = symbolVector(MiuixIcons.Symbol.Share)
 
 val MiuixIcons.Sort: ImageVector get() = symbolVector(MiuixIcons.Symbol.Sort1)
 
