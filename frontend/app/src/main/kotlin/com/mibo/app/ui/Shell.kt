@@ -1907,34 +1907,38 @@ private fun SegmentedTabRow(
         with(density) { dragOffsetPx.toDp() })
         .coerceIn(0.dp, maxOffset + segmentWidth - indicatorWidth)
     val shape = RoundedCornerShape(50)
-    Box(
-        modifier
-            .height(45.dp)
-            .clip(shape)
-            .then(
-                if (glass && backdrop != null) {
-                    // 与顶/底栏同款材质：全应用统一玻璃配方（hyperGlassMaterial）+ 描边 + 顶栏底栏透明度。
-                    Modifier.glassPanel(
-                        backdrop = backdrop,
-                        shape = GlassShape(50.dp),
-                        style = GlassDefaults.style(isDark),
-                        alpha = App.settings.barGlassAlpha,
-                        material = hyperGlassMaterial(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(isDark),
-                        shadow = null,
-                        shading = false,
-                    )
-                } else {
-                    Modifier.background(
-                        scheme.surfaceContainer.copy(
-                            alpha = App.settings.barGlassAlpha,
-                        ),
-                        shape,
-                    )
-                },
-            )
-            .padding(5.dp),
-    ) {
+    Box(modifier.height(45.dp)) {
+        // 背景单独一层：透明度滑杆乘在整层玻璃上（graphicsLayer），内容不跟着淡；
+        // 只传 glassPanel 的 alpha 只调染色、模糊层仍不透明，滑杆没生效（v2.32 修复）。
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(shape)
+                .then(
+                    if (glass && backdrop != null) {
+                        Modifier
+                            .graphicsLayer { alpha = App.settings.barGlassAlpha }
+                            .glassPanel(
+                                backdrop = backdrop,
+                                shape = GlassShape(50.dp),
+                                style = GlassDefaults.style(isDark),
+                                alpha = 1f,
+                                material = hyperGlassMaterial(isDark),
+                                stroke = GlassEdgeStrokes.forTheme(isDark),
+                                shadow = null,
+                                shading = false,
+                            )
+                    } else {
+                        Modifier.background(
+                            scheme.surfaceContainer.copy(
+                                alpha = App.settings.barGlassAlpha,
+                            ),
+                            shape,
+                        )
+                    },
+                ),
+        )
+        Box(Modifier.matchParentSize().padding(5.dp)) {
         Box(
             Modifier
                 .offset(x = indicatorX)
@@ -1986,6 +1990,7 @@ private fun SegmentedTabRow(
                     tabContent(index, index == selectedIndex)
                 }
             }
+        }
         }
     }
 }
@@ -2367,8 +2372,8 @@ fun FloatingBottomBar(
             color = if (glassActive) {
                 Color.Transparent
             } else {
-                // 玻璃不可用时回退实色胶囊：不带透明度，免得透出下层内容成残影。
-                MiuixTheme.colorScheme.surfaceContainer
+                // 玻璃不可用时回退实色胶囊，透明度仍跟随滑杆。
+                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha)
             },
             horizontalAlignment = Alignment.Start,
             defaultWindowInsetsPadding = false,
@@ -2625,14 +2630,13 @@ private fun ProfileCircleButton(
     val background = if (glassActive && backdrop != null) {
         Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(colorScheme.surfaceContainer, CircleShape)
+        Modifier.background(colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha), CircleShape)
     }
     // 外层 Box 不裁剪：未读角标要探出圆钮右上角，裁剪只套在圆钮本体上。
     Box(modifier = modifier.size(52.dp)) {
     Box(
         modifier = Modifier
             .size(52.dp)
-            .then(background)
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2646,6 +2650,8 @@ private fun ProfileCircleButton(
             .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
+        // 背景单独一层，透明度滑杆只淡玻璃、不淡图标（v2.32）。
+        Box(Modifier.matchParentSize().then(background))
         if (!avatarUrl.isNullOrBlank()) {
             val ringModifier = if (selected) {
                 Modifier.border(1.5.dp, colorScheme.onSurface, CircleShape)
@@ -2709,12 +2715,11 @@ private fun ExpandCircleButton(
     val background = if (glassActive && backdrop != null) {
         Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(colorScheme.surfaceContainer, CircleShape)
+        Modifier.background(colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha), CircleShape)
     }
     Box(
         modifier = modifier
             .size(52.dp)
-            .then(background)
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2725,6 +2730,7 @@ private fun ExpandCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.matchParentSize().then(background))
         Image(
             imageVector = if (expanded) MiuixIcons.ExpandMore else MiuixIcons.ExpandLess,
             contentDescription = if (expanded) "收起" else "展开",
@@ -2780,12 +2786,11 @@ private fun GlassCircleButton(
     val background = if (glassActive && backdrop != null) {
         Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
-        Modifier.background(colorScheme.surfaceContainer, CircleShape)
+        Modifier.background(colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha), CircleShape)
     }
     Box(
         modifier = modifier
             .size(52.dp)
-            .then(background)
             .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2795,6 +2800,7 @@ private fun GlassCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.matchParentSize().then(background))
         Image(
             imageVector = icon,
             contentDescription = contentDescription,

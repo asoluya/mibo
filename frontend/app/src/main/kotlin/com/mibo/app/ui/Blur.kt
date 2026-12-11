@@ -124,17 +124,21 @@ fun AppBarSurface(
         // 动态雾面：静态（列表在顶部、scrollFraction=0）时顶栏保持全透明原样，
         // 滚动后雾面随 scrollFraction 渐入、回顶部渐隐。材质单独一层用
         // graphicsLayer 在 draw 阶段乘 alpha，顶栏内容（标题/按钮）不跟着淡。
-        // fraction=1 时与旧行为一致：玻璃浓度 glassAlpha + 提白 (1-glassAlpha)。
+        // 透明度滑杆必须乘在整层材质上：glassPanel 的 alpha 只调染色浓度、
+        // 模糊层本身仍不透明，再叠一层 (1-glassAlpha) 提白，总不透明度恒定，
+        // 滑杆等于没生效（v2.32 修复）。提白改固定小浓度，只保可读性。
         Box(modifier) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .graphicsLayer { alpha = scrollFraction().coerceIn(0f, 1f) }
+                    .graphicsLayer {
+                        alpha = scrollFraction().coerceIn(0f, 1f) * glassAlpha
+                    }
                     .glassPanel(
                         backdrop = backdrop,
                         shape = GlassShape(cornerRadius),
                         style = GlassDefaults.style(isDark),
-                        alpha = glassAlpha,
+                        alpha = 1f,
                         material = hyperGlassMaterial(isDark),
                         // 不描边：整幅顶栏的边缘高光会被看成分割线（分段行上下各一道）。
                         stroke = null,
@@ -145,7 +149,7 @@ fun AppBarSurface(
                         drawRoundRect(
                             containerColor,
                             cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                            alpha = 1f - glassAlpha,
+                            alpha = 0.2f,
                         )
                     },
             )
@@ -155,7 +159,8 @@ fun AppBarSurface(
     }
     Box(
         modifier.drawBehind {
-            val alpha = scrollFraction().coerceIn(0f, 1f)
+            // 无玻璃时实色也要跟随透明度滑杆，否则滑杆在此分支完全没生效。
+            val alpha = scrollFraction().coerceIn(0f, 1f) * App.settings.barGlassAlpha
             if (alpha > 0f) {
                 drawRoundRect(
                     containerColor,
@@ -194,16 +199,20 @@ fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
  */
 @Composable
 fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, cornerRadius: Dp): Modifier =
-    glassPanel(
-        backdrop = backdrop,
-        shape = GlassShape(cornerRadius),
-        style = GlassDefaults.style(isDark),
-        alpha = App.settings.barGlassAlpha,
-        material = hyperGlassMaterial(isDark),
-        stroke = GlassEdgeStrokes.forTheme(isDark),
-        shadow = null,
-        shading = false,
-    )
+    // 透明度滑杆乘在整层上（graphicsLayer），不能只传给 glassPanel 的 alpha：
+    // 那只调染色、模糊层仍不透明，滑杆看不出变化（v2.32 修复）。
+    // 注意：本 modifier 须挂在纯背景元素上，挂在带内容的容器上内容会跟着淡。
+    graphicsLayer { alpha = App.settings.barGlassAlpha }
+        .glassPanel(
+            backdrop = backdrop,
+            shape = GlassShape(cornerRadius),
+            style = GlassDefaults.style(isDark),
+            alpha = 1f,
+            material = hyperGlassMaterial(isDark),
+            stroke = GlassEdgeStrokes.forTheme(isDark),
+            shadow = null,
+            shading = false,
+        )
 
 /**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。
