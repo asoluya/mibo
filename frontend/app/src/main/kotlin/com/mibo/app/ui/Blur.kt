@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -55,21 +54,31 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
     if (!App.settings.hdrGlassHighlight) return this
     return drawBehind {
         val alpha = if (isDark) 0.55f else 0.4f
-        val paint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = 1.dp.toPx()
-            setColor(android.graphics.Color.valueOf(1.35f, 1.35f, 1.35f, alpha))
-        }
-        val inset = paint.strokeWidth / 2f
+        // 扩展 sRGB 色域里 1.35 的分量不被钳制，Compose 以 float 颜色下发，
+        // 窗口 HDR 模式下即约 1.35 倍 SDR 白。android.graphics.Paint 只有
+        // setColor(Int)，装不下扩展色域颜色，别改回原生 Paint。
+        val hdrWhite = Color(
+            1.35f, 1.35f, 1.35f, alpha,
+            androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
+        )
+        val strokeWidth = 1.dp.toPx()
+        val inset = strokeWidth / 2f
         if (bottomEdgeOnly) {
-            drawContext.canvas.nativeCanvas.drawLine(
-                0f, size.height - inset, size.width, size.height - inset, paint,
+            drawLine(
+                color = hdrWhite,
+                start = androidx.compose.ui.geometry.Offset(0f, size.height - inset),
+                end = androidx.compose.ui.geometry.Offset(size.width, size.height - inset),
+                strokeWidth = strokeWidth,
             )
         } else {
-            val r = cornerRadius.toPx()
-            drawContext.canvas.nativeCanvas.drawRoundRect(
-                inset, inset, size.width - inset, size.height - inset, r, r, paint,
+            drawRoundRect(
+                color = hdrWhite,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(
+                    size.width - strokeWidth, size.height - strokeWidth,
+                ),
+                cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(strokeWidth),
             )
         }
     }
