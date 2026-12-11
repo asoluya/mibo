@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,7 +309,8 @@ private fun NotificationEntryRow(onClick: () -> Unit) {
             Box(
                 Modifier
                     .size(8.dp)
-                    .background(scheme.error, CircleShape),
+                    // 未读点固定红色，不随强调色变化
+                    .background(Color(0xFFFF3B30), CircleShape),
             )
         }
     }
@@ -362,7 +364,8 @@ private fun MessageRow(
             Box(
                 Modifier
                     .size(8.dp)
-                    .background(scheme.primary, CircleShape),
+                    // 未读点固定红色，不随强调色变化
+                    .background(Color(0xFFFF3B30), CircleShape),
             )
         }
     }
