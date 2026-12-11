@@ -1975,8 +1975,6 @@ private fun SegmentedTabRow(
                     Modifier
                         .width(segmentWidth)
                         .fillMaxHeight()
-                        // 三个按钮框各自挂 HDR 高光描边。
-                        .hdrGlassEdge(17.dp, isDark)
                         .then(tabModifier(index))
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -2094,7 +2092,8 @@ private fun FeedTabs(
             val menu = filterMenu && feedTabs.getOrNull(index)?.isCenter == true
             // 选中格按强调色显示（文字与展开三角同色），再配指示器的强调色轮廓：
             // 参考微信底栏那种选中即变色的读法，一眼能分清选中的是哪格。
-            val labelColor = if (active) scheme.primary else scheme.onSurface
+            // 顶栏三个子胶囊不挂 HDR 框，标题字本身 HDR 增亮（大胶囊框已有 HDR）。
+            val labelColor = hdrBoost(if (active) scheme.primary else scheme.onSurface)
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -2540,11 +2539,14 @@ private fun FloatingTabItem(
     val colorScheme = MiuixTheme.colorScheme
     val shownSelected = highlightOverride ?: selected
     // 选中项图标与文字都按强调色（与顶栏分段一致，参考微信底栏选中即变色）。
-    val tint = if (shownSelected) {
-        colorScheme.primary
-    } else {
-        colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.UnselectedAlpha)
-    }
+    // 底栏图标本身 HDR 增亮（不只是胶囊框）。
+    val tint = hdrBoost(
+        if (shownSelected) {
+            colorScheme.primary
+        } else {
+            colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.UnselectedAlpha)
+        },
+    )
     Column(
         modifier
             .width(itemWidth)
@@ -2624,7 +2626,7 @@ private fun ProfileCircleButton(
     badgeCount: Int = 0,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    val tint = if (selected) colorScheme.onSurface else colorScheme.onSurfaceSecondary
+    val tint = hdrBoost(if (selected) colorScheme.onSurface else colorScheme.onSurfaceSecondary)
     var menuExpanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val extraRightShiftPx = with(density) { 68.dp.roundToPx() }
@@ -2739,7 +2741,7 @@ private fun ExpandCircleButton(
             imageVector = if (expanded) MiuixIcons.ExpandMore else MiuixIcons.ExpandLess,
             contentDescription = if (expanded) "收起" else "展开",
             modifier = Modifier.size(26.dp),
-            colorFilter = ColorFilter.tint(colorScheme.onSurface),
+            colorFilter = ColorFilter.tint(hdrBoost(colorScheme.onSurface)),
         )
     }
 }
@@ -2809,7 +2811,7 @@ private fun GlassCircleButton(
             imageVector = icon,
             contentDescription = contentDescription,
             modifier = iconModifier.size(26.dp),
-            colorFilter = ColorFilter.tint(colorScheme.onSurface),
+            colorFilter = ColorFilter.tint(hdrBoost(colorScheme.onSurface)),
         )
     }
 }

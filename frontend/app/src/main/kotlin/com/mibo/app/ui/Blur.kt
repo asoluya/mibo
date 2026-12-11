@@ -89,6 +89,19 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
     }
 }
 
+/**
+ * HDR 增亮一份颜色（图标/标题字用）：分量乘 1.35 进扩展 sRGB，
+ * 窗口 HDR 模式下比 SDR 白亮一截；开关关时原样返回。
+ */
+fun hdrBoost(color: Color): Color {
+    if (!App.settings.hdrGlassHighlight) return color
+    val c = color.convert(androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb)
+    return Color(
+        c.red * 1.35f, c.green * 1.35f, c.blue * 1.35f, c.alpha,
+        androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
+    )
+}
+
 /** 模糊效果恒定开启（原设置开关已按用户要求去掉）：顶栏与玻璃面始终采样 backdrop。 */
 @Composable
 fun blurEffectsEnabled(): Boolean = true
