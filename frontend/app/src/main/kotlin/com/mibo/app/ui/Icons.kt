@@ -8,14 +8,22 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import com.mibo.app.data.BottomBarItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.All
+import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
 import top.yukonga.miuix.kmp.icon.extended.Create
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Image
+import top.yukonga.miuix.kmp.icon.extended.Location
 import top.yukonga.miuix.kmp.icon.extended.Messages
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Recent
+import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.VolumeOff
 import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 
@@ -681,4 +689,24 @@ object MiboIcons {
 
     /** 实况图静音：线性扬声器与叉号。 */
     val VolumeOff: ImageVector get() = MiuixIcons.VolumeOff
+}
+
+/** 底栏栏位图标：选中/未选中同图，靠 tint 区分（与现行底栏三项一致）。 */
+fun bottomBarItemIcon(item: BottomBarItem, selected: Boolean): ImageVector = when (item) {
+    BottomBarItem.Messages -> if (selected) MiboIcons.MessagesFilled else MiboIcons.MessagesOutline
+    BottomBarItem.Feed -> if (selected) MiboIcons.FeedFilled else MiboIcons.FeedOutline
+    BottomBarItem.Search -> MiuixIcons.Search
+    BottomBarItem.Publish -> MiboIcons.Feather
+    BottomBarItem.Profile -> if (selected) MiboIcons.ProfileFilled else MiboIcons.ProfileOutline
+    BottomBarItem.Notifications -> MiboIcons.Bell
+    BottomBarItem.Topic -> MiboIcons.Topic
+    BottomBarItem.Nearby -> MiuixIcons.Location
+    BottomBarItem.Favorites -> MiuixIcons.Favorites
+    BottomBarItem.History -> MiboIcons.History
+    BottomBarItem.MyLikes -> MiboIcons.Heart
+    BottomBarItem.Drafts -> MiuixIcons.Create
+    BottomBarItem.Accounts -> MiuixIcons.Contacts
+    BottomBarItem.Settings -> MiuixIcons.Settings
+    BottomBarItem.KeywordBlock -> MiuixIcons.Hide
+    BottomBarItem.About -> MiuixIcons.All
 }

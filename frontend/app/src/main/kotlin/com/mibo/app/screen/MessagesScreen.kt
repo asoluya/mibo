@@ -42,6 +42,7 @@ import com.mibo.app.App
 import com.mibo.app.data.MessageItem
 import com.mibo.app.data.chatPlainText
 import com.mibo.app.data.formatWeiboTime
+import com.mibo.app.data.shouldOfferLocalConversationDelete
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.Route
@@ -131,6 +132,7 @@ fun MessagesScreen(
     val listState = state.listState
     val pullState = rememberPullToRefreshState()
     var pendingDelete by remember { mutableStateOf<MessageItem?>(null) }
+    var pendingLocalDelete by remember { mutableStateOf<Pair<MessageItem, String>?>(null) }
 
     // 首次进入消息页静默取最新数据：只换内容，不播放下拉动画；切回时保留已读位置。
     LaunchedEffect(state) {
@@ -183,8 +185,8 @@ fun MessagesScreen(
                     item = item,
                     seen = !item.hasUnread(),
                     modifier = Modifier.testTag("message_row_$index"),
-                    // 长按删除整段会话（群聊没有删除接口，不触发）。
-                    onLongClick = if (item.gid.isBlank() && uid.isNotBlank()) {
+                    // 长按删除整段会话（群聊走 webim 删除，群不存在时改本地隐藏）。
+                    onLongClick = if (item.gid.isNotBlank() || uid.isNotBlank()) {
                         { pendingDelete = item }
                     } else {
                         null
@@ -215,25 +217,56 @@ fun MessagesScreen(
     }
 
     pendingDelete?.let { target ->
+        val isGroup = target.gid.isNotBlank()
         ConfirmDialog(
-            title = "删除私信会话",
-            message = "将删除与「${target.user?.name.orEmpty()}」的全部私信记录，删除后不可恢复。",
+            title = if (isGroup) "删除群聊会话" else "删除私信会话",
+            message = if (isGroup) {
+                "将删除「${target.user?.name.orEmpty()}」的群聊会话记录，删除后不可恢复。"
+            } else {
+                "将删除与「${target.user?.name.orEmpty()}」的全部私信记录，删除后不可恢复。"
+            },
             confirmText = "删除",
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null
                 scope.launch {
-                    runCatching { App.repo.deleteConversation(target.user?.id.orEmpty()) }
+                    runCatching {
+                        App.repo.deleteConversation(target.user?.id.orEmpty(), target.gid)
+                    }
                         .onSuccess { deleted ->
                             if (deleted) {
                                 state.items.remove(target)
+                                App.store.removeChatSeen(target.chatKey())
                                 App.toast("已删除会话")
                             } else {
                                 App.toast("当前登录方式不支持删除会话")
                             }
                         }
-                        .onFailure { App.toast(it.message ?: "删除失败") }
+                        .onFailure { err ->
+                            if (shouldOfferLocalConversationDelete(err, target.gid)) {
+                                pendingLocalDelete =
+                                    target to (err.message?.trim().orEmpty().ifBlank { "群不存在" })
+                            } else {
+                                App.toast(err.message ?: "删除失败")
+                            }
+                        }
                 }
+            },
+        )
+    }
+
+    pendingLocalDelete?.let { (target, reason) ->
+        ConfirmDialog(
+            title = "群聊已不存在",
+            message = "服务端提示「$reason」，无法从云端删除该会话。是否改为本地删除，使其不再显示在私信列表中？",
+            confirmText = "本地删除",
+            onDismiss = { pendingLocalDelete = null },
+            onConfirm = {
+                pendingLocalDelete = null
+                App.store.hideConversation(target)
+                state.items.remove(target)
+                App.store.removeChatSeen(target.chatKey())
+                App.toast("已从本地删除")
             },
         )
     }

@@ -488,6 +488,54 @@ class Store(private val context: Context) {
         write("chat-seen.json", o)
     }
 
+    /** 会话删除后清掉它的本地已读记录，免得同键新会话被误判已读。 */
+    fun removeChatSeen(uid: String) {
+        if (uid.isBlank()) return
+        val o = readChatSeen()
+        if (!o.has(uid)) return
+        o.remove(uid)
+        write("chat-seen.json", o)
+    }
+
+    private fun conversationAccountKey(accountUid: String? = null): String =
+        (accountUid ?: session()?.uid).orEmpty().trim().ifBlank { "_default" }
+
+    /** 当前账号本地隐藏的会话键集合（群不存在时本地删除的那批）。 */
+    fun hiddenConversationKeys(accountUid: String? = null): Set<String> {
+        val root = readObject("hidden-conversations.json") ?: return emptySet()
+        val arr = root.optJSONObject("accounts")?.optJSONArray(conversationAccountKey(accountUid))
+            ?: return emptySet()
+        val out = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) {
+            val key = arr.optString(i).trim()
+            if (key.isNotBlank()) out.add(key)
+        }
+        return out
+    }
+
+    /** 把一条会话记入当前账号的本地隐藏名单，刷新列表时不再显示。 */
+    fun hideConversation(item: MessageItem, accountUid: String? = null) {
+        val key = conversationStorageKey(item)
+        if (key.isBlank()) return
+        val accountKey = conversationAccountKey(accountUid)
+        val root = readObject("hidden-conversations.json") ?: JSONObject()
+        val accounts = root.optJSONObject("accounts") ?: JSONObject()
+        val existing = accounts.optJSONArray(accountKey) ?: JSONArray()
+        val next = JSONArray()
+        var exists = false
+        for (i in 0 until existing.length()) {
+            val v = existing.optString(i).trim()
+            if (v.isBlank()) continue
+            if (v == key) exists = true
+            next.put(v)
+        }
+        if (exists) return
+        next.put(key)
+        accounts.put(accountKey, next)
+        root.put("accounts", accounts)
+        write("hidden-conversations.json", root)
+    }
+
     /**
      * 通知类别名 -> 看过的最新一条通知 id（通知页某类首屏加载成功时记下）。
      *

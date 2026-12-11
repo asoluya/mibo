@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
 import com.mibo.app.App
 import com.mibo.app.data.Account
+import com.mibo.app.data.BottomBarCategory
+import com.mibo.app.data.BottomBarItem
 import com.mibo.app.data.FeedTabSelection
 import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.ProbeLog
@@ -95,6 +97,7 @@ import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.FloatingBottomBar
 import com.mibo.app.ui.Route
+import com.mibo.app.ui.bottomBarItemIcon
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.EmptyState
@@ -172,6 +175,7 @@ private class SettingsUiState(context: Context) {
     var pickFeedLeft by mutableStateOf(false)
     var pickFeedRight by mutableStateOf(false)
     var pickFeedFarRight by mutableStateOf(false)
+    var pickBottomBar by mutableStateOf(false)
 }
 
 @Composable
@@ -343,6 +347,12 @@ private fun LazyListScope.displaySettingsItems(
                 summary = "左右 ${App.settings.barOffsetX.toInt()}dp · 上下 ${App.settings.barOffsetY.toInt()}dp · 大小 ${(App.settings.barScale * 100).toInt()}%，点开对着底栏调",
                 onClick = { nav.push(Route.BarPosition) },
                 modifier = Modifier.testTag("settings_bar_position"),
+            )
+            ArrowPreference(
+                title = "底栏自定义",
+                summary = BottomBarItem.summary(App.settings.bottomBarOrder),
+                onClick = { state.pickBottomBar = true },
+                modifier = Modifier.testTag("settings_bottom_bar_customize"),
             )
             SwitchPreference(
                 checked = state.expandAutoClose,
@@ -737,6 +747,154 @@ private fun SettingsDialogs(
         )
     }
 
+    if (state.pickBottomBar) {
+        BottomBarCustomizeDialog(onDismiss = { state.pickBottomBar = false })
+    }
+}
+
+/**
+ * 底栏自定义（COBO #53 移植）：前 3 项在主胶囊，第 4~10 项收进展开竖列，
+ * 至少 3 项、最多 10 项。改动即时生效并持久化，关弹窗不用再确认。
+ */
+@Composable
+private fun BottomBarCustomizeDialog(onDismiss: () -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { show = true }
+    val order = App.settings.bottomBarOrder
+
+    fun apply(items: List<BottomBarItem>) {
+        App.settings.applyBottomBarOrder(items)
+    }
+
+    OverlayDialog(
+        show = show,
+        title = "底栏自定义",
+        outsideMargin = DpSize(16.dp, 8.dp),
+        onDismissRequest = { show = false },
+        onDismissFinished = {
+            if (!settled) {
+                settled = true
+                onDismiss()
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Text(
+                "前 3 项在底栏胶囊里，其余收进右下展开竖列（刷新钮固定在顶部）。" +
+                    "共 ${order.size} 项，至少 ${BottomBarItem.MinCount} 项、最多 ${BottomBarItem.MaxCount} 项。",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            )
+            Spacer(Modifier.height(8.dp))
+            order.forEachIndexed { index, item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .testTag("bottom_bar_selected_${item.key}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = bottomBarItemIcon(item, selected = false),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MiuixTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.label, fontSize = 15.sp)
+                        Text(
+                            if (index < 3) "胶囊第 ${index + 1} 项" else "展开竖列第 ${index - 2} 项",
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        )
+                    }
+                    TextButton(
+                        text = "上移",
+                        enabled = index > 0,
+                        onClick = {
+                            val next = order.toMutableList()
+                            next[index] = next[index - 1].also { next[index - 1] = item }
+                            apply(next)
+                        },
+                    )
+                    TextButton(
+                        text = "下移",
+                        enabled = index < order.lastIndex,
+                        onClick = {
+                            val next = order.toMutableList()
+                            next[index] = next[index + 1].also { next[index + 1] = item }
+                            apply(next)
+                        },
+                    )
+                    TextButton(
+                        text = "移除",
+                        enabled = order.size > BottomBarItem.MinCount,
+                        onClick = { apply(order - item) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            BottomBarCategory.entries.forEach { category ->
+                val pool = BottomBarItem.entries.filter { it.category == category && it !in order }
+                if (pool.isEmpty()) return@forEach
+                Text(
+                    category.label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+                pool.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = order.size < BottomBarItem.MaxCount) {
+                                apply(order + item)
+                            }
+                            .padding(vertical = 6.dp)
+                            .testTag("bottom_bar_pool_${item.key}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = bottomBarItemIcon(item, selected = false),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.label, fontSize = 15.sp)
+                            Text(
+                                item.description,
+                                fontSize = 11.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                        Text(
+                            if (order.size < BottomBarItem.MaxCount) "添加" else "已满",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        DialogButtons(
+            negativeText = "恢复默认",
+            onNegative = { apply(BottomBarItem.DefaultOrder) },
+            positiveText = "完成",
+            onPositive = { show = false },
+        )
+    }
 }
 
 /**
@@ -987,8 +1145,8 @@ fun BarPositionScreen(nav: NavState) {
                 FloatingBottomBar(
                     tab = 0,
                     guest = true,
-                    onSearch = {},
-                    onTab = {},
+                    items = App.settings.bottomBarOrder,
+                    onItem = {},
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(x = offsetX.dp, y = offsetY.dp),

@@ -1293,6 +1293,14 @@ fun ProfileHubContent(
                             onClick = { nav.push(Route.Favorites) },
                         )
                     }
+                    // 「消息」常驻入口：底栏自定义把消息移走后，这里仍能直达私信列表。
+                    ArrowPreference(
+                        title = "消息",
+                        summary = if (App.hasMessageUnread) "有未读消息" else null,
+                        startAction = { HubRowIcon(MiboIcons.MessagesOutline) },
+                        modifier = Modifier.testTag("hub_messages"),
+                        onClick = { nav.setTab(1) },
+                    )
                     ArrowPreference(
                         title = "打赏",
                         startAction = { HubRowIcon(MiboIcons.PraiseThumb) },

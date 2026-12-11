@@ -96,6 +96,80 @@ fun feedTabOptions(
         ?.let { add(it) }
 }
 
+/** 底栏定制页面的分组标签。 */
+enum class BottomBarCategory(val label: String) {
+    Core("核心与创作"),
+    Discovery("常用与发现"),
+    Library("我的内容库"),
+    Tools("设置与工具"),
+}
+
+/**
+ * 悬浮底栏可自由组合的栏位项目（COBO #53 移植）：前 3 项位于主胶囊内，
+ * 第 4~10 项收进右下展开竖列（刷新钮固定在竖列顶部，不占名额）。
+ * 至少 3 项、最多 10 项；默认顺序与旧版固定底栏完全一致。
+ */
+enum class BottomBarItem(
+    val key: String,
+    val label: String,
+    val category: BottomBarCategory,
+    val description: String,
+) {
+    Messages("messages", "消息", BottomBarCategory.Core, "切换至消息与私信页面"),
+    Feed("feed", "微博", BottomBarCategory.Core, "切换至首页微博信息流"),
+    Search("search", "搜索", BottomBarCategory.Core, "展开首页微博与用户搜索"),
+    Publish("publish", "发微博", BottomBarCategory.Core, "打开发布新微博编辑器"),
+    Profile("profile", "我", BottomBarCategory.Core, "切换至「我」页面"),
+    Notifications("notifications", "通知", BottomBarCategory.Discovery, "跳转 @我、评论与赞通知页"),
+    Topic("topic", "超话", BottomBarCategory.Discovery, "跳转超话广场"),
+    Nearby("nearby", "附近", BottomBarCategory.Discovery, "跳转附近微博"),
+    Favorites("favorites", "收藏", BottomBarCategory.Library, "跳转微博与本地收藏"),
+    History("history", "历史", BottomBarCategory.Library, "跳转最近浏览历史"),
+    MyLikes("my_likes", "我赞过的", BottomBarCategory.Library, "跳转我赞过的微博列表"),
+    Drafts("drafts", "草稿", BottomBarCategory.Library, "跳转未发送的微博草稿箱"),
+    Accounts("accounts", "账号管理", BottomBarCategory.Tools, "跳转账号切换与管理页"),
+    Settings("settings", "设置", BottomBarCategory.Tools, "跳转应用设置主页"),
+    KeywordBlock("keyword_block", "屏蔽词", BottomBarCategory.Tools, "跳转屏蔽词设置"),
+    About("about", "关于", BottomBarCategory.Tools, "跳转关于页面"),
+    ;
+
+    companion object {
+        const val MinCount: Int = 3
+        const val MaxCount: Int = 10
+
+        /** 与旧版固定底栏一致：胶囊 消息/微博/搜索，展开竖列 发布/我。 */
+        val DefaultOrder: List<BottomBarItem> = listOf(Messages, Feed, Search, Publish, Profile)
+
+        fun fromKey(key: String?): BottomBarItem? =
+            entries.firstOrNull { it.key == key }
+
+        /** 始终保证去重、至少保留 [MinCount] 项且不超过 [MaxCount] 项。 */
+        fun normalize(items: List<BottomBarItem>): List<BottomBarItem> = buildList(MaxCount) {
+            items.forEach { item ->
+                if (item !in this && size < MaxCount) add(item)
+            }
+            if (size < MinCount) {
+                DefaultOrder.forEach { item ->
+                    if (item !in this && size < MinCount) add(item)
+                }
+            }
+        }
+
+        fun parse(raw: String?): List<BottomBarItem> {
+            if (raw.isNullOrBlank()) return DefaultOrder
+            val parsed = raw.split(',').mapNotNull { fromKey(it.trim()) }
+            if (parsed.isEmpty()) return DefaultOrder
+            return normalize(parsed)
+        }
+
+        fun encode(items: List<BottomBarItem>): String =
+            normalize(items).joinToString(",") { it.key }
+
+        fun summary(items: List<BottomBarItem>): String =
+            normalize(items).joinToString(" · ") { it.label }
+    }
+}
+
 class Settings(context: Context) {
     private val sp = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
@@ -222,6 +296,10 @@ class Settings(context: Context) {
 
     /** 展开按钮自动关闭：开启后底栏三钮展开时，点任意其他地方就收起。默认关（展开后常驻）。 */
     var expandAutoClose by mutableStateOf(sp.getBoolean("expand_auto_close", false))
+        private set
+
+    /** 底栏栏位顺序（3~10 项）：前 3 项在主胶囊，其余收进展开竖列。 */
+    var bottomBarOrder by mutableStateOf(BottomBarItem.parse(sp.getString("bottom_bar_order", null)))
         private set
 
     /** 滑动时隐藏顶栏和底栏：向下滑动浏览时自动收起两栏，向上滑动恢复。默认关。 */
@@ -496,6 +574,12 @@ class Settings(context: Context) {
     fun applyExpandAutoClose(value: Boolean) {
         expandAutoClose = value
         sp.edit().putBoolean("expand_auto_close", value).apply()
+    }
+
+    fun applyBottomBarOrder(items: List<BottomBarItem>) {
+        val normalized = BottomBarItem.normalize(items)
+        bottomBarOrder = normalized
+        sp.edit().putString("bottom_bar_order", BottomBarItem.encode(normalized)).apply()
     }
 
     fun applyHideBarsOnScroll(value: Boolean) {

@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mibo.app.App
 import com.mibo.app.data.Account
+import com.mibo.app.data.BottomBarItem
 import com.mibo.app.data.FeedPage
 import com.mibo.app.data.FeedTabItem
 import com.mibo.app.data.FeedTabSelection
@@ -714,6 +715,41 @@ fun MainShell(nav: NavState) {
     // 右下展开钮的状态：默认展开后常驻、再点展开钮收回；设置里开了自动关闭则点任意地方收回。
     var fabExpanded by remember { mutableStateOf(false) }
 
+    // 底栏栏位动作分发（COBO #53 底栏自定义移植）：胶囊前 3 项与展开竖列其余项共用。
+    // 「消息」即使被移出底栏，tab 1 本身仍在，「我」页入口照样能切过去。
+    val onBottomBarItem: (BottomBarItem) -> Unit = { item ->
+        if (!feedPanelCovering) {
+            when (item) {
+                BottomBarItem.Feed -> {
+                    // 已在「微博」主页时再点主页键 = 回顶刷新（与悬浮刷新钮同一通道）。
+                    if (nav.mainTab == 0) App.requestFeedTop(scrollToTop = true)
+                    else nav.setTab(0)
+                }
+                BottomBarItem.Messages -> nav.setTab(1)
+                BottomBarItem.Profile -> nav.setTab(2)
+                BottomBarItem.Search -> {
+                    nav.setTab(0)
+                    openFeedSearch()
+                }
+                BottomBarItem.Publish -> {
+                    if (guest) App.toast("纯本地模式不能发微博，登录后可用")
+                    else nav.push(Route.Publish())
+                }
+                BottomBarItem.Notifications -> nav.push(Route.Notifications())
+                BottomBarItem.Topic -> nav.push(Route.Topic())
+                BottomBarItem.Nearby -> nav.push(Route.Nearby)
+                BottomBarItem.Favorites -> nav.push(Route.Favorites)
+                BottomBarItem.History -> nav.push(Route.History)
+                BottomBarItem.MyLikes -> nav.push(Route.MyLikes)
+                BottomBarItem.Drafts -> nav.push(Route.Drafts)
+                BottomBarItem.Accounts -> nav.push(Route.Accounts)
+                BottomBarItem.Settings -> nav.push(Route.Settings)
+                BottomBarItem.KeywordBlock -> nav.push(Route.KeywordBlock)
+                BottomBarItem.About -> nav.push(Route.About)
+            }
+        }
+    }
+
     // 滑动隐藏顶/底栏（设置开关）：嵌套滚动只观察不消费——向下滚过阈值收起两栏，
     // 向上滚一点就恢复；切标签页、搜索面板盖住时强制恢复显示。
     var barsHidden by remember { mutableStateOf(false) }
@@ -896,23 +932,9 @@ fun MainShell(nav: NavState) {
                 FloatingBottomBar(
                     tab = tab,
                     guest = guest,
+                    items = App.settings.bottomBarOrder,
                     messagesDot = App.hasMessageUnread,
-                    onSearch = {
-                        if (!feedPanelCovering) {
-                            nav.setTab(0)
-                            openFeedSearch()
-                        }
-                    },
-                    onTab = { target ->
-                        if (!feedPanelCovering) {
-                            // 已在「微博」主页时再点主页键 = 回顶刷新（与悬浮刷新钮同一通道）。
-                            if (target == 0 && nav.mainTab == 0) {
-                                App.requestFeedTop(scrollToTop = true)
-                            } else {
-                                nav.setTab(target)
-                            }
-                        }
-                    },
+                    onItem = { item -> onBottomBarItem(item) },
                     fabExpanded = fabExpanded,
                     onExpandToggle = { if (!feedPanelCovering) fabExpanded = !fabExpanded },
                     onExpandLongPress = {
@@ -989,53 +1011,70 @@ fun MainShell(nav: NavState) {
                                 },
                             )
                         }
-                        ScaledBarDensity(App.settings.barScale) {
-                            Box {
-                                GlassCircleButton(
-                                    icon = MiboIcons.Feather,
-                                    contentDescription = "发布",
-                                    onClick = {
-                                        if (guest) {
-                                            App.toast("纯本地模式不能发微博，登录后可用")
-                                        } else {
-                                            nav.push(Route.Publish())
+                        // 底栏第 4~10 项收进展开竖列（刷新钮固定在顶部，不占名额）；
+                        // 默认顺序下即旧版的 发布 / 我的 两钮。
+                        App.settings.bottomBarOrder.drop(3).forEach { item ->
+                            ScaledBarDensity(App.settings.barScale) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    when (item) {
+                                        BottomBarItem.Profile -> ProfileCircleButton(
+                                            selected = tab == 2,
+                                            onClick = { onBottomBarItem(item) },
+                                            avatarUrl = if (!guest) profileAvatarUrl else null,
+                                            overflowMenu = {
+                                                ProfileQuickSwitchMenu(
+                                                    guest = guest,
+                                                    onSwitchAccount = { account ->
+                                                        App.repo.switchAccount(account)
+                                                        nav.reset(Route.Main)
+                                                    },
+                                                    onAddAccount = {
+                                                        nav.push(Route.SmsLogin(addAccount = true))
+                                                    },
+                                                    onAccountRelated = {
+                                                        nav.push(Route.AccountRelated)
+                                                    },
+                                                )
+                                            },
+                                            glassActive = blurEffectsEnabled() &&
+                                                LocalBackdrop.current != null,
+                                            backdrop = LocalBackdrop.current,
+                                            isDark = MiuixTheme.colorScheme.background
+                                                .luminance() < 0.5f,
+                                            modifier = Modifier.testTag("bottom_tab_profile"),
+                                        )
+                                        BottomBarItem.Publish -> Box {
+                                            GlassCircleButton(
+                                                icon = MiboIcons.Feather,
+                                                contentDescription = "发布",
+                                                onClick = { onBottomBarItem(item) },
+                                                modifier = Modifier.testTag("publish_fab"),
+                                            )
+                                            // 官方样式：羽毛左上方一个小「+」号。
+                                            Text(
+                                                text = "+",
+                                                color = MiuixTheme.colorScheme.onSurface,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .offset(x = (-12).dp, y = (-12).dp),
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.testTag("publish_fab"),
-                                )
-                                // 官方样式：羽毛左上方一个小「+」号（展开竖列不带文字标签）。
-                                Text(
-                                    text = "+",
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .offset(x = (-12).dp, y = (-12).dp),
-                                )
-                            }
-                        }
-                        ScaledBarDensity(App.settings.barScale) {
-                        ProfileCircleButton(
-                            selected = tab == 2,
-                            onClick = { nav.setTab(2) },
-                            avatarUrl = if (!guest) profileAvatarUrl else null,
-                            overflowMenu = {
-                                ProfileQuickSwitchMenu(
-                                        guest = guest,
-                                        onSwitchAccount = { account ->
-                                            App.repo.switchAccount(account)
-                                            nav.reset(Route.Main)
-                                        },
-                                        onAddAccount = { nav.push(Route.SmsLogin(addAccount = true)) },
-                                        onAccountRelated = { nav.push(Route.AccountRelated) },
+                                        else -> GlassCircleButton(
+                                            icon = bottomBarItemIcon(item, selected = false),
+                                            contentDescription = item.label,
+                                            onClick = { onBottomBarItem(item) },
+                                            modifier = Modifier.testTag("bottom_expand_${item.key}"),
+                                        )
+                                    }
+                                    Text(
+                                        text = item.label,
+                                        fontSize = 10.sp,
+                                        color = MiuixTheme.colorScheme.onSurface,
                                     )
-                            },
-                            glassActive = blurEffectsEnabled() && LocalBackdrop.current != null,
-                            backdrop = LocalBackdrop.current,
-                            isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f,
-                            modifier = Modifier.testTag("bottom_tab_profile"),
-                        )
+                                }
+                            }
                         }
                     }
                   }
@@ -2261,9 +2300,9 @@ private fun DropdownItem.toGlassMenuItem(): App.GlassMenuItem = App.GlassMenuIte
 fun FloatingBottomBar(
     tab: Int,
     guest: Boolean,
+    items: List<BottomBarItem> = BottomBarItem.DefaultOrder,
     messagesDot: Boolean = false,
-    onSearch: () -> Unit,
-    onTab: (Int) -> Unit,
+    onItem: (BottomBarItem) -> Unit,
 
     fabExpanded: Boolean = false,
     onExpandToggle: () -> Unit = {},
@@ -2300,8 +2339,8 @@ fun FloatingBottomBar(
         // 滑动期间条目的视觉选中态由 swipeHover 覆盖（见 FloatingTabItem.highlightOverride），
         // 无障碍语义仍报真实选中项。展开圆钮在胶囊之外，不纳入横滑。
         val swipeHover = remember { mutableStateOf<Int?>(null) }
-        val settleTab by rememberUpdatedState(onTab)
-        val settleSearch by rememberUpdatedState(onSearch)
+        val settleItem by rememberUpdatedState(onItem)
+        val primaryItems = remember(items) { BottomBarItem.normalize(items).take(3) }
         ScaledBarDensity(barScale) {
         FloatingNavigationBar(
             horizontalOutSidePadding = (sideMargin / barScale).dp,
@@ -2325,49 +2364,33 @@ fun FloatingBottomBar(
                     itemCount = 3,
                     onHoverChange = { swipeHover.value = it },
                     onActivate = { index ->
-                        // 与三项各自的 onClick 一一对应（行内顺序：消息、微博、搜索），
-                        // 搜索是动作项，滑停在它上面松手与点它完全相同。
-                        when (index) {
-                            0 -> settleTab(1)
-                            1 -> settleTab(0)
-                            else -> settleSearch()
-                        }
+                        // 与胶囊三项各自的 onClick 一一对应，滑停松手与点按完全相同。
+                        primaryItems.getOrNull(index)?.let { settleItem(it) }
                     },
                 ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 位置按用户要求交换：左「消息」、中「微博」、右「我」。tab 值仍沿用
+                // 胶囊内为栏位顺序前 3 项（默认消息/微博/搜索）；tab 值仍沿用
                 // 0=微博 / 1=消息 / 2=我，只换视觉顺序，避免影响 nav.mainTab 的持久化语义。
-                FloatingTabItem(
-                    selected = tab == 1,
-                    onClick = { onTab(1) },
-                    icon = MiboIcons.MessagesOutline,
-                    selectedIcon = MiboIcons.MessagesFilled,
-                    label = "消息",
-                    showDot = messagesDot,
-                    highlightOverride = swipeHover.value?.let { it == 0 },
-                    modifier = Modifier.testTag("bottom_tab_messages"),
-                )
-                FloatingTabItem(
-                    selected = tab == 0,
-                    onClick = { onTab(0) },
-                    icon = MiboIcons.FeedOutline,
-                    selectedIcon = MiboIcons.FeedFilled,
-                    label = "微博",
-                    highlightOverride = swipeHover.value?.let { it == 1 },
-                    modifier = Modifier.testTag("bottom_tab_feed"),
-                )
-                // 胶囊内顺序：消息、微博、搜索（「我的」已拆到右侧独立圆钮）。搜索是动作不是 Tab，点了切到微博页并打开搜索面板。
-                FloatingTabItem(
-                    selected = false,
-                    onClick = onSearch,
-                    icon = MiuixIcons.Search,
-                    selectedIcon = MiuixIcons.Search,
-                    label = "搜索",
-                    highlightOverride = swipeHover.value?.let { it == 2 },
-                    modifier = Modifier.testTag("bottom_tab_search"),
-                )
+                primaryItems.forEachIndexed { index, item ->
+                    val selected = when (item) {
+                        BottomBarItem.Feed -> tab == 0
+                        BottomBarItem.Messages -> tab == 1
+                        BottomBarItem.Profile -> tab == 2
+                        else -> false
+                    }
+                    FloatingTabItem(
+                        selected = selected,
+                        onClick = { onItem(item) },
+                        icon = bottomBarItemIcon(item, selected = false),
+                        selectedIcon = bottomBarItemIcon(item, selected = true),
+                        label = item.label,
+                        showDot = item == BottomBarItem.Messages && messagesDot,
+                        highlightOverride = swipeHover.value?.let { it == index },
+                        modifier = Modifier.testTag("bottom_tab_${item.key}"),
+                    )
+                }
             }
         }
         }

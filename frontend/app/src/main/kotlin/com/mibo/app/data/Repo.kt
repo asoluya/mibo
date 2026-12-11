@@ -4405,6 +4405,11 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     suspend fun messages(page: Int, force: Boolean = false): List<MessageItem> {
+        val raw = fetchMessages(page, force)
+        return filterVisibleConversations(raw, store.hiddenConversationKeys())
+    }
+
+    private suspend fun fetchMessages(page: Int, force: Boolean): List<MessageItem> {
         if (isClientChannel()) {
             val cursor = if (page <= 1) {
                 clientMessagesNextCursor = "0"
@@ -4450,12 +4455,30 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     /**
-     * 删除与某用户的全部私信对话（消息页长按删除会话用）。
+     * 删除整段会话（消息页长按删除用）。
      *
-     * 只有客户端通道有官方接口 `direct_messages/destroy_batch`（按对方 uid 删整段对话）；
-     * 其他登录通道没有可用接口，返回 false 让界面提示，本地列表也不动。
+     * 一对一私信只有客户端通道有官方接口 `direct_messages/destroy_batch`
+     * （按对方 uid 删整段对话）；其他登录通道没有可用接口，返回 false 让界面
+     * 提示，本地列表也不动。群聊走 webim `groupchat/delete_message`
+     * （id=gid、keep_entrance=0，COBO 同款），群已解散时服务端回「群不存在」，
+     * 界面据此提供本地删除并隐藏。
      */
-    suspend fun deleteConversation(uid: String): Boolean {
+    suspend fun deleteConversation(uid: String, gid: String = ""): Boolean {
+        val targetGid = gid.trim()
+        if (targetGid.isNotBlank()) {
+            webImRequest {
+                Api.postWebIm(
+                    "https://api.weibo.com/webim/groupchat/delete_message.json",
+                    linkedMapOf(
+                        "id" to targetGid,
+                        "keep_entrance" to "0",
+                        "source" to WEBIM_SOURCE,
+                    ),
+                    it,
+                )
+            }
+            return true
+        }
         if (uid.isBlank() || !isClientChannel()) return false
         containerPost("direct_messages/destroy_batch", mapOf("uid" to uid))
         return true
@@ -6381,4 +6404,11 @@ internal fun formatLikeErrorMessage(err: Throwable): String {
         return if (err.code == 429) "点赞太频繁了，请稍后再试" else "操作失败（HTTP ${err.code}）"
     }
     return raw.ifBlank { "操作失败" }
+}
+
+/** 群聊删除失败且服务端明说群不存在时，界面改为提供本地删除并隐藏会话。 */
+internal fun shouldOfferLocalConversationDelete(error: Throwable, gid: String): Boolean {
+    if (gid.trim().isBlank()) return false
+    val message = error.message.orEmpty()
+    return message.contains("群不存在") || message.contains("群聊不存在")
 }

@@ -2408,6 +2408,28 @@ internal fun chatGidOf(scheme: String): String =
         ?.takeIf { it.isNotBlank() }
         .orEmpty()
 
+/** 本地隐藏会话的持久化键：群聊按 gid、私信按对方 uid，兜底 scheme / id。 */
+internal fun conversationStorageKey(item: MessageItem): String {
+    val gid = item.gid.trim()
+    if (gid.isNotBlank()) return "gid:$gid"
+    val uid = item.user?.id?.trim().orEmpty()
+    if (uid.isNotBlank()) return "uid:$uid"
+    val scheme = item.scheme.trim()
+    if (scheme.isNotBlank()) return "scheme:$scheme"
+    val id = item.id.trim()
+    if (id.isNotBlank()) return "id:$id"
+    return ""
+}
+
+/** 过滤掉本地隐藏的会话（群已解散、服务端删不掉时本地删除的那批）。 */
+internal fun filterVisibleConversations(
+    items: List<MessageItem>,
+    hiddenKeys: Set<String>,
+): List<MessageItem> {
+    if (hiddenKeys.isEmpty()) return items
+    return items.filter { conversationStorageKey(it) !in hiddenKeys }
+}
+
 /**
  * 一条私信。
  *
