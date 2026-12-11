@@ -115,7 +115,14 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
     }
 
     Box(Modifier.fillMaxSize().background(pageContainerColor())) {
-        Box(Modifier.fillMaxSize().layerBackdropIf(blurEffectsEnabled(), backdrop)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdropIf(blurEffectsEnabled(), backdrop)
+                // 底色必须画进 backdrop 录制层内（与详情/通知/设置页同构）：漏了它，
+                // 顶栏底下那段录制区是透明的，玻璃采样会把附近头像文字的颜色糊成大团。
+                .background(pageContainerColor())
+        ) {
             PullToRefresh(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { load(true, force = true, showRefresh = true) } },
