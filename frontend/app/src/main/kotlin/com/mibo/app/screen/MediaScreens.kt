@@ -3108,7 +3108,21 @@ private fun DirectVideoPlayer(
     val player = remember(activeStreamUrl, referer, isLive, reviveTick) {
         if (!isLive) {
             // 点播走应用级托管：进出小窗时页面整棵重组，播放器本体与播放位置由托管保住。
-            PipVideoSession.obtain(context, activeStreamUrl, referer, resumePositionMs, resumePlaying)
+            // 但切回时视频页会重新解析地址（升档/签名刷新），新地址与托管里存的不一致，
+            // obtain 会判定换源重建播放器；托管里还留着播放器只可能是小窗回来（正常退出
+            // 已释放），把它的位置与播放状态播种给新实例，续播不断档。
+            val sessionPlayer = PipVideoSession.player
+            val startPositionMs = if (resumePositionMs > 0L) {
+                resumePositionMs
+            } else {
+                sessionPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            }
+            val startPlaying = if (resumePositionMs > 0L) {
+                resumePlaying
+            } else {
+                sessionPlayer?.let { it.isPlaying || it.playWhenReady } ?: resumePlaying
+            }
+            PipVideoSession.obtain(context, activeStreamUrl, referer, startPositionMs, startPlaying)
         } else {
             val effectiveReferer = referer?.takeIf { it.isNotBlank() } ?: defaultRefererFor(activeStreamUrl)
             val httpFactory = DefaultHttpDataSource.Factory().apply {

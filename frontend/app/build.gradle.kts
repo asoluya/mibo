@@ -16,8 +16,8 @@ android {
         applicationId = "com.mibo.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 118
-        versionName = "2.28"
+        versionCode = 119
+        versionName = "2.29"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -43,7 +43,7 @@ android {
 
 dependencies {
     val miuix = "top.yukonga.miuix.kmp"
-    val miuixVersion = "0.9.5-rc05"
+    val miuixVersion = "0.9.5-rc06"
 
     implementation("$miuix:miuix-ui:$miuixVersion")
     implementation("$miuix:miuix-preference:$miuixVersion")
