@@ -64,6 +64,29 @@ class MainActivity : ComponentActivity() {
     /** 进过小窗且还没经历回前台的 onStart：onStop 里据此识别「小窗被 X 关掉」。 */
     private var wasInPip = false
 
+    /**
+     * 重申窗口 HDR 色彩模式。系统截图会把窗口顶回 SDR 且不恢复（用户真机点名：
+     * 截完图屏幕高光也不亮了），回前台/重新获得焦点时强制重设一遍：
+     * 先回 DEFAULT 再切 HDR，同值赋值系统可能直接忽略。
+     */
+    private fun applyHdrColorMode() {
+        if (!App.settings.hdrGlassHighlight) {
+            window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+            return
+        }
+        window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+        window.decorView.post {
+            if (App.settings.hdrGlassHighlight) {
+                window.colorMode = ActivityInfo.COLOR_MODE_HDR
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyHdrColorMode()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         App.init(this)
         // 通知开关开着的话，打开 App 时顺手把轮询服务拉起来（进程被杀后靠这个恢复）。
@@ -148,6 +171,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // 按 Home 没真进成小窗（权限关着等）时，把进窗窗口期收掉，暂停逻辑恢复原样。
         if (!isInPictureInPictureMode) PipVideoSession.enteringPip = false
+        applyHdrColorMode()
     }
 
     override fun onStop() {
