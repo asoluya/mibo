@@ -297,7 +297,7 @@ fun MiboRoot(nav: NavState) {
     }
     // 玻璃菜单要有一层能采样的底：把整摞路由录进 backdrop，菜单浮在上面做模糊和外发光。
     // 录制节点和读 backdrop 的节点必须是兄弟，否则菜单会把自己模糊过的样子再采一遍。
-    val rootBackdrop = rememberLayerBackdrop { drawContent() }
+    val rootBackdrop = rememberLayerBackdrop()
     val blur = blurEffectsEnabled()
     // 缩略图把自己的屏幕位置登记在这里，看图页才能从被点的那张长出来、再缩回去。
     val imageOrigins = remember { ImageOrigins() }
