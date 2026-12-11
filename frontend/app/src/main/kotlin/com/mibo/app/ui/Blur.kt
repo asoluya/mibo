@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -120,31 +121,36 @@ fun AppBarSurface(
         // 浓度沿用「顶栏与底栏透明度」；滚动提白与磨砂分支同一套逻辑。
         val glassAlpha = App.settings.barGlassAlpha
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-        Box(
-            modifier
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = GlassShape(cornerRadius),
-                    style = GlassDefaults.style(isDark),
-                    alpha = glassAlpha,
-                    material = hyperGlassMaterial(isDark),
-                    // 不描边：整幅顶栏的边缘高光会被看成分割线（分段行上下各一道）。
-                    stroke = null,
-                    shadow = null,
-                    shading = false,
-                )
-                .drawBehind {
-                    val alpha = scrollFraction().coerceIn(0f, 1f)
-                    if (alpha > 0f) {
+        // 动态雾面：静态（列表在顶部、scrollFraction=0）时顶栏保持全透明原样，
+        // 滚动后雾面随 scrollFraction 渐入、回顶部渐隐。材质单独一层用
+        // graphicsLayer 在 draw 阶段乘 alpha，顶栏内容（标题/按钮）不跟着淡。
+        // fraction=1 时与旧行为一致：玻璃浓度 glassAlpha + 提白 (1-glassAlpha)。
+        Box(modifier) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = scrollFraction().coerceIn(0f, 1f) }
+                    .glassPanel(
+                        backdrop = backdrop,
+                        shape = GlassShape(cornerRadius),
+                        style = GlassDefaults.style(isDark),
+                        alpha = glassAlpha,
+                        material = hyperGlassMaterial(isDark),
+                        // 不描边：整幅顶栏的边缘高光会被看成分割线（分段行上下各一道）。
+                        stroke = null,
+                        shadow = null,
+                        shading = false,
+                    )
+                    .drawBehind {
                         drawRoundRect(
                             containerColor,
                             cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                            alpha = alpha * (1f - glassAlpha),
+                            alpha = 1f - glassAlpha,
                         )
-                    }
-                },
-            content = content,
-        )
+                    },
+            )
+            content()
+        }
         return
     }
     Box(

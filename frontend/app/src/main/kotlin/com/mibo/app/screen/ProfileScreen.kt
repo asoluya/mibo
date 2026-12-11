@@ -358,8 +358,14 @@ fun ProfileScreen(nav: NavState, uid: String?) {
     )
     val titleColor = if (coverContrast.useWhiteContent) Color.White else MiuixTheme.colorScheme.onSurface
     Box(Modifier.fillMaxSize().background(pageContainerColor())) {
-        // 内容铺到顶栏底下；顶栏不带磨砂带，只浮着玻璃圆钮与标题（与首页同一套观感）。
-        Box(Modifier.fillMaxSize().layerBackdropIf(blurEffectsEnabled(), backdrop)) {
+        // 内容铺到顶栏底下；顶栏带雾状底（与我赞过的等推送页同一套），
+        // 滚过封面后内容被雾面盖住，不与状态栏/标题重叠。录制层带底色防糊团。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdropIf(blurEffectsEnabled(), backdrop)
+                .background(pageContainerColor()),
+        ) {
             CompositionLocalProvider(LocalBackdrop provides if (blurEffectsEnabled()) backdrop else null) {
                 ProfileContent(
                     nav = nav,
@@ -378,7 +384,8 @@ fun ProfileScreen(nav: NavState, uid: String?) {
             PinnedBarDensity {
                 AppBarSurface(
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                    transparent = true,
+                    containerColor = pageContainerColor(),
+                    scrollFraction = scrollAlpha,
                 ) {
                     SmallTopAppBar(
                         title = "主页",

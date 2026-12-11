@@ -1314,15 +1314,15 @@ private fun MainBarUnderlay(
     }
 
     Box(modifier) {
+        // 雾状顶栏：与推送页（我赞过的等）同一套 AppBarSurface 玻璃材质，全宽贴顶，
+        // 内容滚到状态栏/分段行底下时被雾面盖住，不再与状态栏文字重叠。
         AppBarSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
                 .offset { IntOffset(0, -materialShift()) }
                 .reportTopBarBottom(bounds),
             containerColor = pageContainerColor(),
-            cornerRadius = 24.dp,
-            transparent = true,
+            cornerRadius = 0.dp,
             scrollFraction = {
                 (feedWeight.value * feedScrollAlpha() +
                     messagesWeight.value * messagesScrollAlpha() +
@@ -1710,7 +1710,9 @@ private fun FeedTitleRow(
     // 会和应用自己的预测返回手势打架；改用它的 InputField 放在普通行里。
     AppBarSurface(
         containerColor = pageContainerColor(),
-        transparent = true,
+        // 搜索展开时顶栏带雾状底（与推送页同一套），列表滚到搜索行底下被雾面盖住；
+        // 未展开时这一行是空的，保持全透明，雾面由 MainBarUnderlay 承担，避免双层叠加。
+        transparent = !searchExpanded && panelAlpha() <= 0.001f,
         scrollFraction = {
             val base = panelAlpha()
             if (base <= 0f) {
