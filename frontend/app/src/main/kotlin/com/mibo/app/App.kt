@@ -208,6 +208,14 @@ object App {
         private set
 
     /**
+     * 未读消息总数（底栏隐藏「消息」时转移到「我」按钮的 +N 角标用）：
+     * 私信部分是各未读会话的服务端 unread 之和（与红点同一份 hasUnread 判定）；
+     * 互动通知没有具体计数（只比榜首 id），每个有未读的类别按 1 计。
+     */
+    var messageUnreadCount by mutableStateOf(0)
+        private set
+
+    /**
      * 通知四类（赞/评论/@微博/@评论）各自有没有没看过的，与 [publishMessageBadge]
      * 同一份判定，供消息页「通知」入口与通知页分类读；没有具体计数，只有布尔。
      */
@@ -230,7 +238,7 @@ object App {
 
     /** 最近一次拉到的各类通知榜首 id；与 [Store.notifSeen] 比，对不上就是有没看过的。 */
     private val badgeNotifTops = HashMap<NotificationTab, String>()
-    private var badgeDmUnread = false
+    private var badgeDmUnreadCount = 0
 
     /**
      * 重算「消息」红点（主壳回到最上层时调：启动、回前台、从子页读完返回都走这里）。
@@ -243,7 +251,9 @@ object App {
      */
     fun refreshMessageBadge(dmItems: List<MessageItem>? = null) {
         if (!isRepoReady() || repo.guest) {
+            badgeDmUnreadCount = 0
             hasMessageUnread = false
+            messageUnreadCount = 0
             hasNotifUnread = false
             notifTabUnread.clear()
             return
@@ -252,11 +262,11 @@ object App {
         badgeScope.launch {
             try {
                 if (dmItems != null) {
-                    badgeDmUnread = dmItems.any { it.hasUnread() }
+                    badgeDmUnreadCount = dmItems.unreadMessageCount()
                 } else {
                     runCatching { repo.messages(1, force = true) }
                         .getOrNull()
-                        ?.let { fresh -> badgeDmUnread = fresh.any { it.hasUnread() } }
+                        ?.let { fresh -> badgeDmUnreadCount = fresh.unreadMessageCount() }
                 }
                 for (tab in badgeTabs) {
                     val page = runCatching { repo.notifications(tab) }.getOrNull() ?: continue
@@ -278,9 +288,13 @@ object App {
 
     /** 消息页列表加载/刷新完调：用已加载的会话重算私信部分（零额外请求）。 */
     fun syncDmUnread(items: List<MessageItem>) {
-        badgeDmUnread = items.any { it.hasUnread() }
+        badgeDmUnreadCount = items.unreadMessageCount()
         publishMessageBadge()
     }
+
+    /** 未读私信总数：只算 hasUnread 判定为没看的会话，累加其服务端 unread。 */
+    private fun List<MessageItem>.unreadMessageCount(): Int =
+        sumOf { if (it.hasUnread()) it.unread.coerceAtLeast(1) else 0 }
 
     /** 通知页某类首屏看过后调：记下已看榜首并重算红点（零额外请求）。 */
     fun markNotificationTabSeen(tab: NotificationTab, topId: String) {
@@ -301,7 +315,9 @@ object App {
             if (unread) notifUnread = true
         }
         hasNotifUnread = notifUnread
-        hasMessageUnread = badgeDmUnread || notifUnread
+        // 通知无具体计数，每个有未读的类别按 1 计入总数（见 messageUnreadCount 说明）。
+        messageUnreadCount = badgeDmUnreadCount + notifTabUnread.values.count { it }
+        hasMessageUnread = messageUnreadCount > 0
     }
 
     fun requestFeedTop(scrollToTop: Boolean = true) {

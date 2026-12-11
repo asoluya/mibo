@@ -925,6 +925,12 @@ fun MainShell(nav: NavState) {
         }
         // （COUI 的 LocalPlatformBottomBarMaterialEnabled 是其自家玻璃引擎开关，Miuix 无对应，已去掉；
         // Miuix FloatingNavigationBar 用自己的材质采样同一块页面 backdrop。）
+        // 未读角标转移：底栏横竖都不含「消息」时，未读数改挂到「我」按钮右上角
+        // 显示红色 +N；底栏有「消息」时保持原红点，不重复显示。「我」也不在
+        // 底栏时无处可挂，角标自然不出现（两处渲染都只挂在「我」项上）。
+        val messagesHidden = BottomBarItem.Messages !in App.settings.bottomBarHorizontal &&
+            BottomBarItem.Messages !in App.settings.bottomBarVertical
+        val profileBadgeCount = if (messagesHidden) App.messageUnreadCount else 0
         CompositionLocalProvider(
             LocalBackdrop provides if (blur) backdrop else null,
         ) {
@@ -934,6 +940,7 @@ fun MainShell(nav: NavState) {
                     guest = guest,
                     items = App.settings.bottomBarHorizontal,
                     messagesDot = App.hasMessageUnread,
+                    profileBadgeCount = profileBadgeCount,
                     onItem = { item -> onBottomBarItem(item) },
                     fabExpanded = fabExpanded,
                     onExpandToggle = { if (!feedPanelCovering) fabExpanded = !fabExpanded },
@@ -1019,6 +1026,7 @@ fun MainShell(nav: NavState) {
                                     when (item) {
                                         BottomBarItem.Profile -> ProfileCircleButton(
                                             selected = tab == 2,
+                                            badgeCount = profileBadgeCount,
                                             onClick = { onBottomBarItem(item) },
                                             avatarUrl = if (!guest) profileAvatarUrl else null,
                                             overflowMenu = {
@@ -2297,6 +2305,8 @@ fun FloatingBottomBar(
     guest: Boolean,
     items: List<BottomBarItem> = BottomBarItem.DefaultHorizontal,
     messagesDot: Boolean = false,
+    // 「消息」被底栏隐藏时转移到「我」项的未读角标数（0 = 不显示）。
+    profileBadgeCount: Int = 0,
     onItem: (BottomBarItem) -> Unit,
 
     fabExpanded: Boolean = false,
@@ -2391,6 +2401,7 @@ fun FloatingBottomBar(
                         label = item.label,
                         itemWidth = itemWidth,
                         showDot = item == BottomBarItem.Messages && messagesDot,
+                        badgeCount = if (item == BottomBarItem.Profile) profileBadgeCount else 0,
                         highlightOverride = swipeHover.value?.let { it == index },
                         modifier = Modifier.testTag("bottom_tab_${item.key}"),
                     )
@@ -2508,6 +2519,8 @@ private fun FloatingTabItem(
     itemWidth: Dp = 64.dp,
     // 未读小红点（仅「消息」项用）：叠在图标右上角，不占布局、不改条目尺寸。
     showDot: Boolean = false,
+    // 未读数角标（「消息」被隐藏时转移到「我」项）：红色 +N，叠在图标右上角。
+    badgeCount: Int = 0,
     // 底栏横滑期间的视觉高亮覆盖（v1.99）：非 null 时图标/tint 按它画，
     // 让用户预知松手会打开哪个；无障碍语义仍用真实的 selected，不受覆盖影响。
     highlightOverride: Boolean? = null,
@@ -2553,7 +2566,36 @@ private fun FloatingTabItem(
                         .background(colorScheme.error, CircleShape),
                 )
             }
+            if (badgeCount > 0) {
+                UnreadCountBadge(
+                    count = badgeCount,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 10.dp, y = (-6).dp),
+                )
+            }
         }
+    }
+}
+
+/**
+ * 未读数角标：红底白字「+N」小药丸（超过 99 显示 +99），与未读红点同色（error），
+ * 醒目但不遮挡图标/头像主体。调用方负责定位到按钮右上角。
+ */
+@Composable
+private fun UnreadCountBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .background(MiuixTheme.colorScheme.error, RoundedCornerShape(50))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (count > 99) "+99" else "+$count",
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -2567,6 +2609,8 @@ private fun ProfileCircleButton(
     backdrop: LayerBackdrop?,
     isDark: Boolean,
     modifier: Modifier = Modifier,
+    // 「消息」被底栏隐藏时转移过来的未读角标数（0 = 不显示）。
+    badgeCount: Int = 0,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val tint = if (selected) colorScheme.onSurface else colorScheme.onSurfaceSecondary
@@ -2581,8 +2625,10 @@ private fun ProfileCircleButton(
     } else {
         Modifier.background(colorScheme.surfaceContainer, CircleShape)
     }
+    // 外层 Box 不裁剪：未读角标要探出圆钮右上角，裁剪只套在圆钮本体上。
+    Box(modifier = modifier.size(52.dp)) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .size(52.dp)
             .then(background)
             .clip(CircleShape)
@@ -2631,6 +2677,15 @@ private fun ProfileCircleButton(
                 }
             }
         }
+    }
+    if (badgeCount > 0) {
+        UnreadCountBadge(
+            count = badgeCount,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 6.dp, y = (-4).dp),
+        )
+    }
     }
 }
 
