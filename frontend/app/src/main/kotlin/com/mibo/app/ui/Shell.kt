@@ -1937,7 +1937,8 @@ private fun SegmentedTabRow(
                         )
                     },
                 )
-                // 外层胶囊不挂 HDR：用户定三个按钮框各自有 HDR（见下方每格）。
+                // 外层大胶囊也要 HDR，三个按钮框各自也有（用户定）。
+                .hdrGlassEdge(22.dp, isDark),
         )
         Box(Modifier.matchParentSize().padding(5.dp)) {
         Box(
