@@ -59,7 +59,7 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
             isAntiAlias = true
             style = android.graphics.Paint.Style.STROKE
             strokeWidth = 1.dp.toPx()
-            color = android.graphics.Color.valueOf(1.35f, 1.35f, 1.35f, alpha)
+            setColor(android.graphics.Color.valueOf(1.35f, 1.35f, 1.35f, alpha))
         }
         val inset = paint.strokeWidth / 2f
         if (bottomEdgeOnly) {
