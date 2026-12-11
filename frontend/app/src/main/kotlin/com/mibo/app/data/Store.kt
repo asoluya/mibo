@@ -537,6 +537,45 @@ class Store(private val context: Context) {
     }
 
     /**
+     * 视频播放位置记忆：key（视频 oid，无 oid 时为去 query 的流地址）-> {pos, dur, ts}。
+     * 退出播放页时记下，重进同一视频续播；播完清除。最多留 200 条，超了按时间淘汰最旧。
+     */
+    fun videoPosition(key: String): Pair<Long, Long>? {
+        if (key.isBlank()) return null
+        val o = readObject("video-positions.json")?.optJSONObject(key) ?: return null
+        val pos = o.optLong("pos", 0L)
+        if (pos <= 0L) return null
+        return pos to o.optLong("dur", 0L)
+    }
+
+    fun saveVideoPosition(key: String, positionMs: Long, durationMs: Long) {
+        if (key.isBlank() || positionMs <= 0L) return
+        val root = readObject("video-positions.json") ?: JSONObject()
+        root.put(
+            key,
+            JSONObject()
+                .put("pos", positionMs)
+                .put("dur", durationMs.coerceAtLeast(0L))
+                .put("ts", System.currentTimeMillis()),
+        )
+        if (root.length() > 200) {
+            val keys = root.keys().asSequence()
+                .sortedBy { root.optJSONObject(it)?.optLong("ts", 0L) ?: 0L }
+                .toList()
+            keys.take(root.length() - 200).forEach { root.remove(it) }
+        }
+        write("video-positions.json", root)
+    }
+
+    fun clearVideoPosition(key: String) {
+        if (key.isBlank()) return
+        val root = readObject("video-positions.json") ?: return
+        if (!root.has(key)) return
+        root.remove(key)
+        write("video-positions.json", root)
+    }
+
+    /**
      * 通知类别名 -> 看过的最新一条通知 id（通知页某类首屏加载成功时记下）。
      *
      * 通知接口同样没有未读数，只能拿最新榜首和看过的榜首比：榜首变了就是有没看过的新通知，

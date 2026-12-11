@@ -3037,6 +3037,7 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
                 flash = ::flash,
                 onDownload = { u -> startVideoDownload(u, current.referer) },
                 altStreamUrl = current.altUrl,
+                videoKey = oid,
                 onStreamExpired = {
                     if (expiredRefreshTried || oid.isBlank()) {
                         false
@@ -3084,6 +3085,7 @@ private fun DirectVideoPlayer(
     flash: (String) -> Unit,
     onDownload: (String) -> Unit,
     altStreamUrl: String? = null,
+    videoKey: String = "",
     onStreamExpired: () -> Boolean = { false },
 ) {
     val context = LocalContext.current
@@ -3105,6 +3107,11 @@ private fun DirectVideoPlayer(
     // 小窗被 X 关掉时托管播放器已被释放：回前台时靠它让 remember 重新向托管要一个新实例，
     // 别攥着已释放的旧实例（ON_START 观察者在下面的生命周期块里 +1）。
     var reviveTick by remember { mutableIntStateOf(0) }
+    // 播放位置记忆的键：优先视频 oid（不随签名刷新/画质档变化），无 oid 时用去 query 的
+    // 首个流地址。remember 无键只取首帧的值，页内换档/刷新地址不换键。
+    val positionKey = remember {
+        videoKey.ifBlank { streamUrl.substringBefore('?') }
+    }
     val player = remember(activeStreamUrl, referer, isLive, reviveTick) {
         if (!isLive) {
             // 点播走应用级托管：进出小窗时页面整棵重组，播放器本体与播放位置由托管保住。
@@ -3112,10 +3119,19 @@ private fun DirectVideoPlayer(
             // obtain 会判定换源重建播放器；托管里还留着播放器只可能是小窗回来（正常退出
             // 已释放），把它的位置与播放状态播种给新实例，续播不断档。
             val sessionPlayer = PipVideoSession.player
+            // 位置优先级：画质切换 > 小窗托管播种 > 上次退出记住的位置（>3 秒且距结尾 >5 秒才续）。
+            val rememberedMs = if (resumePositionMs > 0L || sessionPlayer != null) {
+                0L
+            } else {
+                runCatching { App.store.videoPosition(positionKey) }.getOrNull()
+                    ?.let { (pos, dur) ->
+                        if (pos > 3_000L && (dur <= 0L || dur - pos > 5_000L)) pos else 0L
+                    } ?: 0L
+            }
             val startPositionMs = if (resumePositionMs > 0L) {
                 resumePositionMs
             } else {
-                sessionPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                sessionPlayer?.currentPosition?.coerceAtLeast(0L) ?: rememberedMs
             }
             val startPlaying = if (resumePositionMs > 0L) {
                 resumePlaying
@@ -3230,6 +3246,21 @@ private fun DirectVideoPlayer(
         }
     }
 
+    // 记播放位置：>3 秒且距结尾 >5 秒才记；播完/拖回开头则清记录，下次从头播。直播不记。
+    fun persistPosition() {
+        if (isLive || currentLiveMode) return
+        runCatching {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val dur = player.duration.coerceAtLeast(0L)
+            when {
+                player.playbackState == Player.STATE_ENDED -> App.store.clearVideoPosition(positionKey)
+                dur > 0L && dur - pos <= 5_000L -> App.store.clearVideoPosition(positionKey)
+                pos > 3_000L -> App.store.saveVideoPosition(positionKey, pos, dur)
+                else -> App.store.clearVideoPosition(positionKey)
+            }
+        }
+    }
+
     fun switchQuality(target: VideoQuality) {
         val targetUrl = altUrlState ?: return
         if (target == quality) return
@@ -3266,6 +3297,8 @@ private fun DirectVideoPlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 syncPlayerState()
                 if (playbackState == Player.STATE_ENDED && !currentLiveMode) {
+                    // 播完清位置记录，重进从头播。
+                    runCatching { App.store.clearVideoPosition(positionKey) }
                     endedExitPending = true
                 } else if (playbackState != Player.STATE_ENDED) {
                     endedExitPending = false
@@ -3304,6 +3337,13 @@ private fun DirectVideoPlayer(
             if (isLive) {
                 player.release()
             } else {
+                // 正常退出播放页（非进小窗、且仍是托管的当前实例）先记位置再释放，
+                // 重进同一视频续播；切画质换实例时托管已指向新实例，不在这里记。
+                if (!PipVideoSession.inPip && !PipVideoSession.enteringPip &&
+                    PipVideoSession.player === player
+                ) {
+                    persistPosition()
+                }
                 // 点播不随页面释放：先把托管播放器从本页视图上摘下来，再让托管决定去留
                 // （进小窗时留给小窗视图接着播，正常退出视频页时由托管停播释放）。
                 val view = boundPlayerView
@@ -3330,6 +3370,8 @@ private fun DirectVideoPlayer(
                     if (!keepForPip && (player.isPlaying || player.playWhenReady)) {
                         player.pause()
                     }
+                    // 切后台顺手记位置，进程被杀/小窗被关后重进也能续上。
+                    if (!keepForPip) persistPosition()
                 }
                 Lifecycle.Event.ON_START -> {
                     // 小窗被 X 关掉时托管已把播放器释放：回前台重新要一个，别攥着死实例。
@@ -3349,6 +3391,15 @@ private fun DirectVideoPlayer(
         while (true) {
             syncPlayerState()
             delay(250)
+        }
+    }
+
+    // 播放中每 5 秒落一次位置：小窗被 X 关、进程被杀等没走正常退出路径时，
+    // 重进也能续到最近位置（最多丢 5 秒）。
+    LaunchedEffect(player) {
+        while (true) {
+            delay(5_000)
+            if (player.isPlaying) persistPosition()
         }
     }
 
