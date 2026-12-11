@@ -53,15 +53,16 @@ val LocalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boolean = false): Modifier {
     if (!App.settings.hdrGlassHighlight) return this
     return drawBehind {
-        val alpha = if (isDark) 0.55f else 0.4f
+        // 浅色下白边压白底，alpha 必须拉满才看得见（0.4 真机不可见，用户点名）。
+        val alpha = if (isDark) 0.7f else 0.95f
         // 扩展 sRGB 色域里 1.35 的分量不被钳制，Compose 以 float 颜色下发，
         // 窗口 HDR 模式下即约 1.35 倍 SDR 白。android.graphics.Paint 只有
         // setColor(Int)，装不下扩展色域颜色，别改回原生 Paint。
         val hdrWhite = Color(
-            1.35f, 1.35f, 1.35f, alpha,
+            1.6f, 1.6f, 1.6f, alpha,
             androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
         )
-        val strokeWidth = 1.dp.toPx()
+        val strokeWidth = 1.5.dp.toPx()
         // 描边往内收 1dp：横栏胶囊的 modifier 在组件 squircle 裁剪之内，
         // 贴边画会被裁掉大半（竖列圆钮无裁剪所以看得见），内收后两边一致。
         val inset = strokeWidth
@@ -97,7 +98,7 @@ fun hdrBoost(color: Color): Color {
     if (!App.settings.hdrGlassHighlight) return color
     val c = color.convert(androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb)
     return Color(
-        c.red * 1.35f, c.green * 1.35f, c.blue * 1.35f, c.alpha,
+        c.red * 1.6f, c.green * 1.6f, c.blue * 1.6f, c.alpha,
         androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
     )
 }
