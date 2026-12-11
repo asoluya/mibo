@@ -3433,6 +3433,20 @@ private fun DirectVideoPlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // 小窗期间画面被小窗的 PlayerView 接管（同一播放器只能绑一块 Surface）；
+    // 展开回全屏时本页视图的 player 属性没变、update 不会回绑，手动摘下再绑回，
+    // 让 Surface 重新接上。界面树保活后这一步是回全屏唯一需要的动作。
+    LaunchedEffect(PipVideoSession.inPip) {
+        if (!PipVideoSession.inPip && !isLive && PipVideoSession.player === player) {
+            boundPlayerView?.let { view ->
+                if (view.player === player) {
+                    view.player = null
+                    view.player = player
+                }
+            }
+        }
+    }
+
     LaunchedEffect(player, controlsVisible, isScrubbing) {
         if (!controlsVisible) return@LaunchedEffect
         while (true) {

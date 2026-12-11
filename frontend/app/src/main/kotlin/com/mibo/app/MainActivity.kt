@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -105,14 +106,16 @@ class MainActivity : ComponentActivity() {
                     }
                     onDispose {}
                 }
-                // 导航状态提在分支外：进小窗时根 UI 切成纯播放器，路由栈不能跟着没，
-                // 展开小窗要原样回到刚才的页面。
+                // 进小窗不销毁根 UI：整棵界面树保活，小窗播放层盖在上面。
+                // 展开回全屏只是揭掉盖层，不重建界面树，免掉那一下犹豫；
+                // 视频页的 PlayerView 回绑由 VideoScreen 在 inPip 变 false 时处理。
                 val nav = remember { NavState() }
-                if (PipVideoSession.inPip) {
-                    PipPlayerScreen()
-                } else {
+                Box(Modifier.fillMaxSize()) {
                     // Miuix 没有 COUI 的 ScrollToTopHost（点状态栏回顶部的全局宿主），直接挂根页面。
                     MiboRoot(nav)
+                    if (PipVideoSession.inPip) {
+                        PipPlayerScreen()
+                    }
                 }
             }
         }
