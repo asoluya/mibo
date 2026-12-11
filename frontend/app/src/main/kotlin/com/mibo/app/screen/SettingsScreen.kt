@@ -350,7 +350,8 @@ private fun LazyListScope.displaySettingsItems(
             )
             ArrowPreference(
                 title = "底栏自定义",
-                summary = BottomBarItem.summary(App.settings.bottomBarOrder),
+                summary = "横 ${BottomBarItem.summary(App.settings.bottomBarHorizontal)}" +
+                    " · 竖 ${BottomBarItem.summary(App.settings.bottomBarVertical)}",
                 onClick = { state.pickBottomBar = true },
                 modifier = Modifier.testTag("settings_bottom_bar_customize"),
             )
@@ -753,19 +754,15 @@ private fun SettingsDialogs(
 }
 
 /**
- * 底栏自定义（COBO #53 移植）：前 3 项在主胶囊，第 4~10 项收进展开竖列，
- * 至少 3 项、最多 10 项。改动即时生效并持久化，关弹窗不用再确认。
+ * 底栏自定义（COBO #53 移植，用户定横竖分开）：横栏（胶囊，1~5 项）与
+ * 竖栏（展开竖列，0~8 项）两个独立列表，同一项可同时出现在两边。
+ * 改动即时生效并持久化，关弹窗不用再确认。
  */
 @Composable
 private fun BottomBarCustomizeDialog(onDismiss: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    val order = App.settings.bottomBarOrder
-
-    fun apply(items: List<BottomBarItem>) {
-        App.settings.applyBottomBarOrder(items)
-    }
 
     OverlayDialog(
         show = show,
@@ -782,118 +779,169 @@ private fun BottomBarCustomizeDialog(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Text(
-                "前 3 项在底栏胶囊里，其余收进右下展开竖列（刷新钮固定在顶部）。" +
-                    "共 ${order.size} 项，至少 ${BottomBarItem.MinCount} 项、最多 ${BottomBarItem.MaxCount} 项。",
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            BottomBarSection(
+                title = "底栏横（胶囊）",
+                hint = "底栏胶囊里的横排栏位，共 ${App.settings.bottomBarHorizontal.size} 项，" +
+                    "至少 ${BottomBarItem.HorizontalMinCount} 项、最多 ${BottomBarItem.HorizontalMaxCount} 项。",
+                items = App.settings.bottomBarHorizontal,
+                minCount = BottomBarItem.HorizontalMinCount,
+                maxCount = BottomBarItem.HorizontalMaxCount,
+                tagPrefix = "bottom_bar_horizontal",
+                onApply = { App.settings.applyBottomBarHorizontal(it) },
             )
-            Spacer(Modifier.height(8.dp))
-            order.forEachIndexed { index, item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .testTag("bottom_bar_selected_${item.key}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = bottomBarItemIcon(item, selected = false),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = MiuixTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(item.label, fontSize = 15.sp)
-                        Text(
-                            if (index < 3) "胶囊第 ${index + 1} 项" else "展开竖列第 ${index - 2} 项",
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                        )
-                    }
-                    TextButton(
-                        text = "上移",
-                        enabled = index > 0,
-                        onClick = {
-                            val next = order.toMutableList()
-                            next[index] = next[index - 1].also { next[index - 1] = item }
-                            apply(next)
-                        },
-                    )
-                    TextButton(
-                        text = "下移",
-                        enabled = index < order.lastIndex,
-                        onClick = {
-                            val next = order.toMutableList()
-                            next[index] = next[index + 1].also { next[index + 1] = item }
-                            apply(next)
-                        },
-                    )
-                    TextButton(
-                        text = "移除",
-                        enabled = order.size > BottomBarItem.MinCount,
-                        onClick = { apply(order - item) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            BottomBarCategory.entries.forEach { category ->
-                val pool = BottomBarItem.entries.filter { it.category == category && it !in order }
-                if (pool.isEmpty()) return@forEach
-                Text(
-                    category.label,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-                pool.forEach { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = order.size < BottomBarItem.MaxCount) {
-                                apply(order + item)
-                            }
-                            .padding(vertical = 6.dp)
-                            .testTag("bottom_bar_pool_${item.key}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = bottomBarItemIcon(item, selected = false),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.label, fontSize = 15.sp)
-                            Text(
-                                item.description,
-                                fontSize = 11.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                            )
-                        }
-                        Text(
-                            if (order.size < BottomBarItem.MaxCount) "添加" else "已满",
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(20.dp))
+            BottomBarSection(
+                title = "底栏竖（展开）",
+                hint = "点展开钮后右下竖列的栏位（刷新钮固定在顶部，不占名额），" +
+                    "共 ${App.settings.bottomBarVertical.size} 项，" +
+                    "至少 ${BottomBarItem.VerticalMinCount} 项、最多 ${BottomBarItem.VerticalMaxCount} 项。",
+                items = App.settings.bottomBarVertical,
+                minCount = BottomBarItem.VerticalMinCount,
+                maxCount = BottomBarItem.VerticalMaxCount,
+                tagPrefix = "bottom_bar_vertical",
+                onApply = { App.settings.applyBottomBarVertical(it) },
+            )
             Spacer(Modifier.height(8.dp))
         }
         DialogButtons(
             negativeText = "恢复默认",
-            onNegative = { apply(BottomBarItem.DefaultOrder) },
+            onNegative = { App.settings.applyBottomBarDefaults() },
             positiveText = "完成",
             onPositive = { show = false },
         )
+    }
+}
+
+/**
+ * 底栏自定义的一个分区（横栏或竖栏）：当前项上移/下移/移除，
+ * 下方按分类列出未加入本栏的可选项。两栏互不影响，同一项可两边都加。
+ */
+@Composable
+private fun BottomBarSection(
+    title: String,
+    hint: String,
+    items: List<BottomBarItem>,
+    minCount: Int,
+    maxCount: Int,
+    tagPrefix: String,
+    onApply: (List<BottomBarItem>) -> Unit,
+) {
+    Text(
+        title,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        hint,
+        fontSize = 12.sp,
+        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+    )
+    Spacer(Modifier.height(8.dp))
+    if (items.isEmpty()) {
+        Text(
+            "（空，展开后只有刷新钮）",
+            fontSize = 13.sp,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+    }
+    items.forEachIndexed { index, item ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .testTag("${tagPrefix}_selected_${item.key}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = bottomBarItemIcon(item, selected = false),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.label, fontSize = 15.sp)
+                Text(
+                    "第 ${index + 1} 项",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                )
+            }
+            TextButton(
+                text = "上移",
+                enabled = index > 0,
+                onClick = {
+                    val next = items.toMutableList()
+                    next[index] = next[index - 1].also { next[index - 1] = item }
+                    onApply(next)
+                },
+            )
+            TextButton(
+                text = "下移",
+                enabled = index < items.lastIndex,
+                onClick = {
+                    val next = items.toMutableList()
+                    next[index] = next[index + 1].also { next[index + 1] = item }
+                    onApply(next)
+                },
+            )
+            TextButton(
+                text = "移除",
+                enabled = items.size > minCount,
+                onClick = { onApply(items - item) },
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    BottomBarCategory.entries.forEach { category ->
+        val pool = BottomBarItem.entries.filter { it.category == category && it !in items }
+        if (pool.isEmpty()) return@forEach
+        Text(
+            category.label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        pool.forEach { item ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = items.size < maxCount) {
+                        onApply(items + item)
+                    }
+                    .padding(vertical = 6.dp)
+                    .testTag("${tagPrefix}_pool_${item.key}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = bottomBarItemIcon(item, selected = false),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.label, fontSize = 15.sp)
+                    Text(
+                        item.description,
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    )
+                }
+                Text(
+                    if (items.size < maxCount) "添加" else "已满",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 
@@ -1145,7 +1193,7 @@ fun BarPositionScreen(nav: NavState) {
                 FloatingBottomBar(
                     tab = 0,
                     guest = true,
-                    items = App.settings.bottomBarOrder,
+                    items = App.settings.bottomBarHorizontal,
                     onItem = {},
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

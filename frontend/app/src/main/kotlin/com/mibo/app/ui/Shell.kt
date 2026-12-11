@@ -932,7 +932,7 @@ fun MainShell(nav: NavState) {
                 FloatingBottomBar(
                     tab = tab,
                     guest = guest,
-                    items = App.settings.bottomBarOrder,
+                    items = App.settings.bottomBarHorizontal,
                     messagesDot = App.hasMessageUnread,
                     onItem = { item -> onBottomBarItem(item) },
                     fabExpanded = fabExpanded,
@@ -1011,9 +1011,9 @@ fun MainShell(nav: NavState) {
                                 },
                             )
                         }
-                        // 底栏第 4~10 项收进展开竖列（刷新钮固定在顶部，不占名额）；
-                        // 默认顺序下即旧版的 发布 / 我的 两钮。
-                        App.settings.bottomBarOrder.drop(3).forEach { item ->
+                        // 底栏竖栏（展开竖列）栏位，横竖分开配置（刷新钮固定在顶部，不占名额）；
+                        // 默认即旧版的 发布 / 我的 两钮。只显示圆形图标钮，不带文字标签。
+                        App.settings.bottomBarVertical.forEach { item ->
                             ScaledBarDensity(App.settings.barScale) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     when (item) {
@@ -1068,11 +1068,6 @@ fun MainShell(nav: NavState) {
                                             modifier = Modifier.testTag("bottom_expand_${item.key}"),
                                         )
                                     }
-                                    Text(
-                                        text = item.label,
-                                        fontSize = 10.sp,
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                    )
                                 }
                             }
                         }
@@ -2300,7 +2295,7 @@ private fun DropdownItem.toGlassMenuItem(): App.GlassMenuItem = App.GlassMenuIte
 fun FloatingBottomBar(
     tab: Int,
     guest: Boolean,
-    items: List<BottomBarItem> = BottomBarItem.DefaultOrder,
+    items: List<BottomBarItem> = BottomBarItem.DefaultHorizontal,
     messagesDot: Boolean = false,
     onItem: (BottomBarItem) -> Unit,
 
@@ -2340,7 +2335,14 @@ fun FloatingBottomBar(
         // 无障碍语义仍报真实选中项。展开圆钮在胶囊之外，不纳入横滑。
         val swipeHover = remember { mutableStateOf<Int?>(null) }
         val settleItem by rememberUpdatedState(onItem)
-        val primaryItems = remember(items) { BottomBarItem.normalize(items).take(3) }
+        // 横栏（胶囊）栏位，1~5 项，与竖栏分开配置。超过 3 项时条目等比收窄，
+        // 胶囊总宽保持 3 项时的宽度（3×64 + 2×4 间隔），边距与展开钮位置都不用动。
+        val primaryItems = remember(items) { BottomBarItem.normalizeHorizontal(items) }
+        val itemWidth = if (primaryItems.size <= 3) {
+            64.dp
+        } else {
+            ((200f - 4f * (primaryItems.size - 1)) / primaryItems.size).dp
+        }
         ScaledBarDensity(barScale) {
         FloatingNavigationBar(
             horizontalOutSidePadding = (sideMargin / barScale).dp,
@@ -2361,7 +2363,7 @@ fun FloatingBottomBar(
         ) {
             Row(
                 modifier = Modifier.bottomBarSwipeSelect(
-                    itemCount = 3,
+                    itemCount = primaryItems.size,
                     onHoverChange = { swipeHover.value = it },
                     onActivate = { index ->
                         // 与胶囊三项各自的 onClick 一一对应，滑停松手与点按完全相同。
@@ -2371,8 +2373,9 @@ fun FloatingBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 胶囊内为栏位顺序前 3 项（默认消息/微博/搜索）；tab 值仍沿用
+                // 胶囊内为横栏栏位（默认消息/微博/搜索）；tab 值仍沿用
                 // 0=微博 / 1=消息 / 2=我，只换视觉顺序，避免影响 nav.mainTab 的持久化语义。
+                // 纯图标不带文字（FloatingTabItem 的 label 只作无障碍描述）。
                 primaryItems.forEachIndexed { index, item ->
                     val selected = when (item) {
                         BottomBarItem.Feed -> tab == 0
@@ -2386,6 +2389,7 @@ fun FloatingBottomBar(
                         icon = bottomBarItemIcon(item, selected = false),
                         selectedIcon = bottomBarItemIcon(item, selected = true),
                         label = item.label,
+                        itemWidth = itemWidth,
                         showDot = item == BottomBarItem.Messages && messagesDot,
                         highlightOverride = swipeHover.value?.let { it == index },
                         modifier = Modifier.testTag("bottom_tab_${item.key}"),
@@ -2500,6 +2504,8 @@ private fun FloatingTabItem(
     icon: ImageVector,
     selectedIcon: ImageVector,
     label: String,
+    // 条目宽度：默认 64dp；横栏超过 3 项时由调用方等比收窄，胶囊总宽不变。
+    itemWidth: Dp = 64.dp,
     // 未读小红点（仅「消息」项用）：叠在图标右上角，不占布局、不改条目尺寸。
     showDot: Boolean = false,
     // 底栏横滑期间的视觉高亮覆盖（v1.99）：非 null 时图标/tint 按它画，
@@ -2517,7 +2523,7 @@ private fun FloatingTabItem(
     }
     Column(
         modifier
-            .width(64.dp)
+            .width(itemWidth)
             .height(52.dp)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },

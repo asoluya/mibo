@@ -105,9 +105,10 @@ enum class BottomBarCategory(val label: String) {
 }
 
 /**
- * 悬浮底栏可自由组合的栏位项目（COBO #53 移植）：前 3 项位于主胶囊内，
- * 第 4~10 项收进右下展开竖列（刷新钮固定在竖列顶部，不占名额）。
- * 至少 3 项、最多 10 项；默认顺序与旧版固定底栏完全一致。
+ * 悬浮底栏可自由组合的栏位项目（COBO #53 移植，用户定横竖分开配置）：
+ * 横栏（主胶囊）与竖栏（右下展开竖列）是两个独立列表，同一项可同时出现在两边。
+ * 横栏 1~5 项、竖栏 0~8 项（刷新钮固定在竖列顶部，不占名额）；
+ * 默认与旧版固定底栏一致：横 消息/微博/搜索，竖 发微博/我。
  */
 enum class BottomBarItem(
     val key: String,
@@ -134,39 +135,71 @@ enum class BottomBarItem(
     ;
 
     companion object {
-        const val MinCount: Int = 3
-        const val MaxCount: Int = 10
+        const val HorizontalMinCount: Int = 1
+        const val HorizontalMaxCount: Int = 5
+        const val VerticalMinCount: Int = 0
+        const val VerticalMaxCount: Int = 8
 
-        /** 与旧版固定底栏一致：胶囊 消息/微博/搜索，展开竖列 发布/我。 */
-        val DefaultOrder: List<BottomBarItem> = listOf(Messages, Feed, Search, Publish, Profile)
+        /** 与旧版固定底栏一致：横栏胶囊 消息/微博/搜索，竖栏 发微博/我。 */
+        val DefaultHorizontal: List<BottomBarItem> = listOf(Messages, Feed, Search)
+        val DefaultVertical: List<BottomBarItem> = listOf(Publish, Profile)
 
         fun fromKey(key: String?): BottomBarItem? =
             entries.firstOrNull { it.key == key }
 
-        /** 始终保证去重、至少保留 [MinCount] 项且不超过 [MaxCount] 项。 */
-        fun normalize(items: List<BottomBarItem>): List<BottomBarItem> = buildList(MaxCount) {
+        /** 去重、截到 [max] 项；不足 [min] 项时按 [defaults] 顺序补齐。 */
+        fun normalize(
+            items: List<BottomBarItem>,
+            min: Int,
+            max: Int,
+            defaults: List<BottomBarItem>,
+        ): List<BottomBarItem> = buildList(max) {
             items.forEach { item ->
-                if (item !in this && size < MaxCount) add(item)
+                if (item !in this && size < max) add(item)
             }
-            if (size < MinCount) {
-                DefaultOrder.forEach { item ->
-                    if (item !in this && size < MinCount) add(item)
+            if (size < min) {
+                defaults.forEach { item ->
+                    if (item !in this && size < min) add(item)
                 }
             }
         }
 
-        fun parse(raw: String?): List<BottomBarItem> {
-            if (raw.isNullOrBlank()) return DefaultOrder
+        fun normalizeHorizontal(items: List<BottomBarItem>): List<BottomBarItem> =
+            normalize(items, HorizontalMinCount, HorizontalMaxCount, DefaultHorizontal)
+
+        fun normalizeVertical(items: List<BottomBarItem>): List<BottomBarItem> =
+            normalize(items, VerticalMinCount, VerticalMaxCount, DefaultVertical)
+
+        /**
+         * 解析持久化字符串。[raw] 为 null 表示从未设置，返回 [defaults]；
+         * 空字符串是用户显式清空（竖栏允许 0 项），[min] 为 0 时返回空列表。
+         */
+        fun parse(
+            raw: String?,
+            min: Int,
+            max: Int,
+            defaults: List<BottomBarItem>,
+        ): List<BottomBarItem> {
+            if (raw == null) return defaults
             val parsed = raw.split(',').mapNotNull { fromKey(it.trim()) }
-            if (parsed.isEmpty()) return DefaultOrder
-            return normalize(parsed)
+            if (parsed.isEmpty()) return if (min == 0) emptyList() else defaults
+            return normalize(parsed, min, max, defaults)
         }
 
-        fun encode(items: List<BottomBarItem>): String =
-            normalize(items).joinToString(",") { it.key }
+        fun parseHorizontal(raw: String?): List<BottomBarItem> =
+            parse(raw, HorizontalMinCount, HorizontalMaxCount, DefaultHorizontal)
+
+        fun parseVertical(raw: String?): List<BottomBarItem> =
+            parse(raw, VerticalMinCount, VerticalMaxCount, DefaultVertical)
+
+        fun encodeHorizontal(items: List<BottomBarItem>): String =
+            normalizeHorizontal(items).joinToString(",") { it.key }
+
+        fun encodeVertical(items: List<BottomBarItem>): String =
+            normalizeVertical(items).joinToString(",") { it.key }
 
         fun summary(items: List<BottomBarItem>): String =
-            normalize(items).joinToString(" · ") { it.label }
+            if (items.isEmpty()) "无" else items.joinToString(" · ") { it.label }
     }
 }
 
@@ -298,8 +331,49 @@ class Settings(context: Context) {
     var expandAutoClose by mutableStateOf(sp.getBoolean("expand_auto_close", false))
         private set
 
-    /** 底栏栏位顺序（3~10 项）：前 3 项在主胶囊，其余收进展开竖列。 */
-    var bottomBarOrder by mutableStateOf(BottomBarItem.parse(sp.getString("bottom_bar_order", null)))
+    /**
+     * 底栏横竖两栏的初始值（横栏胶囊 / 竖栏展开列，各自独立）。
+     * 旧版单列表键 `bottom_bar_order` 若还在，做一次迁移拆分：前 3 项进横栏、
+     * 其余进竖栏，写新键并删旧键；新键已存在则直接读新键。
+     */
+    private val initialBottomBar: Pair<List<BottomBarItem>, List<BottomBarItem>> = run {
+        val rawHorizontal = sp.getString("bottom_bar_horizontal", null)
+        val rawVertical = sp.getString("bottom_bar_vertical", null)
+        if (rawHorizontal != null || rawVertical != null) {
+            BottomBarItem.parseHorizontal(rawHorizontal) to
+                BottomBarItem.parseVertical(rawVertical)
+        } else {
+            val legacy = sp.getString("bottom_bar_order", null)
+            if (legacy == null) {
+                BottomBarItem.DefaultHorizontal to BottomBarItem.DefaultVertical
+            } else {
+                val parsed = legacy.split(',')
+                    .mapNotNull { BottomBarItem.fromKey(it.trim()) }
+                    .distinct()
+                val horizontal = BottomBarItem.normalizeHorizontal(parsed.take(3))
+                val vertical = BottomBarItem.normalizeVertical(parsed.drop(3))
+                sp.edit()
+                    .putString(
+                        "bottom_bar_horizontal",
+                        BottomBarItem.encodeHorizontal(horizontal),
+                    )
+                    .putString(
+                        "bottom_bar_vertical",
+                        BottomBarItem.encodeVertical(vertical),
+                    )
+                    .remove("bottom_bar_order")
+                    .apply()
+                horizontal to vertical
+            }
+        }
+    }
+
+    /** 底栏横栏（胶囊）栏位，1~5 项。 */
+    var bottomBarHorizontal by mutableStateOf(initialBottomBar.first)
+        private set
+
+    /** 底栏竖栏（展开竖列）栏位，0~8 项；刷新钮固定在竖列顶部，不占名额。 */
+    var bottomBarVertical by mutableStateOf(initialBottomBar.second)
         private set
 
     /** 滑动时隐藏顶栏和底栏：向下滑动浏览时自动收起两栏，向上滑动恢复。默认关。 */
@@ -576,10 +650,26 @@ class Settings(context: Context) {
         sp.edit().putBoolean("expand_auto_close", value).apply()
     }
 
-    fun applyBottomBarOrder(items: List<BottomBarItem>) {
-        val normalized = BottomBarItem.normalize(items)
-        bottomBarOrder = normalized
-        sp.edit().putString("bottom_bar_order", BottomBarItem.encode(normalized)).apply()
+    fun applyBottomBarHorizontal(items: List<BottomBarItem>) {
+        val normalized = BottomBarItem.normalizeHorizontal(items)
+        bottomBarHorizontal = normalized
+        sp.edit()
+            .putString("bottom_bar_horizontal", BottomBarItem.encodeHorizontal(normalized))
+            .apply()
+    }
+
+    fun applyBottomBarVertical(items: List<BottomBarItem>) {
+        val normalized = BottomBarItem.normalizeVertical(items)
+        bottomBarVertical = normalized
+        sp.edit()
+            .putString("bottom_bar_vertical", BottomBarItem.encodeVertical(normalized))
+            .apply()
+    }
+
+    /** 底栏横竖两栏同时恢复默认。 */
+    fun applyBottomBarDefaults() {
+        applyBottomBarHorizontal(BottomBarItem.DefaultHorizontal)
+        applyBottomBarVertical(BottomBarItem.DefaultVertical)
     }
 
     fun applyHideBarsOnScroll(value: Boolean) {
