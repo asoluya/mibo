@@ -1936,7 +1936,9 @@ private fun SegmentedTabRow(
                             shape,
                         )
                     },
-                ),
+                )
+                // 顶栏分段胶囊框也要 HDR 高光（与底栏同档）。
+                .hdrGlassEdge(22.dp, isDark),
         )
         Box(Modifier.matchParentSize().padding(5.dp)) {
         Box(
