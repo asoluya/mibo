@@ -62,7 +62,9 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
             androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
         )
         val strokeWidth = 1.dp.toPx()
-        val inset = strokeWidth / 2f
+        // 描边往内收 1dp：横栏胶囊的 modifier 在组件 squircle 裁剪之内，
+        // 贴边画会被裁掉大半（竖列圆钮无裁剪所以看得见），内收后两边一致。
+        val inset = strokeWidth
         if (bottomEdgeOnly) {
             drawLine(
                 color = hdrWhite,
@@ -71,13 +73,16 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
                 strokeWidth = strokeWidth,
             )
         } else {
+            // 圆角半径钳到短边一半：横栏传 50dp 但胶囊高约 64dp，
+            // 半径超高时描边弧线与胶囊外形对不上、被裁剪吃掉。
+            val r = minOf(cornerRadius.toPx(), minOf(size.width, size.height) / 2f)
             drawRoundRect(
                 color = hdrWhite,
                 topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
                 size = androidx.compose.ui.geometry.Size(
-                    size.width - strokeWidth, size.height - strokeWidth,
+                    size.width - inset * 2, size.height - inset * 2,
                 ),
-                cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
+                cornerRadius = CornerRadius(r, r),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(strokeWidth),
             )
         }
