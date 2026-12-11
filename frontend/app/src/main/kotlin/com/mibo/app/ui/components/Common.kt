@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.graphics.luminance
 import com.mibo.app.data.Membership
+import com.mibo.app.ui.hdrGlassEdge
 import com.mibo.app.data.VerifiedKind
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -381,6 +383,8 @@ fun TopBarTextButton(
             .height(40.dp)
             .clip(RoundedCornerShape(50))
             .background(toolbarMaterialFill())
+            // 按钮框挂 HDR，横条不挂（用户定）。
+            .hdrGlassEdge(20.dp, scheme.background.luminance() < 0.5f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
@@ -413,6 +417,7 @@ fun BackIconButton(onClick: () -> Unit) {
             .clip(CircleShape)
             .background(toolbarMaterialFill().copy(alpha = 0.75f))
             .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
+            .hdrGlassEdge(20.dp, scheme.background.luminance() < 0.5f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

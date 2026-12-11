@@ -104,6 +104,7 @@ import com.mibo.app.data.computeProfileRenameStatus
 import com.mibo.app.ui.MeIcons
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.AppBarSurface
+import com.mibo.app.ui.hdrGlassEdge
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.isDarkTheme
 import com.mibo.app.ui.layerBackdropIf
@@ -661,6 +662,7 @@ private fun ProfileSearchAction(uid: String, nav: NavState) {
             .clip(CircleShape)
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.75f))
             .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
+            .hdrGlassEdge(20.dp, scheme.background.luminance() < 0.5f)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "搜索TA的微博" }
             .testTag("profile_search"),
