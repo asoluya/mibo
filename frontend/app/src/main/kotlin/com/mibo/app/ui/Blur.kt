@@ -197,7 +197,11 @@ fun AppBarSurface(
                             alpha = 0.2f,
                         )
                     }
-                    .hdrGlassEdge(cornerRadius, isDark, bottomEdgeOnly = cornerRadius == 0.dp),
+                    // 整幅顶栏底部那根线不挂 HDR（用户定：这根不用），只给带框的胶囊挂。
+                    .then(
+                        if (cornerRadius > 0.dp) Modifier.hdrGlassEdge(cornerRadius, isDark)
+                        else Modifier,
+                    ),
             )
             content()
         }
