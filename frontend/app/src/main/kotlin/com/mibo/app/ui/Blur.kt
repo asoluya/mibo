@@ -16,6 +16,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,7 +53,10 @@ val LocalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
  */
 fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boolean = false): Modifier {
     if (!App.settings.hdrGlassHighlight) return this
-    return drawBehind {
+    // drawWithContent 且先画内容再画边：横栏胶囊的组件底色在 modifier 之后绘制，
+    // drawBehind 的边会被盖住（竖列圆钮无此层所以亮、横栏不亮，用户真机点名）。
+    return drawWithContent {
+        drawContent()
         // 浅色下白边压白底，alpha 必须拉满才看得见（0.4 真机不可见，用户点名）。
         val alpha = if (isDark) 0.7f else 0.95f
         // 扩展 sRGB 色域里 1.35 的分量不被钳制，Compose 以 float 颜色下发，
