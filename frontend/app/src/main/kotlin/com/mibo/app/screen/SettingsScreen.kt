@@ -159,6 +159,7 @@ private class SettingsUiState(context: Context) {
     var checkUpdateOnStartup by mutableStateOf(App.settings.checkUpdateOnStartup)
     var acceptPrerelease by mutableStateOf(App.settings.acceptPrerelease)
     var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassAlpha)
+    var hdrGlassHighlight by mutableStateOf(App.settings.hdrGlassHighlight)
     var barOffsetX by mutableFloatStateOf(App.settings.barOffsetX)
     var barOffsetY by mutableFloatStateOf(App.settings.barOffsetY)
     var expandAutoClose by mutableStateOf(App.settings.expandAutoClose)
@@ -341,6 +342,16 @@ private fun LazyListScope.displaySettingsItems(
                 valueText = "${(state.barGlassAlpha * 100).toInt()}%",
                 valueRange = 0.3f..1f,
                 modifier = Modifier.testTag("settings_bar_glass_alpha"),
+            )
+            SwitchPreference(
+                checked = state.hdrGlassHighlight,
+                onCheckedChange = {
+                    state.hdrGlassHighlight = it
+                    App.settings.applyHdrGlassHighlight(it)
+                },
+                title = "HDR 玻璃高光",
+                summary = "顶栏与底栏的玻璃框边微微发亮（HDR 屏有效）",
+                modifier = Modifier.testTag("settings_hdr_glass_highlight"),
             )
             ArrowPreference(
                 title = "底栏调节",

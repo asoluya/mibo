@@ -316,6 +316,13 @@ class Settings(context: Context) {
     var barGlassAlpha by mutableFloatStateOf(sp.getFloat("bar_glass_alpha", 0.78f))
         private set
 
+    /**
+     * HDR 玻璃高光：窗口切 HDR 色彩模式，顶栏/底栏玻璃框的描边画到约 1.35 倍
+     * SDR 白的亮度（克制档，不夸张）。默认开，设置里可关；关掉窗口回 SDR。
+     */
+    var hdrGlassHighlight by mutableStateOf(sp.getBoolean("hdr_glass_highlight", true))
+        private set
+
     /** 悬浮底栏整体偏移（dp）：x 正值右移、y 正值下移，范围 -32..32，默认 0（原位置）。 */
     var barOffsetX by mutableFloatStateOf(sp.getFloat("bar_offset_x", 0f))
         private set
@@ -615,6 +622,11 @@ class Settings(context: Context) {
         val clamped = value.coerceIn(0.3f, 1f)
         barGlassAlpha = clamped
         sp.edit().putFloat("bar_glass_alpha", clamped).apply()
+    }
+
+    fun applyHdrGlassHighlight(value: Boolean) {
+        hdrGlassHighlight = value
+        sp.edit().putBoolean("hdr_glass_highlight", value).apply()
     }
 
     fun applyBarOffsetX(value: Float) {

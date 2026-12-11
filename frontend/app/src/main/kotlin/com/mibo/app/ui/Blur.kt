@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -43,6 +44,36 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 val LocalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
+
+/**
+ * HDR 玻璃框高光：描边用约 1.35 倍 SDR 白的扩展色域颜色绘制（克制档），
+ * 需窗口处于 HDR 色彩模式（MainActivity 按设置切换）才真正发亮；
+ * SDR 模式下自动钳回普通白边，不影响观感。开关关时不画。
+ * [bottomEdgeOnly] 用于整幅顶栏：只画底部一条发丝线，不画整圈（整圈会被看成分割线）。
+ */
+fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boolean = false): Modifier {
+    if (!App.settings.hdrGlassHighlight) return this
+    return drawBehind {
+        val alpha = if (isDark) 0.55f else 0.4f
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1.dp.toPx()
+            color = android.graphics.Color.valueOf(1.35f, 1.35f, 1.35f, alpha)
+        }
+        val inset = paint.strokeWidth / 2f
+        if (bottomEdgeOnly) {
+            drawContext.canvas.nativeCanvas.drawLine(
+                0f, size.height - inset, size.width, size.height - inset, paint,
+            )
+        } else {
+            val r = cornerRadius.toPx()
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                inset, inset, size.width - inset, size.height - inset, r, r, paint,
+            )
+        }
+    }
+}
 
 /** 模糊效果恒定开启（原设置开关已按用户要求去掉）：顶栏与玻璃面始终采样 backdrop。 */
 @Composable
@@ -151,7 +182,8 @@ fun AppBarSurface(
                             cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
                             alpha = 0.2f,
                         )
-                    },
+                    }
+                    .hdrGlassEdge(cornerRadius, isDark, bottomEdgeOnly = cornerRadius == 0.dp),
             )
             content()
         }
@@ -213,6 +245,7 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
             shadow = null,
             shading = false,
         )
+        .hdrGlassEdge(cornerRadius, isDark)
 
 /**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。

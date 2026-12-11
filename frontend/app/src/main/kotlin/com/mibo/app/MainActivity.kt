@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +87,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MiboTheme {
+                // HDR 玻璃高光：窗口切 HDR 色彩模式，玻璃框描边才能画出超过
+                // SDR 白的亮度；关掉回默认。普通内容仍映射在 SDR 区间。
+                val hdrHighlight = App.settings.hdrGlassHighlight
+                SideEffect {
+                    window.colorMode = if (hdrHighlight) {
+                        ActivityInfo.COLOR_MODE_HDR
+                    } else {
+                        ActivityInfo.COLOR_MODE_DEFAULT
+                    }
+                }
                 val dark = isDarkTheme()
                 DisposableEffect(dark) {
                     // The window background is what shows during activity transitions and
