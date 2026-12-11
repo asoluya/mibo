@@ -643,6 +643,8 @@ fun ImageViewerScreen(
                     url = urls[page],
                     live = if (pagePic.isVideo) "" else pagePic.live,
                     videoUrl = if (pagePic.isVideo) pagePic.videoUrl else "",
+                    videoOid = if (pagePic.isVideo) pagePic.videoOid else "",
+                    videoAltUrl = if (pagePic.isVideo) pagePic.videoAltUrl else "",
                     thumbModel = origins.modelOf(urls[page]),
                     thumbCacheKey = origins.cacheKeyOf(urls[page]),
                     original = original,
@@ -670,7 +672,9 @@ fun ImageViewerScreen(
                             Route.Video(
                                 pagePic.videoUrl,
                                 pagePic.videoTitle,
-                                isLive = isWeiboLiveLink(pagePic.videoUrl),
+                                isWeiboLiveLink(pagePic.videoUrl),
+                                pagePic.videoAltUrl,
+                                pagePic.videoOid,
                             ),
                         )
                     },
@@ -985,6 +989,8 @@ private fun ZoomableImage(
     url: String,
     live: String,
     videoUrl: String = "",
+    videoOid: String = "",
+    videoAltUrl: String = "",
     thumbModel: String?,
     thumbCacheKey: MemoryCache.Key?,
     original: Boolean,
@@ -1132,7 +1138,12 @@ private fun ZoomableImage(
     var inlineResolved by remember(url, videoUrl) {
         mutableStateOf<ResolvedVideo?>(
             if (hasInlineVideo && !inlineIsLive && isDirectVideoStream(videoUrl)) {
-                ResolvedVideo.DirectStream(videoUrl, referer = defaultRefererFor(videoUrl), isLive = false)
+                ResolvedVideo.DirectStream(
+                    videoUrl,
+                    referer = defaultRefererFor(videoUrl),
+                    isLive = false,
+                    altUrl = videoAltUrl.takeIf { it.isNotBlank() && it != videoUrl },
+                )
             } else {
                 null
             },
@@ -1148,6 +1159,9 @@ private fun ZoomableImage(
     var inlineScrubMs by remember(url, videoUrl) { mutableLongStateOf(0L) }
     val activeInlineStream = (inlineResolved as? ResolvedVideo.DirectStream)?.url.orEmpty()
     var currentInlineStreamUrl by remember(url, activeInlineStream) { mutableStateOf(activeInlineStream) }
+    // 时间线数据隔几小时后点开，签名地址已过期（CDN 回 403）：与全屏播放页同一套自愈，
+    // 报错后按 oid 去 playinfo 换新地址续播，只试一次，真删了的视频照常报错。
+    var inlineExpiredRefreshTried by remember(url, videoUrl) { mutableStateOf(false) }
 
     LaunchedEffect(hasInlineVideo, inlineVideoActive, videoUrl) {
         if (!hasInlineVideo || !inlineVideoActive || inlineResolved != null) return@LaunchedEffect
@@ -1226,6 +1240,32 @@ private fun ZoomableImage(
                 val fallback = inlineFallbackUrl?.takeIf { it.isNotBlank() && it != currentInlineStreamUrl }
                 if (fallback != null) {
                     currentInlineStreamUrl = fallback
+                    return
+                }
+                // 签名过期自愈：备用档也失效后，按 oid 换一条新鲜地址再播（只试一次）。
+                if (!inlineIsLive &&
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                    !inlineExpiredRefreshTried && videoOid.isNotBlank()
+                ) {
+                    inlineExpiredRefreshTried = true
+                    inlineVideoBuffering = true
+                    scope.launch {
+                        val fresh = withTimeoutOrNull(8000) {
+                            withContext(Dispatchers.IO) {
+                                resolveWeiboVideoByFid(videoOid, context.cacheDir)
+                            }
+                        } as? ResolvedVideo.DirectStream
+                        if (fresh != null && fresh.url.isNotBlank() && fresh.url != currentInlineStreamUrl) {
+                            inlineResolved = fresh
+                            currentInlineStreamUrl = fresh.url
+                        } else {
+                            inlineVideoActive = false
+                            inlineVideoReady = false
+                            inlineVideoPlaying = false
+                            inlineVideoBuffering = false
+                            onFeedback("视频播放失败（${error.errorCodeName}）")
+                        }
+                    }
                     return
                 }
                 inlineVideoActive = false
@@ -2807,6 +2847,13 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val liveRequested = remember(url, isLive) { isLive || isWeiboLiveLink(url) }
+    // 调用方没带 oid 时从地址的 fid 参数里捞：没有 oid 就没法在签名过期后换新地址。
+    val effectiveOid = remember(url, oid) {
+        oid.ifBlank {
+            Regex("""[?&]fid=([^&]+)""").find(url)?.groupValues?.get(1)
+                ?.let { Uri.decode(it) }.orEmpty()
+        }
+    }
     val browserFallbackUrl = remember(url) {
         val unwrapped = unwrapWeiboLink(url)
         resolveWeiboLink(unwrapped) ?: unwrapped
@@ -2814,8 +2861,8 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
     // 时间线数据里的 stream_url_hd 最高只到 720p（个别还是 480p 冒充 hd），真正的档位阶梯
     // （1080P/2K/4K）只在 playinfo 接口的 urls 表里：带 oid 且画质偏好为原画时先去升档，
     // 失败/超时再回落时间线直链。无水印偏好不升档（它要的就是源文件直链那一档）。
-    val wantUpgrade = remember(url, oid, liveRequested) {
-        oid.startsWith("1034:") && !liveRequested && isDirectVideoStream(url) &&
+    val wantUpgrade = remember(url, effectiveOid, liveRequested) {
+        effectiveOid.startsWith("1034:") && !liveRequested && isDirectVideoStream(url) &&
             runCatching { App.settings.videoQuality }.getOrDefault(VideoQuality.Original) == VideoQuality.Original
     }
     var resolved by remember(url, liveRequested) {
@@ -2830,7 +2877,7 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
             } else null,
         )
     }
-    var expiredRefreshTried by remember(url, oid) { mutableStateOf(false) }
+    var expiredRefreshTried by remember(url, effectiveOid) { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var pendingDownloadAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var hud by remember { mutableStateOf("") }
@@ -2896,7 +2943,7 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
         if (resolved == null) {
             resolved = if (wantUpgrade) {
                 val upgraded = withTimeoutOrNull(4000) {
-                    withContext(Dispatchers.IO) { resolveWeiboVideoByFid(oid, context.cacheDir) }
+                    withContext(Dispatchers.IO) { resolveWeiboVideoByFid(effectiveOid, context.cacheDir) }
                 } as? ResolvedVideo.DirectStream
                 if (upgraded != null) {
                     val mergedAlt = upgraded.altUrl?.takeIf { it.isNotBlank() && it != upgraded.url }
@@ -2904,7 +2951,7 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
                     ProbeLog.append(
                         "video_upgrade",
                         JSONObject()
-                            .put("oid", oid)
+                            .put("oid", effectiveOid)
                             .put("from", url)
                             .put("to", upgraded.url),
                     )
@@ -3037,15 +3084,15 @@ fun VideoScreen(nav: NavState, url: String, title: String, isLive: Boolean = fal
                 flash = ::flash,
                 onDownload = { u -> startVideoDownload(u, current.referer) },
                 altStreamUrl = current.altUrl,
-                videoKey = oid,
+                videoKey = effectiveOid,
                 onStreamExpired = {
-                    if (expiredRefreshTried || oid.isBlank()) {
+                    if (expiredRefreshTried || effectiveOid.isBlank()) {
                         false
                     } else {
                         expiredRefreshTried = true
                         scope.launch {
                             val fresh = withTimeoutOrNull(8000) {
-                                withContext(Dispatchers.IO) { resolveWeiboVideoByFid(oid, context.cacheDir) }
+                                withContext(Dispatchers.IO) { resolveWeiboVideoByFid(effectiveOid, context.cacheDir) }
                             } as? ResolvedVideo.DirectStream
                             if (fresh != null && fresh.url.isNotBlank() && fresh.url != current.url) {
                                 resolved = fresh

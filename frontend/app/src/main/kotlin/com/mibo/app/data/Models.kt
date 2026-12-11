@@ -198,6 +198,11 @@ data class Pic(
     /** 混排图集（`mix_media_info`）里的内嵌视频地址；非空时缩略图按九宫格占位，点开按视频播放。 */
     val videoUrl: String = "",
     val videoTitle: String = "",
+    /** 混排视频的对象 id（1034:…）：播放地址是限时签名，隔几小时点开已过期，
+     *  看图页内嵌播放与跳全屏时据此去 playinfo 换新地址；丢了它就只能报 BAD_HTTP_STATUS。 */
+    val videoOid: String = "",
+    /** 混排视频的另一画质档地址（无水印/原画互为备选），主地址失效时先切它。 */
+    val videoAltUrl: String = "",
     /** 视频时长（秒），> 0 时在混排缩略图右下角显示时长角标。 */
     val durationSec: Int = 0,
     /** 为 true 时看图页与保存直接沿用原始卡片/签名地址，不再把路径段改写成 `/large/`。 */
@@ -323,6 +328,8 @@ private fun picOf(p: JSONObject): Pic? {
         live = liveUrl,
         videoUrl = videoInfo?.url.orEmpty(),
         videoTitle = videoInfo?.title.orEmpty(),
+        videoOid = videoInfo?.oid.orEmpty(),
+        videoAltUrl = videoInfo?.altUrl.orEmpty(),
         durationSec = videoInfo?.durationSec ?: 0,
     )
 }
@@ -376,6 +383,8 @@ private fun videoGridPicOf(data: JSONObject): Pic? {
         height = h,
         videoUrl = info.url,
         videoTitle = info.title,
+        videoOid = info.oid,
+        videoAltUrl = info.altUrl,
         durationSec = info.durationSec,
     )
 }
@@ -991,6 +1000,8 @@ data class Status(
                     large = cover,
                     videoUrl = video.url,
                     videoTitle = video.title,
+                    videoOid = video.oid,
+                    videoAltUrl = video.altUrl,
                     durationSec = video.durationSec,
                 )
                 video = null
