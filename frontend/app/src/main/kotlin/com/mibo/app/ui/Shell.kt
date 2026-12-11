@@ -1937,8 +1937,7 @@ private fun SegmentedTabRow(
                         )
                     },
                 )
-                // 顶栏分段胶囊框也要 HDR 高光（与底栏同档）。
-                .hdrGlassEdge(22.dp, isDark),
+                // 外层胶囊不挂 HDR：用户定三个按钮框各自有 HDR（见下方每格）。
         )
         Box(Modifier.matchParentSize().padding(5.dp)) {
         Box(
@@ -1975,6 +1974,8 @@ private fun SegmentedTabRow(
                     Modifier
                         .width(segmentWidth)
                         .fillMaxHeight()
+                        // 三个按钮框各自挂 HDR 高光描边。
+                        .hdrGlassEdge(17.dp, isDark)
                         .then(tabModifier(index))
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
