@@ -3,7 +3,6 @@ package com.mibo.app.ui
 import android.os.Build
 import android.view.View
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
