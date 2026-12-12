@@ -323,6 +323,8 @@ internal fun SystemGlassBackground(
                 .clip(RoundedCornerShape(cornerRadius)),
         )
         // HDR 玻璃框高光保留：单独一层只画边，不挡系统玻璃采样。
-        Box(Modifier.matchParentSize().hdrGlassEdge(cornerRadius, isDark))
+        if (cornerRadius > 0.dp) {
+            Box(Modifier.matchParentSize().hdrGlassEdge(cornerRadius, isDark))
+        }
     }
 }

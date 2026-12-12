@@ -171,6 +171,7 @@ fun AppBarSurface(
     scrollFraction: () -> Float = { 1f },
     cornerRadius: Dp = 0.dp,
     transparent: Boolean = false,
+    systemGlassLabel: String? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     if (transparent) {
@@ -179,6 +180,32 @@ fun AppBarSurface(
         return
     }
     val backdrop = LocalBackdrop.current
+    if (systemGlassLabel != null && App.settings.systemGlassExperimental &&
+        SystemGlassProbe.methodsPresent()
+    ) {
+        // 详情顶栏与底栏统一：系统玻璃同参数下发，滚动雾面 alpha 仍乘整层，
+        // 标题/按钮在上层不跟着淡；开关关走下面 Miuix 分支。
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        Box(modifier) {
+            SystemGlassBackground(
+                cornerRadius = cornerRadius,
+                isDark = isDark,
+                label = systemGlassLabel,
+                fallback = Modifier.background(
+                    containerColor.copy(alpha = App.settings.barGlassAlpha),
+                    RoundedCornerShape(cornerRadius),
+                ),
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        alpha = scrollFraction().coerceIn(0f, 1f) *
+                            App.settings.barGlassAlpha
+                    },
+            )
+            content()
+        }
+        return
+    }
     if (blurEffectsEnabled() && backdrop != null) {
         // OS4 柔光玻璃：miuix-glass 的 glassPanel（材质与底栏共用 hyperGlassMaterial），
         // 浓度沿用「顶栏与底栏透明度」；滚动提白与磨砂分支同一套逻辑。

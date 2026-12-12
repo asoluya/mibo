@@ -1920,9 +1920,12 @@ private fun SegmentedTabRow(
     Box(modifier.height(45.dp)) {
         // 背景单独一层：透明度滑杆乘在整层玻璃上（graphicsLayer），内容不跟着淡；
         // 只传 glassPanel 的 alpha 只调染色、模糊层仍不透明，滑杆没生效（v2.32 修复）。
-        Box(
-            Modifier
-                .matchParentSize()
+        // 系统玻璃开关开时顶栏大胶囊与底栏同走 SystemGlass 同参数，关时回 Miuix。
+        SystemGlassBackground(
+            cornerRadius = 22.dp,
+            isDark = isDark,
+            label = "top_capsule",
+            fallback = Modifier
                 .clip(shape)
                 .then(
                     if (glass && backdrop != null) {
@@ -1949,6 +1952,7 @@ private fun SegmentedTabRow(
                 )
                 // 外层大胶囊也要 HDR，三个按钮框各自也有（用户定）。
                 .hdrGlassEdge(22.dp, isDark),
+            modifier = Modifier.matchParentSize(),
         )
         Box(Modifier.matchParentSize().padding(5.dp)) {
         Box(

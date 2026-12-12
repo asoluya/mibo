@@ -696,6 +696,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         },
                     containerColor = pageContainerColor(),
                     scrollFraction = { listScrollAlpha(listState, density) },
+                    systemGlassLabel = "detail_top_bar",
                 ) {
                     SmallTopAppBar(
                         title = "微博正文",
