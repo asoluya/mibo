@@ -48,6 +48,7 @@ import com.mibo.app.App
 import com.mibo.app.data.MotionPhotoExporter
 import com.mibo.app.data.MotionPhotoParser
 import com.mibo.app.data.MotionPhotoRemuxer
+import com.mibo.app.data.ProbeLog
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import kotlinx.coroutines.CoroutineScope
@@ -578,9 +579,13 @@ fun SaveImagesMenu(
     }
     val targets = items ?: last
     if (targets.isEmpty()) return
+    // 索引必须同步取本次传入值：lastIndex 靠 LaunchedEffect 滞后一帧更新，
+    // 菜单动作若按它捕获，长按第二张会存成第一张（2026-12-12 真机）。
+    val effectiveIndex = (if (items != null) index else lastIndex)
+        .coerceIn(0, targets.lastIndex)
 
-    val actions = remember(targets, lastIndex, state) {
-        val current = targets.getOrNull(lastIndex) ?: targets.first()
+    val actions = remember(targets, effectiveIndex, state) {
+        val current = targets[effectiveIndex]
         val hasLive = targets.any { it.isLive }
         buildList {
             add(
@@ -601,8 +606,14 @@ fun SaveImagesMenu(
 
     // 菜单本体由根节点的全局玻璃菜单宿主渲染（整块柔光玻璃），锚点是长按落点；
     // 没有落点时传 Rect.Zero，宿主把面板放在窗口中央。关菜单时宿主回调 onDismiss。
-    LaunchedEffect(items) {
+    LaunchedEffect(items, effectiveIndex, press) {
         if (items != null) {
+            val current = items.getOrNull(effectiveIndex)
+            ProbeLog.appendText(
+                "image_save_menu",
+                "index=$effectiveIndex total=${items.size} " +
+                    "url_tail=${current?.url?.substringBefore('?')?.takeLast(48)}",
+            )
             App.showGlassMenu(
                 anchorBounds = press?.let { Rect(it.x, it.y, it.x, it.y) } ?: Rect.Zero,
                 items = actions.map { (label, action) ->
