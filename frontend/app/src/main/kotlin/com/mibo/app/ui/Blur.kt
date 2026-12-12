@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -261,7 +262,7 @@ fun AppBarSurface(
     if (blurEffectsEnabled() && backdrop != null) {
         // OS4 柔光玻璃：miuix-glass 的 glassPanel（材质与底栏共用 hyperGlassMaterial），
         // 浓度沿用「顶栏与底栏透明度」；滚动提白与磨砂分支同一套逻辑。
-        val glassAlpha = App.settings.barGlassAlpha * styleAlphaMultiplier()
+        val glassAlpha = (App.settings.barGlassAlpha * styleAlphaMultiplier()).coerceIn(0f, 1f)
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         // 动态雾面：静态（列表在顶部、scrollFraction=0）时顶栏保持全透明原样，
         // 滚动后雾面随 scrollFraction 渐入、回顶部渐隐。材质单独一层用
@@ -271,10 +272,14 @@ fun AppBarSurface(
         // 滑杆等于没生效（v2.32 修复）。提白改固定小浓度，只保可读性。
         Box(modifier) {
             if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            // 风格切换强制材质层重建：glassPanel 内部可能缓存 material，
+            // 只换参数不重挂时真机看不出变化（用户反馈改了没区别）。
+            key(App.settings.interfaceStyle) {
             Box(materialLayerSize(statusBarTop, materialStatusBarOnly)) {
             Box(
                 Modifier
                     .matchParentSize()
+                    .styleOverlay(cornerRadius, isDark)
                     .graphicsLayer {
                         alpha = scrollFraction().coerceIn(0f, 1f)
                     }
@@ -296,6 +301,7 @@ fun AppBarSurface(
                         else Modifier,
                     ),
             )
+            }
             }
             content()
         }
@@ -346,9 +352,10 @@ fun resolvedInterfaceStyle(): Int {
 
 /** 各风格 alpha 倍率（Teak 配方：Hyper tint 0.90 浓、Color 中性洗、Origin opacity×0.9）。 */
 fun styleAlphaMultiplier(): Float = when (resolvedInterfaceStyle()) {
-    2 -> 0.75f
-    3 -> 0.9f
-    else -> 1f
+    // 拉开量级：旧值 0.75/0.9/1.0 乘上默认 alpha 0.176 后差异 <0.05，真机看不出。
+    2 -> 0.45f
+    3 -> 1.15f
+    else -> 1.9f
 }
 
 fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
@@ -356,9 +363,10 @@ fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
     // Teak 三配方（自写近似）：Hyper 模糊 1.36×/tint 浓/折射边缘光；
     // Color 大模糊中性洗、柔边；Origin 模糊 8×0.9dp、白叠层、液态玻璃感。
     val (blur, tintScale) = when (resolvedInterfaceStyle()) {
-        2 -> 18.dp to 0.65f
-        3 -> 7.2.dp to 0.45f
-        else -> 14.3.dp to 0.9f
+        // 三档拉开到肉眼可分：Color 重糊淡洗、Origin 近清透、Hyper 中糊浓 tint。
+        2 -> 36.dp to 0.30f
+        3 -> 3.dp to 0.18f
+        else -> 16.dp to 1.0f
     }
     return base.copy(
         blurRadius = blur,
@@ -382,22 +390,35 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
             shape = GlassShape(cornerRadius),
             style = GlassDefaults.style(isDark),
             // Alaw 同款：alpha 只调表面染色，模糊层保持不透明。
-            alpha = App.settings.barGlassAlpha * styleAlphaMultiplier(),
+            alpha = (App.settings.barGlassAlpha * styleAlphaMultiplier()).coerceIn(0f, 1f),
             material = hyperGlassMaterial(isDark),
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,
             shading = false,
         )
+        .styleOverlay(cornerRadius, isDark)
         .styleEdge(cornerRadius, isDark)
         .hdrGlassEdge(cornerRadius, isDark)
 
-/** 风格边缘光：Hyper 强 rim（0.95）、Color 柔边、Origin 白叠+暗描边。 */
+/** 风格整面叠层：三风格靠它一眼可分（Hyper 暖白浓、Color 中性灰淡、Origin 纯白透）。 */
+fun Modifier.styleOverlay(cornerRadius: Dp, isDark: Boolean): Modifier = drawWithContent {
+    drawContent()
+    val color = when (resolvedInterfaceStyle()) {
+        2 -> Color(0xFF8E9AAF).copy(alpha = if (isDark) 0.10f else 0.16f)
+        3 -> Color.White.copy(alpha = if (isDark) 0.06f else 0.30f)
+        else -> Color(0xFFFFF3E2).copy(alpha = if (isDark) 0.14f else 0.26f)
+    }
+    val r = minOf(cornerRadius.toPx(), minOf(size.width, size.height) / 2f)
+    drawRoundRect(color = color, cornerRadius = CornerRadius(r, r))
+}
+
+/** 风格边缘光：Hyper 强 rim、Color 柔边、Origin 宽白边。 */
 fun Modifier.styleEdge(cornerRadius: Dp, isDark: Boolean): Modifier = drawWithContent {
     drawContent()
     val (color, width) = when (resolvedInterfaceStyle()) {
-        2 -> Color.White.copy(alpha = if (isDark) 0.18f else 0.35f) to 0.8.dp.toPx()
-        3 -> Color.White.copy(alpha = if (isDark) 0.012f else 0.20f) to 1.2.dp.toPx()
-        else -> Color.White.copy(alpha = if (isDark) 0.35f else 0.55f) to 0.6.dp.toPx()
+        2 -> Color.White.copy(alpha = if (isDark) 0.25f else 0.45f) to 0.6.dp.toPx()
+        3 -> Color.White.copy(alpha = if (isDark) 0.30f else 0.85f) to 2.0.dp.toPx()
+        else -> Color.White.copy(alpha = if (isDark) 0.65f else 0.95f) to 1.4.dp.toPx()
     }
     val r = minOf(cornerRadius.toPx(), minOf(size.width, size.height) / 2f)
     drawRoundRect(

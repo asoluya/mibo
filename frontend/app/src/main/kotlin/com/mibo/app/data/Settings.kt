@@ -685,6 +685,14 @@ class Settings(context: Context) {
     fun applyInterfaceStyle(value: Int) {
         interfaceStyle = value.coerceIn(0, 3)
         sp.edit().putInt("interface_style", interfaceStyle).apply()
+        // 探针：记当前风格与配方参数，复验切换是否真下发（正式版剥探针时一并去掉）。
+        val recipe = when (interfaceStyle) {
+            2 -> "ColorOS blur=36dp tint=0.30 alphaMult=0.45"
+            3 -> "OriginOS blur=3dp tint=0.18 alphaMult=1.15"
+            1 -> "HyperOS blur=16dp tint=1.0 alphaMult=1.9"
+            else -> "follow(按厂商解析) barGlassAlpha=$barGlassAlpha"
+        }
+        ProbeLog.appendText("interface_style", "value=$interfaceStyle $recipe")
     }
 
     fun cycleInterfaceStyle(): Int {
