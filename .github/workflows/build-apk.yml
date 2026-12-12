@@ -51,7 +51,8 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Run lint
         working-directory: frontend
-        run: ./gradlew :app:lintDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:lintDebug || { cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt; exit 1;
 
       - name: Sign APK with fixed keystore
         run: |
