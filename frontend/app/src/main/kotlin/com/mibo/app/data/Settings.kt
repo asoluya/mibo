@@ -336,6 +336,14 @@ class Settings(context: Context) {
         private set
 
     /**
+     * 界面风格（AdaptiveTeakUI 三风格，借鉴其 Apache-2.0 材质配方自写）：
+     * 0 跟随（按厂商：小米 HyperOS / OPPO·一加 ColorOS / vivo OriginOS，其余 HyperOS）、
+     * 1 HyperOS、2 ColorOS、3 OriginOS。默认跟随。
+     */
+    var interfaceStyle by mutableIntStateOf(sp.getInt("interface_style", 0))
+        private set
+
+    /**
      * 系统柔光玻璃 32 槽滑杆偏移（下标=槽位，语义见 SystemGlassProbe.DEFAULT_OFFSETS）。
      * 首次无存档时用原厂预设默认偏移；[systemGlassRevision] 每次变更 +1，
      * 底栏玻璃层读它触发实时重下发。
@@ -672,6 +680,17 @@ class Settings(context: Context) {
     fun applyHdrGlassHighlight(value: Boolean) {
         hdrGlassHighlight = value
         sp.edit().putBoolean("hdr_glass_highlight", value).apply()
+    }
+
+    fun applyInterfaceStyle(value: Int) {
+        interfaceStyle = value.coerceIn(0, 3)
+        sp.edit().putInt("interface_style", interfaceStyle).apply()
+    }
+
+    fun cycleInterfaceStyle(): Int {
+        val next = (interfaceStyle + 1) % 4
+        applyInterfaceStyle(next)
+        return next
     }
 
     fun applySystemGlassExperimental(value: Boolean) {

@@ -169,6 +169,7 @@ private class SettingsUiState(context: Context) {
     var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassOpacity)
     var hdrGlassHighlight by mutableStateOf(App.settings.hdrGlassHighlight)
     var systemGlassExperimental by mutableStateOf(App.settings.systemGlassExperimental)
+    var interfaceStyle by mutableIntStateOf(App.settings.interfaceStyle)
     var barOffsetX by mutableFloatStateOf(App.settings.barOffsetX)
     var barOffsetY by mutableFloatStateOf(App.settings.barOffsetY)
     var expandAutoClose by mutableStateOf(App.settings.expandAutoClose)
@@ -339,6 +340,17 @@ private fun LazyListScope.displaySettingsItems(
                 valueText = "${(state.fontScale * 100).toInt()}%",
                 valueRange = 0.8f..1.2f,
                 modifier = Modifier.testTag("settings_font"),
+            )
+            ArrowPreference(
+                title = "界面风格",
+                summary = when (state.interfaceStyle) {
+                    1 -> "HyperOS"
+                    2 -> "ColorOS"
+                    3 -> "OriginOS"
+                    else -> "跟随"
+                } + " · 顶栏与底栏玻璃材质，点击切换",
+                onClick = { state.interfaceStyle = App.settings.cycleInterfaceStyle() },
+                modifier = Modifier.testTag("settings_interface_style"),
             )
             SliderPreference(
                 value = state.barGlassAlpha,

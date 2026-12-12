@@ -261,7 +261,7 @@ fun AppBarSurface(
     if (blurEffectsEnabled() && backdrop != null) {
         // OS4 柔光玻璃：miuix-glass 的 glassPanel（材质与底栏共用 hyperGlassMaterial），
         // 浓度沿用「顶栏与底栏透明度」；滚动提白与磨砂分支同一套逻辑。
-        val glassAlpha = App.settings.barGlassAlpha
+        val glassAlpha = App.settings.barGlassAlpha * styleAlphaMultiplier()
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         // 动态雾面：静态（列表在顶部、scrollFraction=0）时顶栏保持全透明原样，
         // 滚动后雾面随 scrollFraction 渐入、回顶部渐隐。材质单独一层用
@@ -332,13 +332,39 @@ fun AppBarSurface(
  * 它自家悬浮栏的有效模糊约 10.5dp，与此吻合。总浓度仍由「顶栏与底栏透明度」滑杆
  * （barGlassAlpha）在各调用点的 alpha 上作乘子，与材质本身分工不变，不另设开关。
  */
+/** 三风格解析：0 跟随按厂商，其余直达。1 HyperOS / 2 ColorOS / 3 OriginOS。 */
+fun resolvedInterfaceStyle(): Int {
+    val v = App.settings.interfaceStyle
+    if (v in 1..3) return v
+    val m = android.os.Build.MANUFACTURER.lowercase()
+    return when {
+        "oppo" in m || "oneplus" in m || "realme" in m -> 2
+        "vivo" in m || "iqoo" in m -> 3
+        else -> 1
+    }
+}
+
+/** 各风格 alpha 倍率（Teak 配方：Hyper tint 0.90 浓、Color 中性洗、Origin opacity×0.9）。 */
+fun styleAlphaMultiplier(): Float = when (resolvedInterfaceStyle()) {
+    2 -> 0.75f
+    3 -> 0.9f
+    else -> 1f
+}
+
 fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
     val base = GlassMaterials.puredThinGlass(isDark)
+    // Teak 三配方（自写近似）：Hyper 模糊 1.36×/tint 浓/折射边缘光；
+    // Color 大模糊中性洗、柔边；Origin 模糊 8×0.9dp、白叠层、液态玻璃感。
+    val (blur, tintScale) = when (resolvedInterfaceStyle()) {
+        2 -> 18.dp to 0.65f
+        3 -> 7.2.dp to 0.45f
+        else -> 14.3.dp to 0.9f
+    }
     return base.copy(
-        blurRadius = 10.54.dp, // Alaw: 18 × 244% × 0.24
-        first = base.first.copy(color = base.first.color.copy(alpha = base.first.color.alpha * 0.5f)),
-        second = base.second?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
-        third = base.third?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
+        blurRadius = blur,
+        first = base.first.copy(color = base.first.color.copy(alpha = base.first.color.alpha * tintScale)),
+        second = base.second?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * tintScale)) },
+        third = base.third?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * tintScale)) },
     )
 }
 
@@ -356,13 +382,32 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
             shape = GlassShape(cornerRadius),
             style = GlassDefaults.style(isDark),
             // Alaw 同款：alpha 只调表面染色，模糊层保持不透明。
-            alpha = App.settings.barGlassAlpha,
+            alpha = App.settings.barGlassAlpha * styleAlphaMultiplier(),
             material = hyperGlassMaterial(isDark),
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,
             shading = false,
         )
+        .styleEdge(cornerRadius, isDark)
         .hdrGlassEdge(cornerRadius, isDark)
+
+/** 风格边缘光：Hyper 强 rim（0.95）、Color 柔边、Origin 白叠+暗描边。 */
+fun Modifier.styleEdge(cornerRadius: Dp, isDark: Boolean): Modifier = drawWithContent {
+    drawContent()
+    val (color, width) = when (resolvedInterfaceStyle()) {
+        2 -> Color.White.copy(alpha = if (isDark) 0.18f else 0.35f) to 0.8.dp.toPx()
+        3 -> Color.White.copy(alpha = if (isDark) 0.012f else 0.20f) to 1.2.dp.toPx()
+        else -> Color.White.copy(alpha = if (isDark) 0.35f else 0.55f) to 0.6.dp.toPx()
+    }
+    val r = minOf(cornerRadius.toPx(), minOf(size.width, size.height) / 2f)
+    drawRoundRect(
+        color = color,
+        topLeft = androidx.compose.ui.geometry.Offset(width, width),
+        size = androidx.compose.ui.geometry.Size(size.width - width * 2, size.height - width * 2),
+        cornerRadius = CornerRadius(r, r),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(width),
+    )
+}
 
 /**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。
@@ -382,7 +427,7 @@ fun GlassToastPill(text: String, modifier: Modifier = Modifier) {
                         backdrop = backdrop,
                         shape = GlassShape(50.dp),
                         style = GlassDefaults.style(isDark),
-                        alpha = App.settings.barGlassAlpha,
+                        alpha = App.settings.barGlassAlpha * styleAlphaMultiplier(),
                         material = hyperGlassMaterial(isDark),
                         stroke = GlassEdgeStrokes.forTheme(isDark),
                         shadow = null,
