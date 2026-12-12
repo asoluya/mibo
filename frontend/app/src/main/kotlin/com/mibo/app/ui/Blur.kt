@@ -276,26 +276,20 @@ fun AppBarSurface(
                 Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        alpha = scrollFraction().coerceIn(0f, 1f) * glassAlpha
+                        alpha = scrollFraction().coerceIn(0f, 1f)
                     }
                     .glassPanel(
                         backdrop = backdrop,
                         shape = GlassShape(cornerRadius),
                         style = GlassDefaults.style(isDark),
-                        alpha = 1f,
+                        // Alaw 同款：alpha 只调表面染色（默认 0.42×0.42≈0.176），模糊层不透明。
+                        alpha = glassAlpha,
                         material = hyperGlassMaterial(isDark),
                         // 不描边：整幅顶栏的边缘高光会被看成分割线（分段行上下各一道）。
                         stroke = null,
                         shadow = null,
                         shading = false,
                     )
-                    .drawBehind {
-                        drawRoundRect(
-                            containerColor,
-                            cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                            alpha = 0.2f,
-                        )
-                    }
                     // 整幅顶栏底部那根线不挂 HDR（用户定：这根不用），只给带框的胶囊挂。
                     .then(
                         if (cornerRadius > 0.dp) Modifier.hdrGlassEdge(cornerRadius, isDark)
@@ -341,7 +335,7 @@ fun AppBarSurface(
 fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
     val base = GlassMaterials.puredThinGlass(isDark)
     return base.copy(
-        blurRadius = base.blurRadius * 0.5f,
+        blurRadius = 10.54.dp, // Alaw: 18 × 244% × 0.24
         first = base.first.copy(color = base.first.color.copy(alpha = base.first.color.alpha * 0.5f)),
         second = base.second?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
         third = base.third?.let { it.copy(color = it.color.copy(alpha = it.color.alpha * 0.5f)) },
@@ -357,12 +351,12 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
     // 透明度滑杆乘在整层上（graphicsLayer），不能只传给 glassPanel 的 alpha：
     // 那只调染色、模糊层仍不透明，滑杆看不出变化（v2.32 修复）。
     // 注意：本 modifier 须挂在纯背景元素上，挂在带内容的容器上内容会跟着淡。
-    graphicsLayer { alpha = App.settings.barGlassAlpha }
-        .glassPanel(
+    glassPanel(
             backdrop = backdrop,
             shape = GlassShape(cornerRadius),
             style = GlassDefaults.style(isDark),
-            alpha = 1f,
+            // Alaw 同款：alpha 只调表面染色，模糊层保持不透明。
+            alpha = App.settings.barGlassAlpha,
             material = hyperGlassMaterial(isDark),
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,

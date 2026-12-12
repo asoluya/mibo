@@ -166,7 +166,7 @@ private class SettingsUiState(context: Context) {
     var autoCheckUpdate by mutableStateOf(App.settings.autoCheckUpdate)
     var checkUpdateOnStartup by mutableStateOf(App.settings.checkUpdateOnStartup)
     var acceptPrerelease by mutableStateOf(App.settings.acceptPrerelease)
-    var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassAlpha)
+    var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassOpacity)
     var hdrGlassHighlight by mutableStateOf(App.settings.hdrGlassHighlight)
     var systemGlassExperimental by mutableStateOf(App.settings.systemGlassExperimental)
     var barOffsetX by mutableFloatStateOf(App.settings.barOffsetX)
@@ -347,9 +347,9 @@ private fun LazyListScope.displaySettingsItems(
                     App.settings.applyBarGlassAlpha(it)
                 },
                 title = "顶栏与底栏透明度",
-                summary = "顶栏与悬浮底栏的玻璃浓度，越低越透",
+                summary = "背景不透明度倍率（Alaw 同款），42% 为默认，越低越透",
                 valueText = "${(state.barGlassAlpha * 100).toInt()}%",
-                valueRange = 0.3f..1f,
+                valueRange = 0f..2.5f,
                 modifier = Modifier.testTag("settings_bar_glass_alpha"),
             )
             SwitchPreference(

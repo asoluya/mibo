@@ -310,11 +310,15 @@ class Settings(context: Context) {
         private set
 
     /**
-     * 顶栏与悬浮底栏的玻璃混色不透明度（0.3–1.0）：模糊开启时顶栏 textureBlur 的混色浓度
-     * 与底栏底色都按它走。默认 0.78，即转换前 COUI 玻璃的既有观感。
+     * 顶栏与悬浮底栏背景不透明度倍率（0–2.5），与 Alaw 同款语义：滑杆是倍率而非
+     * 直接 alpha，默认 0.42（42%）；实际 alpha = 基准 0.42 × 倍率（Alaw 浅色容器
+     * 基准 alpha），钳 0–1。换新键名，旧 bar_glass_alpha 的 78% 直读值不迁移。
      */
-    var barGlassAlpha by mutableFloatStateOf(sp.getFloat("bar_glass_alpha", 0.78f))
+    var barGlassOpacity by mutableFloatStateOf(sp.getFloat("bar_glass_opacity", 0.42f))
         private set
+
+    /** 实际玻璃 alpha（Alaw 公式 alpha(original)=original×opacity/100 的等价式）。 */
+    val barGlassAlpha: Float get() = (0.42f * barGlassOpacity).coerceIn(0f, 1f)
 
     /**
      * HDR 玻璃高光：窗口切 HDR 色彩模式，顶栏/底栏玻璃框的描边画到约 1.35 倍
@@ -326,9 +330,9 @@ class Settings(context: Context) {
     /**
      * 系统柔光玻璃（实验，v2.34 探针）：底栏玻璃层改走 HyperOS 框架的系统材质
      * （反射 setMiGlass 等扩展方法），非小米或调用失败自动回退 Miuix 玻璃。
-     * 试用版默认开方便真机直接看，设置里可关。
+     * 默认关（顶/底栏默认走 Alaw 同款 Miuix 玻璃），实验开关保留可开。
      */
-    var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental", true))
+    var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental_v2", false))
         private set
 
     /**
@@ -357,7 +361,7 @@ class Settings(context: Context) {
         private set
 
     /** 模糊半径缩放百分比（0–200，100=文档示例量级）：背景 / 玻璃小 / 玻璃大。 */
-    var systemGlassBgBlurPct by mutableIntStateOf(sp.getInt("system_glass_bg_blur_pct", 100))
+    var systemGlassBgBlurPct by mutableIntStateOf(sp.getInt("system_glass_bg_blur_pct", 244))
         private set
     var systemGlassSmallBlurPct by mutableIntStateOf(sp.getInt("system_glass_small_blur_pct", 100))
         private set
@@ -660,9 +664,9 @@ class Settings(context: Context) {
     }
 
     fun applyBarGlassAlpha(value: Float) {
-        val clamped = value.coerceIn(0.3f, 1f)
-        barGlassAlpha = clamped
-        sp.edit().putFloat("bar_glass_alpha", clamped).apply()
+        val clamped = value.coerceIn(0f, 2.5f)
+        barGlassOpacity = clamped
+        sp.edit().putFloat("bar_glass_opacity", clamped).apply()
     }
 
     fun applyHdrGlassHighlight(value: Boolean) {
@@ -672,7 +676,7 @@ class Settings(context: Context) {
 
     fun applySystemGlassExperimental(value: Boolean) {
         systemGlassExperimental = value
-        sp.edit().putBoolean("system_glass_experimental", value).apply()
+        sp.edit().putBoolean("system_glass_experimental_v2", value).apply()
     }
 
     private fun persistSystemGlass() {

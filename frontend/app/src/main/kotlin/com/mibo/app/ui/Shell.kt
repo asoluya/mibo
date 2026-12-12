@@ -1934,12 +1934,11 @@ private fun SegmentedTabRow(
                 .then(
                     if (glass && backdrop != null) {
                         Modifier
-                            .graphicsLayer { alpha = App.settings.barGlassAlpha }
                             .glassPanel(
                                 backdrop = backdrop,
                                 shape = GlassShape(50.dp),
                                 style = GlassDefaults.style(isDark),
-                                alpha = 1f,
+                                alpha = App.settings.barGlassAlpha,
                                 material = hyperGlassMaterial(isDark),
                                 stroke = GlassEdgeStrokes.forTheme(isDark),
                                 shadow = null,
