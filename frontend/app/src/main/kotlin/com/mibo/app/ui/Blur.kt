@@ -59,12 +59,12 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
     return drawWithContent {
         drawContent()
         // 浅色下白边压白底，alpha 必须拉满才看得见（0.4 真机不可见，用户点名）。
-        val alpha = if (isDark) 0.7f else 0.95f
+        val alpha = if (isDark) 0.55f else 0.95f
         // 扩展 sRGB 色域里 1.35 的分量不被钳制，Compose 以 float 颜色下发，
         // 窗口 HDR 模式下即约 1.35 倍 SDR 白。android.graphics.Paint 只有
         // setColor(Int)，装不下扩展色域颜色，别改回原生 Paint。
         val hdrWhite = Color(
-            1.6f, 1.6f, 1.6f, alpha,
+            1.25f, 1.25f, 1.25f, alpha,
             androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
         )
         val strokeWidth = 1.5.dp.toPx()
@@ -104,7 +104,7 @@ fun hdrBoost(color: Color, isDark: Boolean): Color {
     if (!App.settings.hdrGlassHighlight || !isDark) return color
     val c = color.convert(androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb)
     return Color(
-        c.red * 1.6f, c.green * 1.6f, c.blue * 1.6f, c.alpha,
+        c.red * 1.25f, c.green * 1.25f, c.blue * 1.25f, c.alpha,
         androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb,
     )
 }
