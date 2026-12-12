@@ -371,7 +371,7 @@ private fun LazyListScope.displaySettingsItems(
             )
             ArrowPreference(
                 title = "柔光玻璃调节",
-                summary = "系统柔光玻璃 32 项参数与模糊半径，拖动实时生效",
+                summary = "系统柔光玻璃常用参数与模糊半径，拖动实时生效",
                 onClick = { nav.push(Route.GlassTuning) },
                 modifier = Modifier.testTag("settings_glass_tuning"),
             )
@@ -1257,7 +1257,8 @@ fun BarPositionScreen(nav: NavState) {
 
 
 /**
- * 柔光玻璃调节页：32 槽滑杆全放 + 三项模糊半径 + 四档预设。
+ * 柔光玻璃调节页：只放效果明显的 8 槽滑杆 + 三项模糊半径 + 四档预设
+ * （其余槽位不展示，存储与预设逻辑保留、保持预设值不动）。
  * 滑杆语义：0=原厂基参，百分比显示为乘性倍率（+100%=两倍、-100%=归零）；
  * 直赋槽（基参 0）显示原始值。拖动即写入设置并实时下发底栏/圆钮，
  * 页内预览用 Miuix backdrop 采样近似（系统玻璃 passWindowBlur 采窗口后方、
@@ -1471,7 +1472,12 @@ fun GlassTuningScreen(nav: NavState) {
                         cornerRadius = CardDefaults.CornerRadius,
                         insideMargin = PaddingValues(0.dp),
                     ) {
-                        com.mibo.app.ui.SystemGlassProbe.SLOTS.forEach { slot ->
+                        // 只展示调节效果明显的槽位：整体透明度/柔光强度/饱和度/亮度/
+                        // 压暗/内部白色/反射强度（边缘高光）/背景亮度。
+                        val visibleSlots = setOf(18, 4, 5, 6, 7, 15, 24, 34)
+                        com.mibo.app.ui.SystemGlassProbe.SLOTS
+                            .filter { it.index in visibleSlots }
+                            .forEach { slot ->
                             val value = offsets[slot.index]
                             GlassSliderRow(
                                 value = value,
