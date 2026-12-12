@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -783,7 +784,8 @@ fun MainShell(nav: NavState) {
     }
     val barsHideFraction = animateFloatAsState(
         targetValue = if (barsHidden && App.settings.hideBarsOnScroll) 1f else 0f,
-        animationSpec = tween(240),
+        // 顶底栏出现/消失走弹簧（液态感），不再线性 tween。
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
         label = "barsHideFraction",
     )
     val coverProgress = LocalRouteTransition.current?.coverProgress ?: { 0f }
@@ -1922,7 +1924,7 @@ private fun SegmentedTabRow(
     LaunchedEffect(selectedIndex) {
         posAnim.animateTo(
             selectedIndex.toFloat(),
-            spring(dampingRatio = 0.7f, stiffness = 380f),
+            spring(dampingRatio = 0.65f, stiffness = 320f),
         )
     }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -2401,7 +2403,36 @@ fun FloatingBottomBar(
         val systemGlassPresent = remember { SystemGlassProbe.methodsPresent() }
         val systemGlass = App.settings.systemGlassExperimental && !systemGlassFailed &&
             systemGlassPresent
+        // 液态选中胶囊：位置弹簧滑动、速度拉伸、纵向压扁（参考 AndroidLiquidGlass bottom tabs）。
+        val selectedPos = primaryItems.indexOfFirst { item ->
+            when (item) {
+                BottomBarItem.Feed -> tab == 0
+                BottomBarItem.Messages -> tab == 1
+                BottomBarItem.Profile -> tab == 2
+                else -> false
+            }
+        }.coerceAtLeast(0)
+        val indicatorPos = remember { Animatable(selectedPos.toFloat()) }
+        LaunchedEffect(selectedPos) {
+            indicatorPos.animateTo(
+                selectedPos.toFloat(),
+                spring(dampingRatio = 0.72f, stiffness = 300f),
+            )
+        }
+        val indicatorStretch = (abs(indicatorPos.velocity) * 0.10f).coerceAtMost(0.45f)
         val barRow: @Composable () -> Unit = {
+          Box {
+            Box(
+                Modifier
+                    .offset(x = (itemWidth + 4.dp) * indicatorPos.value - itemWidth * indicatorStretch / 2)
+                    .width(itemWidth * (1f + indicatorStretch))
+                    .height(44.dp)
+                    .align(Alignment.CenterStart)
+                    .graphicsLayer { scaleY = 1f - indicatorStretch * 0.35f }
+                    .clip(RoundedCornerShape(50))
+                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.15f))
+                    .border(1.5.dp, MiuixTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(50)),
+            )
             Row(
                 modifier = Modifier.bottomBarSwipeSelect(
                     itemCount = primaryItems.size,
@@ -2438,6 +2469,7 @@ fun FloatingBottomBar(
                     )
                 }
             }
+          }
         }
         ScaledBarDensity(barScale) {
             if (systemGlass) {
@@ -2616,12 +2648,23 @@ private fun FloatingTabItem(
         },
         colorScheme.background.luminance() < 0.5f,
     )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+        label = "tabPressScale",
+    )
     Column(
         modifier
             .width(itemWidth)
             .height(52.dp)
+            .graphicsLayer {
+                scaleX = pressScale.value
+                scaleY = pressScale.value
+            }
             .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick,
