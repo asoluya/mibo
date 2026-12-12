@@ -33,6 +33,8 @@ suspend fun nearbyCoords(context: Context): Pair<Double, Double>? {
 
 /** 设备最后一次定位：三个 provider 各取一份，留最近的那条。 */
 suspend fun deviceCoords(context: Context): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+    // 无定位权限直接返回，避免 getLastKnownLocation 抛 SecurityException（runCatching 仍作兜底）。
+    if (!hasLocationPermission(context)) return@withContext null
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         ?: return@withContext null
     listOf(

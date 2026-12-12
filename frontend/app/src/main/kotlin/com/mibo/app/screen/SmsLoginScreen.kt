@@ -718,6 +718,8 @@ private fun CaptchaVerifyContent(
     }
 }
 
+// 桥接对象的方法均已标 @JavascriptInterface，minSdk 33 无旧版注入风险。
+@android.annotation.SuppressLint("JavascriptInterface")
 @Composable
 private fun WebAltVerifyView(
     url: String,

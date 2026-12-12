@@ -146,7 +146,7 @@ fun StatusCard(
 ) {
     if (App.repo.isDeleted(status.id)) return
     // 列表画过就记住这条，详情页第一帧直接用它，不用再等接口。
-    remember(status) { StatusMemory.remember(status) }
+    LaunchedEffect(status) { StatusMemory.remember(status) }
     val scheme = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val effectiveFavorited = App.repo.isFavorited(status.id)
@@ -1358,7 +1358,7 @@ fun RetweetBlock(    status: Status,
     foldLongText: Boolean = true,
 ) {
     val scheme = MiuixTheme.colorScheme
-    remember(status) { StatusMemory.remember(status) }
+    LaunchedEffect(status) { StatusMemory.remember(status) }
     // The quoted post is a page of its own: it opens from the block it is drawn in and comes back
     // into it, so the block carries the same expand origin a whole card does.
     val quotedOrigin = rememberExpandOrigin(cornerRadius = 10.dp)

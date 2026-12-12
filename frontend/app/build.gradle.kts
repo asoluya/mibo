@@ -34,6 +34,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    lint {
+        // UnsafeOptInUsageError ×33：Miuix/Compose 实验 API 已在编译期 opt-in，
+        // lint 无法跨文件确认传播关系而误报；只禁用这一项，其余 lint 检查保持开启。
+        disable += "UnsafeOptInUsageError"
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
