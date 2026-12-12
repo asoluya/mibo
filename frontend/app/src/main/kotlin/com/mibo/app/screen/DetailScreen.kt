@@ -94,6 +94,7 @@ import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.User
 import com.mibo.app.data.VerifiedKind
 import com.mibo.app.data.formatWeiboTime
+import com.mibo.app.data.buildRepostInitialText
 import com.mibo.app.data.stripHtml
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.AppBarSurface
@@ -671,16 +672,18 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
         CompositionLocalProvider(LocalBackdrop provides if (blurEffectsEnabled()) backdrop else null) {
             if (repostDialog || repostComment != null) {
                 val quoting = repostComment
+                val initialRepostText = buildRepostInitialText(status, quoting)
                 ComposerBottomSheet(
                     title = "转发",
                     hint = "说点什么",
                     submitText = "转发",
                     allowEmpty = true,
                     draftKey = if (quoting != null) "repost:$id:${quoting.id}" else "repost:$id",
-                    // 评论的「转发」= 转发这条微博并把该评论引用在正文里，跟官方客户端一致。
-                    initialText = quoting?.let {
-                        "//@${it.user?.name.orEmpty()}：${stripHtml(it.textHtml)}"
-                    }.orEmpty(),
+                    // 转发他人转发或评论时预填 `//@` 链条保留上游转发语，
+                    // 光标落在最前面方便在左侧输入自己的转发语（COBO a15b0a5c）。
+                    initialText = initialRepostText,
+                    initialCursor = if (initialRepostText.isNotEmpty()) 0 else null,
+                    maxLength = maxOf(500, initialRepostText.length + 200),
                     showVisibility = true,
                     maxImages = 1,
                     onDismiss = {

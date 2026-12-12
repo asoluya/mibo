@@ -191,7 +191,13 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
     val data = root.optJSONObject("data")
     val alertTitle = data?.str("alert_title")?.trim().orEmpty()
     val alertSubtitle = data?.str("alert_subtitle")?.trim().orEmpty()
-    val detailMsg = listOf(alertTitle, msg).firstOrNull { it.isNotBlank() }.orEmpty()
+    val detailMsg = listOf(
+        alertTitle,
+        data?.str("tipMessage")?.trim().orEmpty(),
+        data?.str("toast_msg")?.trim().orEmpty(),
+        data?.str("tip_msg")?.trim().orEmpty(),
+        msg,
+    ).firstOrNull { it.isNotBlank() }.orEmpty()
     val scheme = root.str("scheme").ifBlank { data?.str("scheme").orEmpty() }.trim()
     return when {
         code == "100003" || ok == -100 || msg == "请先登录" -> SuperTopicCheckinResult(
@@ -200,7 +206,11 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
             message = "登录态已失效，请重新登录",
             authExpired = true,
         )
-        code == "382004" || isSuperTopicSignedText(msg) || isSuperTopicSignedText(detailMsg) ->
+        code == "382004" || root.optInt("is_sign", -1) == 1 ||
+            root.optInt("sign_status", -1) == 1 ||
+            data?.optInt("is_sign", -1) == 1 || data?.optInt("sign_status", -1) == 1 ||
+            isSuperTopicSignedText(data?.str("sign_btn_text").orEmpty()) ||
+            isSuperTopicSignedText(msg) || isSuperTopicSignedText(detailMsg) ->
             SuperTopicCheckinResult(
                 success = false,
                 alreadyChecked = true,
@@ -230,6 +240,12 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
             message = detailMsg.ifBlank { "需要安全验证，请先完成验证后再签到" },
             needsCaptcha = true,
             verifyUrl = scheme,
+        )
+        // 382006 权限错误：不是登录失效也不是验证，原文带回供上层挑选失败文案时避开。
+        code == "382006" -> SuperTopicCheckinResult(
+            success = false,
+            alreadyChecked = false,
+            message = detailMsg.ifBlank { "权限错误（382006）" },
         )
         else -> SuperTopicCheckinResult(
             success = false,

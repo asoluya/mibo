@@ -2259,6 +2259,13 @@ class Repo(private val context: Context, private val store: Store) {
             App.settings.markSuperTopicCheckin(id)
             return result
         }
+        // 中间层：桌面新版 ajax_proxy 通道（COBO 8ad48b52/7d02b4da），带同源
+        // Referer 与官网表单字段，排在客户端之后、旧版 legacy 之前。
+        val proxy = desktopProxySuperTopicCheckin(id)
+        if (proxy != null && (proxy.success || proxy.alreadyChecked)) {
+            App.settings.markSuperTopicCheckin(id)
+            return proxy
+        }
         // 桌面端兜底通道：客户端撞 appkey 限制/风控时，桌面端可能直接签成。
         // 注意客户端登录拼出的组合 Cookie 不是完整网页 SSO 会话，桌面端历史上恒回
         // 382001（见 supertopic-checkin-research.md），失败只记日志、静默回落客户端结果。
@@ -2269,6 +2276,7 @@ class Repo(private val context: Context, private val store: Store) {
         }
         var verify = when {
             result.needsCaptcha -> result
+            proxy?.needsCaptcha == true -> proxy
             desktop?.needsCaptcha == true -> desktop
             else -> null
         }
@@ -2302,6 +2310,7 @@ class Repo(private val context: Context, private val store: Store) {
         // 两条通道都没成且不涉及验证：桌面端结果只用于成功路径，
         // 失败文案仍以客户端通道为准（桌面端的 382001 等码对用户没有意义）。
         if (result.authExpired) return result
+        if (proxy != null && proxy.authExpired) return proxy
         if (desktop != null && desktop.authExpired) return desktop
         return result
     }
@@ -2342,6 +2351,42 @@ class Repo(private val context: Context, private val store: Store) {
         }
         val json = root ?: throw ApiException("签到失败")
         return parseSuperTopicCheckin(json)
+    }
+
+    /**
+     * 中间层签到：桌面新版 `/ajax_proxy/chaohua/page/checkin`（COBO 8ad48b52 +
+     * 7d02b4da 修 400），表单带 `scene_id=pc_checkin`、Referer 用同源超话页。
+     * 无桌面 cookie 返回 null 静默回落；HTTP 401/403/432 判会话过期，
+     * 其余 HTTP 失败带码带回，不冒充权限错误。
+     */
+    private suspend fun desktopProxySuperTopicCheckin(id: String): SuperTopicCheckinResult? {
+        if (desktopCookieOrNull() == null) return null
+        return try {
+            val root = desktopPost(
+                "/ajax_proxy/chaohua/page/checkin",
+                form = linkedMapOf(
+                    "scene_id" to "pc_checkin",
+                    "page_id" to id,
+                ),
+                referer = "https://weibo.com/page/$id",
+            )
+            ProbeLog.appendText("super_checkin_proxy", "id=$id resp=${root.toString().take(500)}")
+            parseDesktopSuperTopicCheckin(root)
+        } catch (e: ApiHttpException) {
+            ProbeLog.appendText("super_checkin_proxy", "id=$id http=${e.code}")
+            val auth = e.code in setOf(401, 403, 432)
+            SuperTopicCheckinResult(
+                success = false,
+                alreadyChecked = false,
+                message = if (auth) "登录态已失效，请重新登录（HTTP ${e.code}）"
+                    else "签到失败（HTTP ${e.code}）",
+                authExpired = auth,
+            )
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            ProbeLog.appendText("super_checkin_proxy", "id=$id error=${e.message}")
+            null
+        }
     }
 
     /** 桌面端兜底签到：无桌面 cookie 或通道异常时返回 null（静默回落，不打断主流程）。 */
@@ -4987,8 +5032,13 @@ class Repo(private val context: Context, private val store: Store) {
         extra = if (gid.isNotBlank()) mapOf("tochatid" to gid) else mapOf("tuid" to uid),
     )
 
+    /** 收到的赞首屏桌面受阻后固定走容器分页链的账号 uid，避免两通道游标混用。 */
+    @Volatile
+    private var likeTabForceContainerUid: String? = null
+
     suspend fun notifications(tab: NotificationTab, maxId: String? = null): NotificationPage {
         if (!hasSession()) throw ApiException(LOGIN_REQUIRED, errno = "-100")
+        if (tab == NotificationTab.Like) return likeNotifications(maxId)
         if (isClientChannel()) {
             val path = when (tab) {
                 NotificationTab.AtWeibo -> "statuses/mentions"
@@ -5021,6 +5071,42 @@ class Repo(private val context: Context, private val store: Store) {
                 throw e
             }
         }
+    }
+
+    /**
+     * 收到的赞优先走桌面端 `ajax/message/attitudes`：客户端容器 `like/to_me`
+     * 只回微博被赞，会漏掉未读数已统计的评论被赞（COBO a15b0a5c）。
+     * 仅客户端通道首屏桌面请求受阻时回退容器，并固定同一分页链不混游标。
+     */
+    private suspend fun likeNotifications(maxId: String?): NotificationPage {
+        val isFirstPage = maxId.isNullOrBlank() || maxId == "0"
+        val activeUid = session?.uid.orEmpty()
+        if (isFirstPage) likeTabForceContainerUid = null
+        val useContainerFallback = isClientChannel() && !isFirstPage &&
+            likeTabForceContainerUid != null && likeTabForceContainerUid == activeUid
+        if (!useContainerFallback) {
+            val params = LinkedHashMap<String, String?>()
+            if (!isFirstPage) params["max_id"] = maxId
+            val url = Api.url("https://weibo.com${NotificationTab.Like.path}", params)
+            try {
+                return parseDesktopNotifications(
+                    Api.getDesktop(url, desktopCookieOrNull(), "https://weibo.com/like/inbox"),
+                    NotificationTab.Like,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (!isClientChannel() || !isFirstPage) throw t
+                likeTabForceContainerUid = activeUid
+            }
+        }
+        val params = LinkedHashMap<String, String?>()
+        params["count"] = "20"
+        if (!isFirstPage) params["max_id"] = maxId
+        return parseContainerNotifications(
+            containerGet("like/to_me", params),
+            NotificationTab.Like,
+        )
     }
 
     suspend fun profileFor(cookie: String?, uid: String, force: Boolean = false): User? {
@@ -5213,6 +5299,7 @@ class Repo(private val context: Context, private val store: Store) {
         path: String,
         form: Map<String, String>? = null,
         json: String? = null,
+        referer: String = "https://weibo.com/",
     ): JSONObject {
         if (session?.let { !it.loggedIn && it.loginType == LOGIN_TYPE_CLIENT && it.gsid.isNotBlank() } == true) {
             ensureClientSession()
@@ -5224,7 +5311,7 @@ class Repo(private val context: Context, private val store: Store) {
             return if (json != null) {
                 Api.postDesktopJson(url, json, cookie, token)
             } else {
-                Api.postDesktopForm(url, form.orEmpty(), cookie, token)
+                Api.postDesktopForm(url, form.orEmpty(), cookie, token, referer)
             }
         }
         var last: Throwable? = null

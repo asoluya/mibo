@@ -208,6 +208,7 @@ object Api {
         form: Map<String, String>,
         cookie: String?,
         xsrfToken: String?,
+        referer: String = "https://weibo.com/",
     ): JSONObject = withContext(Dispatchers.IO) {
         val body = FormBody.Builder().apply {
             form.forEach { (key, value) -> add(key, value) }
@@ -216,7 +217,7 @@ object Api {
             .url(url)
             .header("User-Agent", DESKTOP_UA)
             .header("Accept", "application/json, text/plain, */*")
-            .header("Referer", "https://weibo.com/")
+            .header("Referer", referer)
             .header("Origin", "https://weibo.com")
             .header("X-Requested-With", "XMLHttpRequest")
             .apply {

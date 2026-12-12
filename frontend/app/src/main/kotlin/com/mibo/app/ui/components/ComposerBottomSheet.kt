@@ -140,13 +140,16 @@ import kotlinx.coroutines.launch
 private val emojiCodePattern = Regex("\\[[^\\]]+\\]")
 
 @Stable
-class ComposerInputState internal constructor(initialText: String) {
+class ComposerInputState internal constructor(
+    initialText: String,
+    initialCursor: Int = initialText.length,
+) {
     internal var editText: EmojiSpanEditText? = null
 
     var text by mutableStateOf(initialText)
         internal set
 
-    var cursor by mutableIntStateOf(initialText.length)
+    var cursor by mutableIntStateOf(initialCursor.coerceIn(0, initialText.length))
         internal set
 
     fun insert(code: String, cursorBack: Int = 0) {
@@ -205,8 +208,11 @@ class ComposerInputState internal constructor(initialText: String) {
 }
 
 @Composable
-fun rememberComposerInputState(initialText: String = ""): ComposerInputState =
-    remember { ComposerInputState(initialText) }
+fun rememberComposerInputState(
+    initialText: String = "",
+    initialCursor: Int = initialText.length,
+): ComposerInputState =
+    remember { ComposerInputState(initialText, initialCursor) }
 
 /**
  * 编辑层草稿暂存（仅内存、按目标 key）：输入状态只活在编辑层的 remember 里，层一旦离开组合就没了，
@@ -236,6 +242,7 @@ fun ComposerBottomSheet(
     hint: String,
     submitText: String = "发布",
     initialText: String = "",
+    initialCursor: Int? = null,
     draftKey: String? = null,
     allowEmpty: Boolean = false,
     showVisibility: Boolean = false,
@@ -249,7 +256,12 @@ fun ComposerBottomSheet(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val restoredDraft = remember(draftKey) { draftKey?.let { ComposerDraftStore.get(it) } }
-    val input = rememberComposerInputState(restoredDraft ?: initialText)
+    // 有草稿时光标回末尾续写；无草稿才用调用方给的初始光标（转发链预填时置于开头）。
+    val input = rememberComposerInputState(
+        restoredDraft ?: initialText,
+        if (restoredDraft != null) (restoredDraft ?: initialText).length
+        else initialCursor ?: initialText.length,
+    )
 
     LaunchedEffect(input.text) {
         if (draftKey != null) ComposerDraftStore.put(draftKey, input.text)
@@ -1082,7 +1094,7 @@ private fun ComposerEditText(
                 isFocusableInTouchMode = true
                 includeFontPadding = false
                 setText(state.text)
-                setSelection(state.text.length)
+                setSelection(state.cursor.coerceIn(0, state.text.length))
                 reRenderEmoji(emojiSizePx)
                 onCursorMoved = { pos -> state.cursor = pos }
                 addTextChangedListener(object : TextWatcher {

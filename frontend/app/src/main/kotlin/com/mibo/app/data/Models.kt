@@ -64,6 +64,25 @@ fun stripHtml(html: String?): String {
     }
 }
 
+/**
+ * 组装转发输入栏的预填链条：转发他人的转发微博时服务端只挂被转发原博，
+ * 必须在文案右侧带上上游转发人与转发文本（`//@用户名:内容`），转发评论时
+ * 同步保留该微博上游的转发链（COBO a15b0a5c）。转发原博不预填。
+ */
+fun buildRepostInitialText(status: Status?, quotingComment: Comment? = null): String {
+    fun segment(author: String?, textHtml: String?): String {
+        val name = author.orEmpty().trim()
+        if (name.isBlank()) return ""
+        val text = chatPlainText(textHtml).removeSuffix("全文").trim()
+        return "//@$name:$text"
+    }
+    return buildString {
+        append(segment(quotingComment?.user?.name, quotingComment?.textHtml))
+        val reposted = status?.takeIf { it.retweeted != null }
+        append(segment(reposted?.user?.name, reposted?.textHtml))
+    }
+}
+
 /** 私信正文里的 emoji 是 `<img alt="[可爱]">`，[stripHtml] 会把它变成 U+FFFC 方块，这里换成 alt 文本。 */
 fun chatPlainText(html: String?): String {
     if (html.isNullOrBlank()) return ""
