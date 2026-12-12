@@ -28,7 +28,11 @@ fun liquidGlassActive(backdrop: LayerBackdrop?): Boolean =
     App.settings.liquidGlass && backdrop != null
 
 /**
- * 液态玻璃面：折射带 18dp、色散开，模糊 10dp，表面叠一层随透明度滑杆走的淡染色。
+ * 液态玻璃面：按 Kyant 官方 NavigationBar 配方——vibrancy + blur 4dp（少雾，
+ * 背景轮廓透出来被折射弯曲）+ lens 折射带 16dp/折射量 32dp；色散静态关
+ * （官方只在按压/拖动时开，常开会一直有红蓝边）。表面叠一层克制的淡染色
+ * （alpha 上限 0.18，随透明度滑杆走）。边缘光只用 Highlight.Default 的角度
+ * 渐隐，不再叠 HDR 描边（叠了变塑料感）。
  * 须挂在纯背景元素上（与 coolBarGlassPanel 同规矩），内容在上层另画。
  */
 fun Modifier.liquidGlassPanel(
@@ -36,23 +40,23 @@ fun Modifier.liquidGlassPanel(
     cornerRadius: Dp,
     isDark: Boolean,
 ): Modifier {
-    val tintAlpha = (App.settings.barGlassAlpha * 0.35f).coerceIn(0f, 0.35f)
+    val tintAlpha = (App.settings.barGlassAlpha * 0.18f).coerceIn(0f, 0.18f)
     val tint = if (isDark) Color.Black else Color.White
     return drawBackdrop(
         backdrop = backdrop,
         shape = { RoundedCornerShape(cornerRadius) },
         effects = {
             vibrancy()
-            blur(10.dp.toPx())
+            blur(4.dp.toPx())
             lens(
-                refractionHeight = 18.dp.toPx(),
-                refractionAmount = 18.dp.toPx(),
-                chromaticAberration = true,
+                refractionHeight = 16.dp.toPx(),
+                refractionAmount = 32.dp.toPx(),
+                chromaticAberration = false,
             )
         },
         highlight = { Highlight.Default },
         onDrawSurface = {
             drawRect(tint.copy(alpha = tintAlpha))
         },
-    ).hdrGlassEdge(cornerRadius, isDark)
+    )
 }
