@@ -52,6 +52,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1271,8 +1273,13 @@ fun GlassTuningScreen(nav: NavState) {
     val present = remember { com.mibo.app.ui.SystemGlassProbe.methodsPresent() }
     val pageColor = pageContainerColor()
     val topBarHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight)
-    // 本地镜像：预设/恢复默认后整表刷新滑杆位置。
-    var offsets by remember { mutableStateOf(App.settings.systemGlassOffsets.clone()) }
+    // 本地镜像：预设/恢复默认后整表刷新滑杆位置。数组状态用 neverEqualPolicy：
+    // 默认结构相等策略下克隆数组赋值可能被判等吞掉失效通知，手动拖滑杆时
+    // 预览 item 不重组（预设靠 selectedPreset 变化顺带刷了预览，真机反馈
+    // 「预设能变、手动不变」）；neverEqual 保证每次赋值都失效订阅方。
+    var offsets by remember {
+        mutableStateOf(App.settings.systemGlassOffsets.clone(), neverEqualPolicy())
+    }
     var blurPcts by remember {
         mutableStateOf(
             intArrayOf(
@@ -1280,6 +1287,7 @@ fun GlassTuningScreen(nav: NavState) {
                 App.settings.systemGlassSmallBlurPct,
                 App.settings.systemGlassBigBlurPct,
             ),
+            neverEqualPolicy(),
         )
     }
 
@@ -1316,6 +1324,9 @@ fun GlassTuningScreen(nav: NavState) {
             } else {
                 item {
                     // 近似预览：backdrop 录制彩色条纹+文字，胶囊 glassPanel 采样模糊。
+                    // 读设置修订号并 key 胶囊：手动滑杆与预设都经 persistSystemGlass
+                    // 修订号 +1，预览与底栏下发走同一失效路径，拖动当场重组。
+                    val glassRevision = App.settings.systemGlassRevision
                     val previewBackdrop = rememberLayerBackdrop()
                     val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
                         .coerceIn(0.05f, 1f)
@@ -1357,6 +1368,7 @@ fun GlassTuningScreen(nav: NavState) {
                                     )
                                 }
                             }
+                            key(glassRevision) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -1425,6 +1437,7 @@ fun GlassTuningScreen(nav: NavState) {
                                     ),
                                 )
                                 Text(text = "底栏胶囊", fontSize = 15.sp)
+                            }
                             }
                         }
                         Text(
@@ -1499,8 +1512,13 @@ fun GlassTuningScreen(nav: NavState) {
                                 value = blurPcts[kind].toFloat(),
                                 onValueChange = {
                                     selectedPreset = null
-                                    blurPcts = blurPcts.clone().also { a -> a[kind] = it.toInt() }
                                     App.settings.applySystemGlassBlur(kind, it.toInt())
+                                    // 与预设同路径：写设置后镜像整表回读同步。
+                                    blurPcts = intArrayOf(
+                                        App.settings.systemGlassBgBlurPct,
+                                        App.settings.systemGlassSmallBlurPct,
+                                        App.settings.systemGlassBigBlurPct,
+                                    )
                                 },
                                 title = name,
                                 summary = "100% 为系统量级，0 关闭",
@@ -1529,8 +1547,9 @@ fun GlassTuningScreen(nav: NavState) {
                                 value = value,
                                 onValueChange = {
                                     selectedPreset = null
-                                    offsets = offsets.clone().also { a -> a[slot.index] = it }
                                     App.settings.applySystemGlassOffset(slot.index, it)
+                                    // 与预设同路径：写设置后镜像整表回读同步。
+                                    offsets = App.settings.systemGlassOffsets.clone()
                                 },
                                 title = slot.name,
                                 summary = if (slot.direct) "直赋值，0 为原厂" else "0 为原厂基参",
