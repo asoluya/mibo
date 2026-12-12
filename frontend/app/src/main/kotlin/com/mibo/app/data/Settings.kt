@@ -331,6 +331,10 @@ class Settings(context: Context) {
     var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental_v2", false))
         private set
 
+    /** 液态玻璃：顶/底栏改走 Kyant backdrop 折射材质。默认关，与高透互斥。 */
+    var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", false))
+        private set
+
     /** 悬浮底栏整体偏移（dp）：x 正值右移、y 正值下移，范围 -32..32，默认 0（原位置）。 */
     var barOffsetX by mutableFloatStateOf(sp.getFloat("bar_offset_x", 0f))
         private set
@@ -639,7 +643,22 @@ class Settings(context: Context) {
 
     fun applySystemGlassExperimental(value: Boolean) {
         systemGlassExperimental = value
+        // 与液态玻璃互斥：开高透自动关液态。
+        if (value && liquidGlass) {
+            liquidGlass = false
+            sp.edit().putBoolean("liquid_glass", false).apply()
+        }
         sp.edit().putBoolean("system_glass_experimental_v2", value).apply()
+    }
+
+    fun applyLiquidGlass(value: Boolean) {
+        liquidGlass = value
+        // 与高透互斥：开液态自动关高透。
+        if (value && systemGlassExperimental) {
+            systemGlassExperimental = false
+            sp.edit().putBoolean("system_glass_experimental_v2", false).apply()
+        }
+        sp.edit().putBoolean("liquid_glass", value).apply()
     }
 
     fun applyBarOffsetX(value: Float) {

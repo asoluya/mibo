@@ -143,6 +143,9 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
+import com.mibo.app.ui.LocalLiquidBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -203,6 +206,8 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
     val routeProgress = LocalRouteTransition.current?.progress ?: { 1f }
     val coverProgress = LocalRouteTransition.current?.coverProgress ?: { 0f }
     val backdrop = rememberLayerBackdrop()
+    val liquidBackdrop = rememberKyantLayerBackdrop()
+    val liquidGlass = App.settings.liquidGlass
 
     // A link may carry a Base62 mblogid or numeric id; once loaded, prefer the canonical numeric id and mid.
     fun effectiveId(): String = status?.id?.takeIf { it.isNotBlank() } ?: id
@@ -407,6 +412,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
             Modifier
                 .fillMaxSize()
                 .layerBackdropIf(blurEffectsEnabled(), backdrop)
+                .then(if (liquidGlass) Modifier.kyantLayerBackdrop(liquidBackdrop) else Modifier)
                 .background(pageContainerColor())
         ) {
             CompositionLocalProvider(LocalBackdrop provides if (blurEffectsEnabled()) backdrop else null) {
@@ -674,6 +680,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
 
         CompositionLocalProvider(
             LocalBackdrop provides if (blurEffectsEnabled()) backdrop else null,
+            LocalLiquidBackdrop provides if (liquidGlass) liquidBackdrop else null,
         ) {
             PinnedBarDensity {
                 // 玻璃比顶栏往下多画 24dp 做渐隐，而正文卡片只在顶栏下留 8dp：常亮的话静止时卡片顶端
@@ -700,6 +707,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     // 同首页：状态栏模糊，标题行上下无模糊带；
                     // 状态栏渐变衬底保黑色时钟在深色图上可读。
                     materialStatusBarOnly = true,
+                    liquidFullBar = true,
                     statusBarScrim = true,
                 ) {
                     SmallTopAppBar(

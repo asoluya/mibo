@@ -169,6 +169,7 @@ private class SettingsUiState(context: Context) {
     var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassOpacity)
     var hdrGlassHighlight by mutableStateOf(App.settings.hdrGlassHighlight)
     var systemGlassExperimental by mutableStateOf(App.settings.systemGlassExperimental)
+    var liquidGlass by mutableStateOf(App.settings.liquidGlass)
     var barOffsetX by mutableFloatStateOf(App.settings.barOffsetX)
     var barOffsetY by mutableFloatStateOf(App.settings.barOffsetY)
     var expandAutoClose by mutableStateOf(App.settings.expandAutoClose)
@@ -365,10 +366,21 @@ private fun LazyListScope.displaySettingsItems(
                 checked = state.systemGlassExperimental,
                 onCheckedChange = {
                     state.systemGlassExperimental = it
+                    if (it) state.liquidGlass = false
                     App.settings.applySystemGlassExperimental(it)
                 },
                 title = "高透",
                 modifier = Modifier.testTag("settings_system_glass_experimental"),
+            )
+            SwitchPreference(
+                checked = state.liquidGlass,
+                onCheckedChange = {
+                    state.liquidGlass = it
+                    if (it) state.systemGlassExperimental = false
+                    App.settings.applyLiquidGlass(it)
+                },
+                title = "液态玻璃",
+                modifier = Modifier.testTag("settings_liquid_glass"),
             )
             ArrowPreference(
                 title = "底栏调节",

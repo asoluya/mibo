@@ -216,6 +216,8 @@ fun AppBarSurface(
     // 材质只覆盖状态栏区域本身（用户更正定）：胶囊上方间隙与下方都不模糊、
     // 帖子清晰滚过，胶囊本身的系统玻璃由胶囊组件自带、不受此影响。
     materialStatusBarOnly: Boolean = false,
+    // 液态玻璃时材质铺满整幅顶栏（详情顶栏用）；默认仍只覆盖状态栏区域。
+    liquidFullBar: Boolean = false,
     // 状态栏渐变衬底：深色帖子图滚到状态栏下时，黑色时钟/图标看不清；
     // 顶部实色渐变到透明，随滚动雾面 alpha 渐入，静止不显。
     statusBarScrim: Boolean = false,
@@ -254,6 +256,27 @@ fun AppBarSurface(
                             App.settings.barGlassAlpha
                     },
             )
+            }
+            content()
+        }
+        return
+    }
+    val liquidBackdrop = LocalLiquidBackdrop.current
+    if (liquidGlassActive(liquidBackdrop)) {
+        // 液态玻璃：Kyant backdrop 折射，滚动雾面 alpha 乘整层，内容不跟着淡。
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        Box(modifier) {
+            if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            Box(
+                if (liquidFullBar) Modifier.matchParentSize()
+                else materialLayerSize(statusBarTop, materialStatusBarOnly),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = scrollFraction().coerceIn(0f, 1f) }
+                        .liquidGlassPanel(liquidBackdrop!!, cornerRadius, isDark),
+                )
             }
             content()
         }
@@ -348,11 +371,16 @@ fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
  * 玻璃不可用（模糊关或无 backdrop）时调用方不要挂这个 modifier，直接画实色。
  */
 @Composable
-fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, cornerRadius: Dp): Modifier =
+fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, cornerRadius: Dp): Modifier {
+    // 液态玻璃开且本页录了 Kyant backdrop 时走折射材质，否则原 Miuix 玻璃。
+    val liquidBackdrop = LocalLiquidBackdrop.current
+    if (liquidGlassActive(liquidBackdrop)) {
+        return liquidGlassPanel(liquidBackdrop!!, cornerRadius, isDark)
+    }
     // 透明度滑杆乘在整层上（graphicsLayer），不能只传给 glassPanel 的 alpha：
     // 那只调染色、模糊层仍不透明，滑杆看不出变化（v2.32 修复）。
     // 注意：本 modifier 须挂在纯背景元素上，挂在带内容的容器上内容会跟着淡。
-    glassPanel(
+    return glassPanel(
             backdrop = backdrop,
             shape = GlassShape(cornerRadius),
             style = GlassDefaults.style(isDark),
@@ -364,6 +392,7 @@ fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, corner
             shading = false,
         )
         .hdrGlassEdge(cornerRadius, isDark)
+}
 
 /**
  * 柔光玻璃小胶囊提示：Toast 与保存进度 HUD 共用。

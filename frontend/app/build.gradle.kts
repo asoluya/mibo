@@ -53,6 +53,8 @@ dependencies {
     implementation("$miuix:miuix-blur:$miuixVersion")
     implementation("$miuix:miuix-glass:$miuixVersion")
     implementation("$miuix:miuix-squircle:$miuixVersion")
+    // 液态玻璃（Kyant0 AndroidLiquidGlass，Apache-2.0）：drawBackdrop+vibrancy+blur+lens。
+    implementation("io.github.kyant0:backdrop:2.0.2")
 
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")

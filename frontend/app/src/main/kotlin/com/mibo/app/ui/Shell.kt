@@ -168,6 +168,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
@@ -289,6 +291,9 @@ fun MainShell(nav: NavState) {
     val holder = rememberSaveableStateHolder()
     val backdrop = rememberLayerBackdrop()
     val searchBackdrop = rememberLayerBackdrop()
+    // 液态玻璃的 Kyant backdrop：与 Miuix 并行录制同一份页面，只在开关开时录。
+    val liquidBackdrop = rememberKyantLayerBackdrop()
+    val liquidGlass = App.settings.liquidGlass
     val blur = blurEffectsEnabled()
     val scope = rememberCoroutineScope()
     // The bar floats over all three pages, so the line it ends at is reported once here and read
@@ -787,11 +792,15 @@ fun MainShell(nav: NavState) {
     Box(Modifier.fillMaxSize().nestedScroll(hideBarsConnection)) {
         // The bar floats over the page, so the line it ends at is reported from the bar itself and
         // read by anything that has to be placed clear of it.
-        CompositionLocalProvider(LocalTopBarBounds provides topBarBounds) {
+        CompositionLocalProvider(
+            LocalTopBarBounds provides topBarBounds,
+            LocalLiquidBackdrop provides if (liquidGlass) liquidBackdrop else null,
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .layerBackdropIf(blur, backdrop)
+                    .then(if (liquidGlass) Modifier.kyantLayerBackdrop(liquidBackdrop) else Modifier)
                     .background(pageContainerColor())
                     .then(if (feedPanelCovering) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
@@ -851,6 +860,7 @@ fun MainShell(nav: NavState) {
         // （COUI 的 LocalEdgeToEdge 在 Miuix 无对应，Miuix 组件各自处理窗口插图，已去掉。）
         CompositionLocalProvider(
             LocalBackdrop provides if (blur) backdrop else null,
+            LocalLiquidBackdrop provides if (liquidGlass) liquidBackdrop else null,
         ) {
             PinnedBarDensity {
                 MainBarUnderlay(
@@ -943,6 +953,7 @@ fun MainShell(nav: NavState) {
         val profileBadgeCount = if (messagesHidden) App.messageUnreadCount else 0
         CompositionLocalProvider(
             LocalBackdrop provides if (blur) backdrop else null,
+            LocalLiquidBackdrop provides if (liquidGlass) liquidBackdrop else null,
         ) {
             PinnedBarDensity {
                 FloatingBottomBar(
@@ -976,6 +987,7 @@ fun MainShell(nav: NavState) {
         if (!feedPanelCovering) {
             CompositionLocalProvider(
                 LocalBackdrop provides if (blur) backdrop else null,
+            LocalLiquidBackdrop provides if (liquidGlass) liquidBackdrop else null,
             ) {
               PinnedBarDensity {
                 AnimatedVisibility(
@@ -1932,7 +1944,9 @@ private fun SegmentedTabRow(
             fallback = Modifier
                 .clip(shape)
                 .then(
-                    if (glass && backdrop != null) {
+                    if (liquidGlassActive(LocalLiquidBackdrop.current)) {
+                        Modifier.liquidGlassPanel(LocalLiquidBackdrop.current!!, 50.dp, isDark)
+                    } else if (glass && backdrop != null) {
                         Modifier
                             .glassPanel(
                                 backdrop = backdrop,
