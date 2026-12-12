@@ -90,6 +90,7 @@ import com.mibo.app.data.CommentSort
 import com.mibo.app.data.HistoryItem
 import com.mibo.app.data.Membership
 import com.mibo.app.data.Pic
+import com.mibo.app.data.Status
 import com.mibo.app.data.StatusMemory
 import com.mibo.app.data.User
 import com.mibo.app.data.VerifiedKind
@@ -186,6 +187,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
     var repostComment by remember { mutableStateOf<Comment?>(null) }
     var commentDialog by remember { mutableStateOf(false) }
     var activeCommentDetail by remember(id) { mutableStateOf<Comment?>(null) }
+    // 互动区 tab：转发 / 评论，默认评论（不改现有习惯），赞只展示计数（无赞列表接口）。
+    var sectionTab by remember(id) { mutableStateOf(DetailSectionTab.Comments) }
+    val reposts = remember(id) { mutableStateListOf<Status>() }
+    var nextRepostPage by remember(id) { mutableStateOf(1) }
+    var loadingReposts by remember(id) { mutableStateOf(false) }
+    var repostsEnd by remember(id) { mutableStateOf(false) }
+    var repostError by remember(id) { mutableStateOf<String?>(null) }
+    var repostsLoaded by remember(id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     // The bar floats over this list too, so the quoted post inside the card below has to be able to
     // read where the bar ends when a page returns into it.
@@ -237,6 +246,29 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
             commentError = t.message ?: "评论加载失败"
         } finally {
             loadingComments = false
+        }
+    }
+
+    suspend fun loadReposts(reset: Boolean) {
+        if (loadingReposts) return
+        loadingReposts = true
+        repostError = null
+        try {
+            val page = App.repo.reposts(
+                id = effectiveId(),
+                mid = effectiveMid(),
+                page = if (reset) 1 else nextRepostPage,
+            )
+            if (reset) reposts.clear()
+            val known = reposts.mapTo(HashSet()) { it.id }
+            page.items.forEach { if (known.add(it.id)) reposts.add(it) }
+            nextRepostPage = page.nextPage
+            repostsEnd = page.nextPage == 0
+            repostsLoaded = true
+        } catch (t: Throwable) {
+            repostError = t.message ?: "转发加载失败"
+        } finally {
+            loadingReposts = false
         }
     }
 
@@ -339,6 +371,17 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     comments.isNotEmpty() && !commentsEnd
                 ) {
                     loadComments(false, force = false)
+                }
+            }
+    }
+
+    LaunchedEffect(listState, reposts.size, sectionTab) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (sectionTab == DetailSectionTab.Reposts &&
+                    last >= reposts.size + 2 && reposts.isNotEmpty() && !repostsEnd
+                ) {
+                    loadReposts(false)
                 }
             }
     }
@@ -456,18 +499,35 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = if (sort == CommentSort.Hot) "热门评论" else "最新评论",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                                modifier = Modifier.weight(1f),
+                            // 官方三段：转发 / 评论可切，赞在右端只展示计数。
+                            DetailSectionTabLabel(
+                                text = "转发 ${fmtCount(status?.reposts ?: 0)}",
+                                selected = sectionTab == DetailSectionTab.Reposts,
+                                onClick = {
+                                    sectionTab = DetailSectionTab.Reposts
+                                    if (!repostsLoaded && !loadingReposts) {
+                                        scope.launch { loadReposts(true) }
+                                    }
+                                },
                             )
-                            // COUI's ChipTab is a 32dp, 14sp control that dwarfs a 13sp section label,
-                            // so the two orders share one compact track instead.
-                            SortSwitch(
-                                selected = sort,
-                                onSelect = ::switchSort,
+                            Spacer(Modifier.width(18.dp))
+                            DetailSectionTabLabel(
+                                text = "评论 ${fmtCount(status?.comments ?: 0)}",
+                                selected = sectionTab == DetailSectionTab.Comments,
+                                onClick = { sectionTab = DetailSectionTab.Comments },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (sectionTab == DetailSectionTab.Comments) {
+                                SortSwitch(
+                                    selected = sort,
+                                    onSelect = ::switchSort,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Text(
+                                text = "赞 ${fmtCount(status?.attitudes ?: 0)}",
+                                fontSize = 13.sp,
+                                color = scheme.onSurfaceSecondary,
                             )
                         }
                         // A hairline progress bar sits in the header's bottom padding, so a slow
@@ -486,6 +546,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     }
                 }
 
+                if (sectionTab == DetailSectionTab.Comments) {
                 itemsIndexed(comments, key = { index, comment -> "${comment.id}#$index" }) { index, comment ->
                   Column {
                     CommentCard(
@@ -550,6 +611,59 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                         )
                     }
+                }
+                } else {
+                itemsIndexed(reposts, key = { index, repost -> "repost:${repost.id}#$index" }) { index, repost ->
+                  Column {
+                    StatusCard(
+                        status = repost,
+                        onOpen = { nav.push(Route.Detail(repost.id, repost.mid, readOnly)) },
+                        onUser = { nav.push(Route.Profile(it.id)) },
+                        onImage = { pics, i -> nav.push(Route.Images(pics, i)) },
+                        onVideo = { nav.push(Route.Video(it.url, it.title, it.isLive, it.altUrl, it.oid)) },
+                        onLike = { anchor ->
+                            scope.launch {
+                                App.toggleStatusLike(repost, anchor)?.let { updated ->
+                                    val at = reposts.indexOfFirst { it.id == updated.id }
+                                    if (at >= 0) reposts[at] = updated
+                                }
+                            }
+                        },
+                        compact = true,
+                        actionsEnabled = !readOnly,
+                        onRepost = { nav.push(Route.Detail(repost.id, repost.mid, readOnly)) },
+                        onComment = { nav.push(Route.Detail(repost.id, repost.mid, readOnly)) },
+                        onOpenQuoted = { quoted, _ ->
+                            nav.push(Route.Detail(quoted.id, quoted.mid, readOnly))
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = scheme.dividerLine.copy(alpha = 0.6f),
+                        thickness = 0.6.dp,
+                    )
+                  }
+                }
+                item {
+                    when {
+                        loadingReposts -> LoadingState()
+                        repostError != null -> ErrorState(repostError!!) {
+                            scope.launch { loadReposts(true) }
+                        }
+                        repostsLoaded && reposts.isEmpty() -> Text(
+                            "还没有转发",
+                            fontSize = 12.sp,
+                            color = scheme.onSurfaceSecondary,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                        repostsEnd && reposts.isNotEmpty() -> Text(
+                            "没有更多转发",
+                            fontSize = 12.sp,
+                            color = scheme.onSurfaceSecondary,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                    }
+                }
                 }
             }
             }
@@ -1913,5 +2027,34 @@ private fun DetailFloatingToolbarItem(
                 softWrap = false,
             )
         }
+    }
+}
+
+/** 详情页互动区 tab：转发 / 评论（赞无列表接口，只在 tab 行右端展示计数）。 */
+private enum class DetailSectionTab { Reposts, Comments }
+
+@Composable
+private fun DetailSectionTabLabel(text: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Column(
+        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) scheme.onSurface else scheme.onSurfaceSecondary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .width(22.dp)
+                .height(2.5.dp)
+                .background(
+                    if (selected) scheme.primary else Color.Transparent,
+                    RoundedCornerShape(50),
+                ),
+        )
     }
 }

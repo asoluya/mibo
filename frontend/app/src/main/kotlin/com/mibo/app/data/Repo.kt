@@ -3494,6 +3494,53 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     /**
+     * 详情页转发列表，按页拉：客户端通道走容器 `statuses/repost_timeline`；
+     * 客户端登录但非容器通道时先试桌面 `ajax/statuses/repostTimeline`；
+     * 其余走 H5 `api/statuses/repostTimeline`。三路都是页码分页。
+     */
+    suspend fun reposts(
+        id: String,
+        mid: String,
+        page: Int = 1,
+        force: Boolean = false,
+    ): RepostPage {
+        val curPage = page.coerceAtLeast(1)
+        val targetId = id.ifBlank { mid }
+        if (isClientChannel()) {
+            val root = containerGet(
+                "statuses/repost_timeline",
+                mapOf("id" to targetId, "page" to curPage.toString(), "count" to "20"),
+            )
+            return parseRepostsClient(root, curPage)
+        }
+        if (session?.loginType == LOGIN_TYPE_CLIENT) {
+            val desk = desktopCookieOrNull()
+            if (desk != null) {
+                val desktopPage = runCatching {
+                    val root = Api.getDesktop(
+                        Api.url(
+                            "https://weibo.com/ajax/statuses/repostTimeline",
+                            mapOf("id" to targetId, "page" to curPage.toString()),
+                        ),
+                        desk,
+                    )
+                    if (root.optInt("ok", 0) == 1) parseRepostsDesktop(root, curPage) else null
+                }.getOrNull()
+                if (desktopPage != null) return desktopPage
+            }
+        }
+        val root = get(
+            Api.url(
+                "https://m.weibo.cn/api/statuses/repostTimeline",
+                mapOf("id" to targetId, "page" to curPage.toString()),
+            ),
+            cookie(),
+            force,
+        )
+        return parseRepostsWeb(root, curPage)
+    }
+
+    /**
      * Replies under one comment ("楼中楼"). The hot list only inlines a preview, so the full
      * thread comes from `comments/hotFlowChild`, paged with the `max_id` cursor it hands back.
      */

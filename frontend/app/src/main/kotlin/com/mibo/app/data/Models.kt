@@ -2361,6 +2361,37 @@ data class CommentPage(
     val nextPage: Int = 0,
 )
 
+/** 详情页「转发」列表一页；[nextPage] 为 0 表示没有更多。 */
+data class RepostPage(
+    val items: List<Status>,
+    val nextPage: Int = 0,
+)
+
+/** 客户端 `statuses/repost_timeline`：reposts 数组 + total_number/next_cursor 判尾。 */
+internal fun parseRepostsClient(root: JSONObject, curPage: Int): RepostPage {
+    val items = statusesOf(root.optJSONArray("reposts") ?: JSONArray())
+    val total = root.optInt("total_number", 0)
+    val hasMore = items.isNotEmpty() &&
+        (root.optLong("next_cursor", 0L) > 0L || curPage * 20 < total)
+    return RepostPage(items, if (hasMore) curPage + 1 else 0)
+}
+
+/** H5 `api/statuses/repostTimeline`：data.data 数组 + data.max 末页。 */
+internal fun parseRepostsWeb(root: JSONObject, curPage: Int): RepostPage {
+    val data = root.optJSONObject("data") ?: return RepostPage(emptyList(), 0)
+    val items = statusesOf(data.optJSONArray("data") ?: JSONArray())
+    val last = data.optInt("max", 0)
+    return RepostPage(items, if (items.isNotEmpty() && curPage < last) curPage + 1 else 0)
+}
+
+/** 桌面 `ajax/statuses/repostTimeline`：data 数组 + max_page 末页。 */
+internal fun parseRepostsDesktop(root: JSONObject, curPage: Int): RepostPage {
+    if (root.optInt("ok", 0) != 1) return RepostPage(emptyList(), 0)
+    val items = statusesOf(root.optJSONArray("data") ?: JSONArray())
+    val last = root.optInt("max_page", 0)
+    return RepostPage(items, if (items.isNotEmpty() && curPage < last) curPage + 1 else 0)
+}
+
 /**
  * 热搜榜条目。weibo.com/ajax 榜单（hot_band 系）比容器榜多带热度与上榜时刻：
  * [heat] 是格式化后的热度文案（如 "301.3万"），[heatValue] 是原始热度数值，
