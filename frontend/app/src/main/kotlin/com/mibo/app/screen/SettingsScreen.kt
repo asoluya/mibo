@@ -27,7 +27,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,8 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -1335,10 +1332,15 @@ fun GlassTuningScreen(nav: NavState) {
                     // 高度被钳到胶囊高、只剩顶部一条模糊（真机反馈）。
                     val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
                         .coerceIn(0.05f, 1f)
+                    // 三项模糊真改 BlurEffect 半径，与透明度/叠层解耦：
+                    // 背景模糊为主权重，0% 近清晰、92% 明显糊、200% 重糊，
+                    // 三档肉眼可分（旧映射半径差太小且场景是平滑渐变，
+                    // 糊不糊看起来一样，用户判定只调了透明占比）。
                     val blurRadiusDp = (
-                        (blurPcts[0] * 0.65f + blurPcts[1] * 0.25f + blurPcts[2] * 0.1f) /
-                            100f * 20f
-                        ).coerceIn(0f, 40f)
+                        blurPcts[0] / 100f * 26f +
+                            blurPcts[1] / 100f * 7f +
+                            blurPcts[2] / 100f * 4f
+                        ).coerceIn(0f, 60f)
                     val density = LocalDensity.current
                     LaunchedEffect(blurRadiusDp) {
                         kotlinx.coroutines.delay(400)
@@ -1361,7 +1363,7 @@ fun GlassTuningScreen(nav: NavState) {
                     val scene: @Composable () -> Unit = {
                         Box(Modifier.fillMaxSize().background(sceneBg)) {
                             Column(
-                                Modifier.fillMaxWidth().padding(12.dp),
+                                Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1386,7 +1388,7 @@ fun GlassTuningScreen(nav: NavState) {
                                     Spacer(Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "米博用户",
+                                            text = "微博用户",
                                             color = sceneText,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
@@ -1411,28 +1413,38 @@ fun GlassTuningScreen(nav: NavState) {
                                         Box(
                                             Modifier
                                                 .weight(1f)
-                                                .height(72.dp)
+                                                .height(84.dp)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(Brush.linearGradient(listOf(from, to))),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(
-                                                text = glyph,
-                                                color = Color.White.copy(alpha = 0.9f),
-                                                fontSize = 26.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text(
+                                                    text = glyph,
+                                                    color = Color.White.copy(alpha = 0.9f),
+                                                    fontSize = 26.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = "AaBbCc 0123",
+                                                    color = Color.White.copy(alpha = 0.85f),
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    // 玻璃层：场景副本整幅模糊 + 参数叠层，裁成胶囊/圆钮形状。
-                    // 副本按预览卡全尺寸 required 排版，再 offset 对齐到形状位置，
-                    // 形状内每一处都是对应位置帖子的模糊像，不是顶部一条。
-                    val glassLayer: @Composable (shape: RoundedCornerShape, left: Dp, top: Dp, cardW: Dp, cardH: Dp) -> Unit =
-                        { shape, left, top, cardW, cardH ->
+                    // 玻璃层：带细节的图块条整幅真模糊。旧版是场景副本偏移
+                    // 对齐，胶囊内只有平滑渐变，半径怎么变都一个样；且偏移
+                    // 数学让胶囊下半截被预览卡裁掉、图标只露一半。改成胶囊
+                    // 内自带三段图块（渐变+大字+小字细节）走 BlurEffect，
+                    // 半径变化直接糊掉细节，与透明度叠层互不影响。
+                    val glassLayer: @Composable (shape: RoundedCornerShape) -> Unit =
+                        { shape ->
                             Box(
                                 Modifier
                                     .matchParentSize()
@@ -1448,11 +1460,9 @@ fun GlassTuningScreen(nav: NavState) {
                                     ),
                             ) {
                                 Box(Modifier.matchParentSize().alpha(previewAlpha)) {
-                                    Box(
+                                    Row(
                                         Modifier
-                                            .offset(x = -left, y = -top)
-                                            .requiredWidth(cardW)
-                                            .requiredHeight(cardH)
+                                            .matchParentSize()
                                             .graphicsLayer {
                                                 if (blurRadiusDp > 0.5f) {
                                                     val r = blurRadiusDp * density.density
@@ -1460,7 +1470,37 @@ fun GlassTuningScreen(nav: NavState) {
                                                         BlurEffect(r, r, TileMode.Clamp)
                                                 }
                                             },
-                                    ) { scene() }
+                                    ) {
+                                        tiles.forEach { (from, to, glyph) ->
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.linearGradient(listOf(from, to)),
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment =
+                                                        Alignment.CenterHorizontally,
+                                                ) {
+                                                    Text(
+                                                        text = glyph,
+                                                        color = Color.White.copy(alpha = 0.9f),
+                                                        fontSize = 22.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    Text(
+                                                        text = "AaBbCc 0123",
+                                                        color = Color.White.copy(alpha = 0.85f),
+                                                        fontSize = 9.sp,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     Box(
                                         Modifier.matchParentSize().background(
                                             Color.Black.copy(
@@ -1509,18 +1549,15 @@ fun GlassTuningScreen(nav: NavState) {
                             }
                         }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxWithConstraints(
+                        Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(196.dp)
+                                .height(252.dp)
                                 .clip(RoundedCornerShape(16.dp)),
                         ) {
-                            val cardW = maxWidth
-                            val cardH = maxHeight
                             scene()
-                            // 与首页底栏同几何：胶囊高 52、条目 64 宽（>3 项等比
-                            // 收窄总宽不变）、圆钮 52、胶囊与圆钮间隔 12，整组
-                            // 水平居中、底边距 12。
+                            // 与首页底栏同几何：胶囊高 52、条目 64 宽、圆钮 52、
+                            // 间隔 12，整组底部居中、底边距 14，完整露出不裁切。
                             val barItems = BottomBarItem.normalizeHorizontal(
                                 App.settings.bottomBarHorizontal,
                             )
@@ -1531,64 +1568,58 @@ fun GlassTuningScreen(nav: NavState) {
                             }
                             val capsuleW = itemWidth * barItems.size +
                                 4.dp * (barItems.size - 1) + 12.dp
-                            val groupW = capsuleW + 12.dp + 52.dp
-                            val groupLeft = (cardW - groupW) / 2
-                            val barTop = cardH - 12.dp - 52.dp
-                            Box(
+                            Row(
                                 Modifier
-                                    .offset(x = groupLeft, y = barTop)
-                                    .width(capsuleW)
-                                    .height(52.dp),
-                                contentAlignment = Alignment.Center,
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                glassLayer(
-                                    RoundedCornerShape(50),
-                                    groupLeft, barTop, cardW, cardH,
-                                )
-                                Row(
-                                    Modifier.padding(horizontal = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Box(
+                                    Modifier.width(capsuleW).height(52.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    barItems.forEach { item ->
-                                        val selected = item == BottomBarItem.Feed
-                                        Box(
-                                            Modifier.width(itemWidth).height(52.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = bottomBarItemIcon(
-                                                    item,
-                                                    selected = selected,
-                                                ),
-                                                contentDescription = item.label,
-                                                modifier = Modifier.size(26.dp),
-                                                tint = if (selected) {
-                                                    scheme.primary
-                                                } else {
-                                                    scheme.onSurface.copy(alpha = 0.55f)
-                                                },
-                                            )
+                                    glassLayer(RoundedCornerShape(50))
+                                    Row(
+                                        Modifier.padding(horizontal = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        barItems.forEach { item ->
+                                            val selected = item == BottomBarItem.Feed
+                                            Box(
+                                                Modifier.width(itemWidth).height(52.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = bottomBarItemIcon(
+                                                        item,
+                                                        selected = selected,
+                                                    ),
+                                                    contentDescription = item.label,
+                                                    modifier = Modifier.size(26.dp),
+                                                    tint = if (selected) {
+                                                        scheme.primary
+                                                    } else {
+                                                        scheme.onSurface.copy(alpha = 0.55f)
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Box(
-                                Modifier
-                                    .offset(x = groupLeft + capsuleW + 12.dp, y = barTop)
-                                    .size(52.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                glassLayer(
-                                    RoundedCornerShape(50),
-                                    groupLeft + capsuleW + 12.dp, barTop, cardW, cardH,
-                                )
-                                Icon(
-                                    imageVector = MiuixIcons.ExpandLess,
-                                    contentDescription = "展开",
-                                    modifier = Modifier.size(26.dp),
-                                    tint = scheme.onSurface,
-                                )
+                                Box(
+                                    Modifier.size(52.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    glassLayer(RoundedCornerShape(50))
+                                    Icon(
+                                        imageVector = MiuixIcons.ExpandLess,
+                                        contentDescription = "展开",
+                                        modifier = Modifier.size(26.dp),
+                                        tint = scheme.onSurface,
+                                    )
+                                }
                             }
                         }
                         Text(
