@@ -43,7 +43,7 @@ fun Modifier.liquidGlassPanel(
         shape = { RoundedCornerShape(cornerRadius) },
         effects = {
             vibrancy()
-            blur(10.dp)
+            blur(10.dp.toPx())
             lens(
                 refractionHeight = 18.dp.toPx(),
                 refractionAmount = 18.dp.toPx(),
