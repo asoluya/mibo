@@ -327,53 +327,8 @@ class Settings(context: Context) {
     var hdrGlassHighlight by mutableStateOf(sp.getBoolean("hdr_glass_highlight", true))
         private set
 
-    /**
-     * 系统柔光玻璃（实验，v2.34 探针）：底栏玻璃层改走 HyperOS 框架的系统材质
-     * （反射 setMiGlass 等扩展方法），非小米或调用失败自动回退 Miuix 玻璃。
-     * 默认关（顶/底栏默认走 Alaw 同款 Miuix 玻璃），实验开关保留可开。
-     */
+    /** 高透：顶/底栏改走 HyperOS 系统柔光玻璃材质，非小米或失败回退 Miuix 玻璃。默认关，参数写死（克制档）。 */
     var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental_v2", false))
-        private set
-
-    /**
-     * 界面风格（AdaptiveTeakUI 三风格，借鉴其 Apache-2.0 材质配方自写）：
-     * 0 跟随（按厂商：小米 HyperOS / OPPO·一加 ColorOS / vivo OriginOS，其余 HyperOS）、
-     * 1 HyperOS、2 ColorOS、3 OriginOS。默认跟随。
-     */
-    var interfaceStyle by mutableIntStateOf(sp.getInt("interface_style", 0))
-        private set
-
-    /**
-     * 系统柔光玻璃 32 槽滑杆偏移（下标=槽位，语义见 SystemGlassProbe.DEFAULT_OFFSETS）。
-     * 首次无存档时用原厂预设默认偏移；[systemGlassRevision] 每次变更 +1，
-     * 底栏玻璃层读它触发实时重下发。
-     */
-    var systemGlassOffsets: FloatArray = run {
-        val arr = FloatArray(42)
-        val raw = sp.getString("system_glass_offsets", null)
-        if (raw == null) {
-            com.mibo.app.ui.SystemGlassProbe.DEFAULT_OFFSETS.forEach { (i, v) -> arr[i] = v }
-        } else {
-            raw.split(",").forEach { part ->
-                val kv = part.split(":")
-                val idx = kv.getOrNull(0)?.toIntOrNull()
-                val v = kv.getOrNull(1)?.toFloatOrNull()
-                if (idx != null && v != null && idx in arr.indices) arr[idx] = v
-            }
-        }
-        arr
-    }
-        private set
-
-    var systemGlassRevision by mutableIntStateOf(0)
-        private set
-
-    /** 模糊半径缩放百分比（0–200，100=文档示例量级）：背景 / 玻璃小 / 玻璃大。 */
-    var systemGlassBgBlurPct by mutableIntStateOf(sp.getInt("system_glass_bg_blur_pct", 244))
-        private set
-    var systemGlassSmallBlurPct by mutableIntStateOf(sp.getInt("system_glass_small_blur_pct", 100))
-        private set
-    var systemGlassBigBlurPct by mutableIntStateOf(sp.getInt("system_glass_big_blur_pct", 100))
         private set
 
     /** 悬浮底栏整体偏移（dp）：x 正值右移、y 正值下移，范围 -32..32，默认 0（原位置）。 */
@@ -682,67 +637,9 @@ class Settings(context: Context) {
         sp.edit().putBoolean("hdr_glass_highlight", value).apply()
     }
 
-    fun applyInterfaceStyle(value: Int) {
-        interfaceStyle = value.coerceIn(0, 3)
-        sp.edit().putInt("interface_style", interfaceStyle).apply()
-        // 探针：记当前风格与配方参数，复验切换是否真下发（正式版剥探针时一并去掉）。
-        val recipe = when (interfaceStyle) {
-            2 -> "ColorOS blur=36dp tint=0.30 alphaMult=0.45"
-            3 -> "OriginOS blur=3dp tint=0.18 alphaMult=1.15"
-            1 -> "HyperOS blur=16dp tint=1.0 alphaMult=1.9"
-            else -> "follow(按厂商解析) barGlassAlpha=$barGlassAlpha"
-        }
-        ProbeLog.appendText("interface_style", "value=$interfaceStyle $recipe")
-    }
-
-    fun cycleInterfaceStyle(): Int {
-        val next = (interfaceStyle + 1) % 4
-        applyInterfaceStyle(next)
-        return next
-    }
-
     fun applySystemGlassExperimental(value: Boolean) {
         systemGlassExperimental = value
         sp.edit().putBoolean("system_glass_experimental_v2", value).apply()
-    }
-
-    private fun persistSystemGlass() {
-        val raw = com.mibo.app.ui.SystemGlassProbe.SLOTS.joinToString(",") {
-            "${it.index}:${systemGlassOffsets[it.index]}"
-        }
-        sp.edit()
-            .putString("system_glass_offsets", raw)
-            .putInt("system_glass_bg_blur_pct", systemGlassBgBlurPct)
-            .putInt("system_glass_small_blur_pct", systemGlassSmallBlurPct)
-            .putInt("system_glass_big_blur_pct", systemGlassBigBlurPct)
-            .apply()
-        systemGlassRevision++
-    }
-
-    fun applySystemGlassOffset(slot: Int, value: Float) {
-        if (slot !in systemGlassOffsets.indices) return
-        systemGlassOffsets = systemGlassOffsets.clone().also { it[slot] = value }
-        persistSystemGlass()
-    }
-
-    /** 应用预设（或恢复默认=原厂预设）：整表偏移 + 三项模糊百分比一次写入。 */
-    fun applySystemGlassPreset(offsets: Map<Int, Float>, blurPcts: IntArray) {
-        val arr = FloatArray(42)
-        offsets.forEach { (i, v) -> if (i in arr.indices) arr[i] = v }
-        systemGlassOffsets = arr
-        systemGlassBgBlurPct = blurPcts.getOrElse(0) { 100 }.coerceIn(0, 200)
-        systemGlassSmallBlurPct = blurPcts.getOrElse(1) { 100 }.coerceIn(0, 200)
-        systemGlassBigBlurPct = blurPcts.getOrElse(2) { 100 }.coerceIn(0, 200)
-        persistSystemGlass()
-    }
-
-    fun applySystemGlassBlur(kind: Int, pct: Int) {
-        when (kind) {
-            0 -> systemGlassBgBlurPct = pct.coerceIn(0, 200)
-            1 -> systemGlassSmallBlurPct = pct.coerceIn(0, 200)
-            else -> systemGlassBigBlurPct = pct.coerceIn(0, 200)
-        }
-        persistSystemGlass()
     }
 
     fun applyBarOffsetX(value: Float) {

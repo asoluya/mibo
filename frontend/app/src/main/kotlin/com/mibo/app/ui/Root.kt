@@ -81,7 +81,6 @@ import com.mibo.app.screen.BlockedAuthorsScreen
 import com.mibo.app.screen.KeywordBlockScreen
 import com.mibo.app.screen.NotifySettingsScreen
 import com.mibo.app.screen.BarPositionScreen
-import com.mibo.app.screen.GlassTuningScreen
 import com.mibo.app.screen.ProfileScreen
 import com.mibo.app.screen.ProfileSearchScreen
 import com.mibo.app.screen.PublishScreen
@@ -917,7 +916,6 @@ private fun RouteContent(route: Route, nav: NavState) {
         Route.Settings -> SettingsScreen(nav)
         is Route.SettingsDetail -> SettingsGroupScreen(nav, route.group)
         Route.BarPosition -> BarPositionScreen(nav)
-        Route.GlassTuning -> GlassTuningScreen(nav)
         Route.AccountRelated -> AccountRelatedScreen(nav)
         Route.NotifySettings -> NotifySettingsScreen(nav)
         Route.BlockedAuthors -> BlockedAuthorsScreen(nav)

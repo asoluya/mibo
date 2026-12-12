@@ -1938,7 +1938,7 @@ private fun SegmentedTabRow(
                                 backdrop = backdrop,
                                 shape = GlassShape(50.dp),
                                 style = GlassDefaults.style(isDark),
-                                alpha = (App.settings.barGlassAlpha * styleAlphaMultiplier()).coerceIn(0f, 1f),
+                                alpha = App.settings.barGlassAlpha,
                                 material = hyperGlassMaterial(isDark),
                                 stroke = GlassEdgeStrokes.forTheme(isDark),
                                 shadow = null,
@@ -1953,8 +1953,6 @@ private fun SegmentedTabRow(
                         )
                     },
                 )
-                .styleOverlay(22.dp, isDark)
-                .styleEdge(22.dp, isDark)
                 // 外层大胶囊也要 HDR，三个按钮框各自也有（用户定）。
                 .hdrGlassEdge(22.dp, isDark),
             modifier = Modifier.matchParentSize(),
@@ -2428,8 +2426,6 @@ fun FloatingBottomBar(
             }
         }
         ScaledBarDensity(barScale) {
-          // 风格切换强制底栏重建，避免 glassPanel 缓存旧 material。
-          key(App.settings.interfaceStyle) {
             if (systemGlass) {
                 // 高度与原 FloatingNavigationBar 对齐：条目行高 52dp 即胶囊高，
                 // 不再上下各加 6dp 内边距（真机反馈系统玻璃模式底栏变粗一圈）。
@@ -2476,7 +2472,6 @@ fun FloatingBottomBar(
                     defaultWindowInsetsPadding = false,
                 ) { barRow() }
             }
-          }
         }
         // 展开钮：占据原「我的」圆钮的位置（同尺寸、同玻璃材质），
         // 点按展开/收回上方的悬浮竖列（刷新 / 发布 / 我的）；展开状态由外层持有，不自动收回。
