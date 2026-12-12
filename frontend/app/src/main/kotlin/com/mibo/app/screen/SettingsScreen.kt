@@ -105,6 +105,7 @@ import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.SectionTitle
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.glassBarContentTop
+import com.mibo.app.ui.hyperGlassMaterial
 import com.mibo.app.ui.isDarkTheme
 import com.mibo.app.ui.layerBackdropIf
 import com.mibo.app.ui.pageContainerColor
@@ -127,6 +128,10 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -1255,7 +1260,9 @@ fun BarPositionScreen(nav: NavState) {
  * 柔光玻璃调节页：32 槽滑杆全放 + 三项模糊半径 + 四档预设。
  * 滑杆语义：0=原厂基参，百分比显示为乘性倍率（+100%=两倍、-100%=归零）；
  * 直赋槽（基参 0）显示原始值。拖动即写入设置并实时下发底栏/圆钮，
- * 页内预览胶囊垫在彩色条纹上，通透与边缘高光当场可见。
+ * 页内预览用 Miuix backdrop 采样近似（系统玻璃 passWindowBlur 采窗口后方、
+ * 同窗口下层采不到，真机预览胶囊是平的半透明白，故不用系统玻璃做预览）；
+ * 透明度/模糊按槽 18 与玻璃小模糊映射，真实效果以首页底栏为准。
  * 非小米（框架方法缺失）整页置灰说明，滑杆不渲染。
  */
 @Composable
@@ -1275,10 +1282,13 @@ fun GlassTuningScreen(nav: NavState) {
         )
     }
 
+    var selectedPreset by remember { mutableStateOf<String?>(null) }
+
     fun applyPreset(preset: Triple<String, Map<Int, Float>, IntArray>) {
         App.settings.applySystemGlassPreset(preset.second, preset.third)
         offsets = App.settings.systemGlassOffsets.clone()
         blurPcts = preset.third.clone()
+        selectedPreset = preset.first
     }
 
     Box(Modifier.fillMaxSize().background(pageColor)) {
@@ -1304,73 +1314,127 @@ fun GlassTuningScreen(nav: NavState) {
                 }
             } else {
                 item {
-                    // 预览：彩色条纹 + 文字垫底，玻璃胶囊压在上面看通透与折射。
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF3B82F6), Color(0xFFEC4899),
-                                        Color(0xFFF59E0B), Color(0xFF10B981),
-                                    ),
-                                ),
-                            ),
-                    ) {
-                        Text(
-                            text = "柔光玻璃预览 Preview 1234567890",
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-                        )
+                    // 近似预览：backdrop 录制彩色条纹+文字，胶囊 glassPanel 采样模糊。
+                    val previewBackdrop = rememberLayerBackdrop()
+                    val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
+                        .coerceIn(0.05f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(
                             Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 14.dp)
-                                .width(280.dp)
-                                .height(56.dp),
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(16.dp)),
                         ) {
-                            com.mibo.app.ui.SystemGlassBackground(
-                                cornerRadius = 28.dp,
-                                isDark = false,
-                                label = "glass_tuning_preview",
-                                fallback = Modifier.background(
-                                    MiuixTheme.colorScheme.surfaceContainer,
-                                    RoundedCornerShape(28.dp),
-                                ),
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            Text(
-                                text = "底栏胶囊",
-                                modifier = Modifier.align(Alignment.Center),
-                            )
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .layerBackdropIf(true, previewBackdrop)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFF3B82F6), Color(0xFFEC4899),
+                                                Color(0xFFF59E0B), Color(0xFF10B981),
+                                            ),
+                                        ),
+                                    ),
+                            ) {
+                                Column(
+                                    Modifier.fillMaxSize().padding(10.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "柔光玻璃预览 Preview 1234567890",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp)
+                                    .width(280.dp)
+                                    .height(56.dp)
+                                    .glassPanel(
+                                        backdrop = previewBackdrop,
+                                        shape = GlassShape(28.dp),
+                                        style = GlassDefaults.style(false),
+                                        alpha = previewAlpha,
+                                        material = hyperGlassMaterial(false).copy(
+                                            blurRadius = (14f * blurPcts[1] / 100f)
+                                                .coerceIn(0f, 28f),
+                                        ),
+                                        stroke = GlassEdgeStrokes.forTheme(false),
+                                        shadow = null,
+                                        shading = true,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = "底栏胶囊", fontSize = 15.sp)
+                            }
                         }
+                        Text(
+                            text = "近似预览，系统玻璃真实效果以首页底栏为准",
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
                     }
                 }
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = CardDefaults.CornerRadius,
-                        insideMargin = PaddingValues(0.dp),
+                    // 预设：五格等宽分段，选中态实色，手动拖滑杆后取消选中。
+                    val scheme = MiuixTheme.colorScheme
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(scheme.surfaceContainer)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            com.mibo.app.ui.SystemGlassProbe.PRESETS.forEach { preset ->
-                                TextButton(
+                        com.mibo.app.ui.SystemGlassProbe.PRESETS.forEach { preset ->
+                            val selected = selectedPreset == preset.first
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) scheme.primary else Color.Transparent,
+                                    )
+                                    .clickable { applyPreset(preset) }
+                                    .padding(vertical = 9.dp)
+                                    .testTag("glass_preset_${preset.first}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
                                     text = preset.first,
-                                    onClick = { applyPreset(preset) },
-                                    modifier = Modifier.testTag("glass_preset_${preset.first}"),
+                                    fontSize = 14.sp,
+                                    color = if (selected) Color.White else scheme.onSurface,
                                 )
                             }
-                            TextButton(
-                                text = "恢复默认",
-                                onClick = {
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
                                     applyPreset(com.mibo.app.ui.SystemGlassProbe.PRESETS.first())
-                                },
-                                modifier = Modifier.testTag("glass_preset_reset"),
+                                }
+                                .padding(vertical = 9.dp)
+                                .testTag("glass_preset_reset"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "默认",
+                                fontSize = 14.sp,
+                                color = scheme.onSurfaceVariantSummary,
                             )
                         }
                     }
@@ -1384,9 +1448,10 @@ fun GlassTuningScreen(nav: NavState) {
                     ) {
                         val blurNames = listOf("背景模糊", "玻璃模糊（小）", "玻璃模糊（大）")
                         blurNames.forEachIndexed { kind, name ->
-                            SliderPreference(
+                            GlassSliderRow(
                                 value = blurPcts[kind].toFloat(),
                                 onValueChange = {
+                                    selectedPreset = null
                                     blurPcts = blurPcts.clone().also { a -> a[kind] = it.toInt() }
                                     App.settings.applySystemGlassBlur(kind, it.toInt())
                                 },
@@ -1408,9 +1473,10 @@ fun GlassTuningScreen(nav: NavState) {
                     ) {
                         com.mibo.app.ui.SystemGlassProbe.SLOTS.forEach { slot ->
                             val value = offsets[slot.index]
-                            SliderPreference(
+                            GlassSliderRow(
                                 value = value,
                                 onValueChange = {
+                                    selectedPreset = null
                                     offsets = offsets.clone().also { a -> a[slot.index] = it }
                                     App.settings.applySystemGlassOffset(slot.index, it)
                                 },
@@ -1440,6 +1506,38 @@ fun GlassTuningScreen(nav: NavState) {
                 navigationIcon = { BackIconButton { nav.pop() } },
             )
         }
+    }
+}
+
+
+/** 玻璃调节页滑杆行：标题+数值一行、说明小字、Miuix 原生细轨道 Slider。 */
+@Composable
+private fun GlassSliderRow(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    title: String,
+    summary: String,
+    valueText: String,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MiuixTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text = title, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(
+                text = valueText,
+                fontSize = 13.sp,
+                color = scheme.onSurfaceVariantSummary,
+            )
+        }
+        Text(text = summary, fontSize = 12.sp, color = scheme.onSurfaceVariantSummary)
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+        )
     }
 }
 
