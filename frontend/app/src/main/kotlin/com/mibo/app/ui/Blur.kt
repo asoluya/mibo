@@ -7,6 +7,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.BoxScope
@@ -180,6 +183,9 @@ fun AppBarSurface(
         return
     }
     val backdrop = LocalBackdrop.current
+    // 玻璃/雾面只覆盖状态栏分割线以下（用户截图橙线定）：材质层顶部让出
+    // statusBars inset，状态栏区域保持透明不模糊；内容布局不变。
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     if (systemGlassLabel != null && App.settings.systemGlassExperimental &&
         SystemGlassProbe.methodsPresent()
     ) {
@@ -187,6 +193,7 @@ fun AppBarSurface(
         // 标题/按钮在上层不跟着淡；开关关走下面 Miuix 分支。
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         Box(modifier) {
+            Box(Modifier.matchParentSize().padding(top = statusBarTop)) {
             SystemGlassBackground(
                 cornerRadius = cornerRadius,
                 isDark = isDark,
@@ -202,6 +209,7 @@ fun AppBarSurface(
                             App.settings.barGlassAlpha
                     },
             )
+            }
             content()
         }
         return
@@ -218,6 +226,7 @@ fun AppBarSurface(
         // 模糊层本身仍不透明，再叠一层 (1-glassAlpha) 提白，总不透明度恒定，
         // 滑杆等于没生效（v2.32 修复）。提白改固定小浓度，只保可读性。
         Box(modifier) {
+            Box(Modifier.matchParentSize().padding(top = statusBarTop)) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -248,24 +257,30 @@ fun AppBarSurface(
                         else Modifier,
                     ),
             )
+            }
             content()
         }
         return
     }
-    Box(
-        modifier.drawBehind {
-            // 无玻璃时实色也要跟随透明度滑杆，否则滑杆在此分支完全没生效。
-            val alpha = scrollFraction().coerceIn(0f, 1f) * App.settings.barGlassAlpha
-            if (alpha > 0f) {
-                drawRoundRect(
-                    containerColor,
-                    cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                    alpha = alpha,
-                )
-            }
-        },
-        content = content,
-    )
+    Box(modifier) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(top = statusBarTop)
+                .drawBehind {
+                    // 无玻璃时实色也要跟随透明度滑杆，否则滑杆在此分支完全没生效。
+                    val alpha = scrollFraction().coerceIn(0f, 1f) * App.settings.barGlassAlpha
+                    if (alpha > 0f) {
+                        drawRoundRect(
+                            containerColor,
+                            cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
+                            alpha = alpha,
+                        )
+                    }
+                },
+        )
+        content()
+    }
 }
 
 /**
