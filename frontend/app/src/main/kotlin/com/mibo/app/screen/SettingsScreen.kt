@@ -160,6 +160,7 @@ private class SettingsUiState(context: Context) {
     var acceptPrerelease by mutableStateOf(App.settings.acceptPrerelease)
     var barGlassAlpha by mutableFloatStateOf(App.settings.barGlassAlpha)
     var hdrGlassHighlight by mutableStateOf(App.settings.hdrGlassHighlight)
+    var systemGlassExperimental by mutableStateOf(App.settings.systemGlassExperimental)
     var barOffsetX by mutableFloatStateOf(App.settings.barOffsetX)
     var barOffsetY by mutableFloatStateOf(App.settings.barOffsetY)
     var expandAutoClose by mutableStateOf(App.settings.expandAutoClose)
@@ -352,6 +353,16 @@ private fun LazyListScope.displaySettingsItems(
                 title = "HDR 玻璃高光",
                 summary = "顶栏与底栏的玻璃框边微微发亮（HDR 屏有效）",
                 modifier = Modifier.testTag("settings_hdr_glass_highlight"),
+            )
+            SwitchPreference(
+                checked = state.systemGlassExperimental,
+                onCheckedChange = {
+                    state.systemGlassExperimental = it
+                    App.settings.applySystemGlassExperimental(it)
+                },
+                title = "系统柔光玻璃（实验）",
+                summary = "底栏改用小米系统柔光玻璃材质，非小米或失败自动回退",
+                modifier = Modifier.testTag("settings_system_glass_experimental"),
             )
             ArrowPreference(
                 title = "底栏调节",

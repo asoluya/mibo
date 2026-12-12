@@ -323,6 +323,14 @@ class Settings(context: Context) {
     var hdrGlassHighlight by mutableStateOf(sp.getBoolean("hdr_glass_highlight", true))
         private set
 
+    /**
+     * 系统柔光玻璃（实验，v2.34 探针）：底栏玻璃层改走 HyperOS 框架的系统材质
+     * （反射 setMiGlass 等扩展方法），非小米或调用失败自动回退 Miuix 玻璃。
+     * 试用版默认开方便真机直接看，设置里可关。
+     */
+    var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental", true))
+        private set
+
     /** 悬浮底栏整体偏移（dp）：x 正值右移、y 正值下移，范围 -32..32，默认 0（原位置）。 */
     var barOffsetX by mutableFloatStateOf(sp.getFloat("bar_offset_x", 0f))
         private set
@@ -627,6 +635,11 @@ class Settings(context: Context) {
     fun applyHdrGlassHighlight(value: Boolean) {
         hdrGlassHighlight = value
         sp.edit().putBoolean("hdr_glass_highlight", value).apply()
+    }
+
+    fun applySystemGlassExperimental(value: Boolean) {
+        systemGlassExperimental = value
+        sp.edit().putBoolean("system_glass_experimental", value).apply()
     }
 
     fun applyBarOffsetX(value: Float) {

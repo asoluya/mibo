@@ -2363,24 +2363,14 @@ fun FloatingBottomBar(
         } else {
             ((200f - 4f * (primaryItems.size - 1)) / primaryItems.size).dp
         }
-        ScaledBarDensity(barScale) {
-        FloatingNavigationBar(
-            horizontalOutSidePadding = (sideMargin / barScale).dp,
-            shadowElevation = 0.dp,
-            modifier = if (glassActive) {
-                Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
-            } else {
-                Modifier
-            },
-            color = if (glassActive) {
-                Color.Transparent
-            } else {
-                // 玻璃不可用时回退实色胶囊，透明度仍跟随滑杆。
-                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha)
-            },
-            horizontalAlignment = Alignment.Start,
-            defaultWindowInsetsPadding = false,
-        ) {
+        // 系统柔光玻璃探针（v2.34 试用）：开关开且框架方法齐全时，横胶囊改自绘容器，
+        // 玻璃层垫 AndroidView 走系统材质（条目行与原组件共用同一份）；反射失败或
+        // 开关关时原样走 Miuix FloatingNavigationBar + coolBarGlassPanel。
+        var systemGlassFailed by remember { mutableStateOf(false) }
+        val systemGlassPresent = remember { SystemGlassProbe.methodsPresent() }
+        val systemGlass = App.settings.systemGlassExperimental && !systemGlassFailed &&
+            systemGlassPresent
+        val barRow: @Composable () -> Unit = {
             Row(
                 modifier = Modifier.bottomBarSwipeSelect(
                     itemCount = primaryItems.size,
@@ -2418,6 +2408,46 @@ fun FloatingBottomBar(
                 }
             }
         }
+        ScaledBarDensity(barScale) {
+            if (systemGlass) {
+                Box(Modifier.padding(start = (sideMargin / barScale).dp)) {
+                    SystemGlassBackground(
+                        cornerRadius = 50.dp,
+                        isDark = isDark,
+                        label = "bottom_capsule",
+                        fallback = if (glassActive) {
+                            Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
+                        } else {
+                            Modifier.background(
+                                MiuixTheme.colorScheme.surfaceContainer
+                                    .copy(alpha = App.settings.barGlassAlpha),
+                                RoundedCornerShape(50),
+                            )
+                        },
+                        modifier = Modifier.matchParentSize(),
+                        onFailure = { systemGlassFailed = true },
+                    )
+                    Box(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) { barRow() }
+                }
+            } else {
+                FloatingNavigationBar(
+                    horizontalOutSidePadding = (sideMargin / barScale).dp,
+                    shadowElevation = 0.dp,
+                    modifier = if (glassActive) {
+                        Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
+                    } else {
+                        Modifier
+                    },
+                    color = if (glassActive) {
+                        Color.Transparent
+                    } else {
+                        // 玻璃不可用时回退实色胶囊，透明度仍跟随滑杆。
+                        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha)
+                    },
+                    horizontalAlignment = Alignment.Start,
+                    defaultWindowInsetsPadding = false,
+                ) { barRow() }
+            }
         }
         // 展开钮：占据原「我的」圆钮的位置（同尺寸、同玻璃材质），
         // 点按展开/收回上方的悬浮竖列（刷新 / 发布 / 我的）；展开状态由外层持有，不自动收回。
@@ -2658,7 +2688,13 @@ private fun ProfileCircleButton(
         contentAlignment = Alignment.Center,
     ) {
         // 背景单独一层，透明度滑杆只淡玻璃、不淡图标（v2.32）。
-        Box(Modifier.matchParentSize().then(background))
+        SystemGlassBackground(
+            cornerRadius = 26.dp,
+            isDark = isDark,
+            label = "bottom_profile_circle",
+            fallback = background,
+            modifier = Modifier.matchParentSize(),
+        )
         if (!avatarUrl.isNullOrBlank()) {
             val ringModifier = if (selected) {
                 Modifier.border(1.5.dp, colorScheme.onSurface, CircleShape)
@@ -2737,7 +2773,13 @@ private fun ExpandCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.matchParentSize().then(background))
+        SystemGlassBackground(
+            cornerRadius = 26.dp,
+            isDark = isDark,
+            label = "bottom_expand_circle",
+            fallback = background,
+            modifier = Modifier.matchParentSize(),
+        )
         Image(
             imageVector = if (expanded) MiuixIcons.ExpandMore else MiuixIcons.ExpandLess,
             contentDescription = if (expanded) "收起" else "展开",
@@ -2807,7 +2849,13 @@ private fun GlassCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.matchParentSize().then(background))
+        SystemGlassBackground(
+            cornerRadius = 26.dp,
+            isDark = isDark,
+            label = "bottom_vertical_circle",
+            fallback = background,
+            modifier = Modifier.matchParentSize(),
+        )
         Image(
             imageVector = icon,
             contentDescription = contentDescription,
