@@ -927,7 +927,7 @@ fun ImageGrid(
         var measuredAspect by remember(urls[0]) { mutableStateOf<Float?>(null) }
         val aspect = declaredAspect ?: measuredAspect
         val isLong = !pic.isVideo && isLongImageAspect(aspect)
-            Box(
+        Box(
             modifier = Modifier
                 .fillMaxWidth(if (compact) 0.55f else 0.6f)
                 .aspectRatio(ratio)
