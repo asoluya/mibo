@@ -27,6 +27,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -107,7 +109,6 @@ import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.SectionTitle
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.glassBarContentTop
-import com.mibo.app.ui.hyperGlassMaterial
 import com.mibo.app.ui.isDarkTheme
 import com.mibo.app.ui.layerBackdropIf
 import com.mibo.app.ui.pageContainerColor
@@ -130,10 +131,6 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -1263,9 +1260,9 @@ fun BarPositionScreen(nav: NavState) {
  * （其余槽位不展示，存储与预设逻辑保留、保持预设值不动）。
  * 滑杆语义：0=原厂基参，百分比显示为乘性倍率（+100%=两倍、-100%=归零）；
  * 直赋槽（基参 0）显示原始值。拖动即写入设置并实时下发底栏/圆钮，
- * 页内预览用 Miuix backdrop 采样近似（系统玻璃 passWindowBlur 采窗口后方、
- * 同窗口下层采不到，真机预览胶囊是平的半透明白，故不用系统玻璃做预览）；
- * 透明度/模糊按槽 18 与玻璃小模糊映射，真实效果以首页底栏为准。
+ * 页内预览自绘近似：场景副本真实模糊 + 叠层映射 11 项（系统玻璃
+ * passWindowBlur 采窗口后方、同窗口下层采不到，故不用系统玻璃做预览），
+ * 真实效果以首页底栏为准。
  * 非小米（框架方法缺失）整页置灰说明，滑杆不渲染。
  */
 @Composable
@@ -1323,121 +1320,152 @@ fun GlassTuningScreen(nav: NavState) {
                 }
             } else {
                 item {
-                    // 近似预览：backdrop 录制彩色条纹+文字，胶囊 glassPanel 采样模糊。
-                    // 读设置修订号并 key 胶囊：手动滑杆与预设都经 persistSystemGlass
-                    // 修订号 +1，预览与底栏下发走同一失效路径，拖动当场重组。
-                    val glassRevision = App.settings.systemGlassRevision
-                    val previewBackdrop = rememberLayerBackdrop()
+                    // 自绘近似预览（不用 backdrop/glassPanel 采样：旧映射模糊半径
+                    // 只在 6~13dp 间变、采样源又是平滑渐变，真机三档毫无变化）。
+                    // 胶囊内复制同一渐变+文字场景并按三项模糊合成半径真实
+                    // Modifier.blur，其余槽位用叠层映射，11 项拖动肉眼可见。
                     val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
                         .coerceIn(0.05f, 1f)
+                    val blurRadiusDp = (
+                        (blurPcts[0] * 0.5f + blurPcts[1] * 0.35f + blurPcts[2] * 0.15f) /
+                            100f * 18f
+                        ).coerceIn(0f, 36f)
+                    val sceneBrush = Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF3B82F6), Color(0xFFEC4899),
+                            Color(0xFFF59E0B), Color(0xFF10B981),
+                        ),
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
+                        BoxWithConstraints(
                             Modifier
                                 .fillMaxWidth()
                                 .height(120.dp)
-                                .clip(RoundedCornerShape(16.dp)),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(sceneBrush),
                         ) {
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .layerBackdropIf(true, previewBackdrop)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color(0xFF3B82F6), Color(0xFFEC4899),
-                                                Color(0xFFF59E0B), Color(0xFF10B981),
-                                            ),
-                                        ),
-                                    ),
+                            val sceneWidth = maxWidth
+                            Column(
+                                Modifier.fillMaxSize().padding(10.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(
-                                    Modifier.fillMaxSize().padding(10.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "柔光玻璃预览 Preview 1234567890",
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                    )
-                                }
+                                Text(
+                                    text = "柔光玻璃预览 Preview 1234567890",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
                             }
-                            key(glassRevision) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 14.dp)
                                     .width(280.dp)
                                     .height(56.dp)
-                                    .glassPanel(
-                                        backdrop = previewBackdrop,
-                                        shape = GlassShape(28.dp),
-                                        style = GlassDefaults.style(false),
-                                        alpha = previewAlpha,
-                                        material = hyperGlassMaterial(false).copy(
-                                            blurRadius = (
-                                                14f * (blurPcts[0] + blurPcts[1] * 2 + blurPcts[2]) /
-                                                    400f
-                                                ).coerceIn(0f, 28f).dp,
-                                        ),
-                                        stroke = GlassEdgeStrokes.forTheme(false),
-                                        shadow = null,
-                                        shading = true,
-                                    )
-                                    // 保留滑杆全映射进预览叠层，拖任一项当场变化
-                                    // （此前只接透明度+小模糊，其余拖了纹丝不动，
-                                    // 真机反馈「调节无效」主因）。
+                                    .clip(RoundedCornerShape(28.dp))
                                     .border(
-                                        width = (1f + offsets[24].coerceIn(-10f, 20f) / 10f)
-                                            .coerceIn(0.5f, 3f).dp,
+                                        width = (1f + offsets[24].coerceIn(-10f, 20f) / 8f)
+                                            .coerceIn(0.5f, 3.5f).dp,
                                         color = Color.White.copy(
-                                            alpha = (0.35f + offsets[24] / 40f)
+                                            alpha = (0.35f + offsets[24] / 30f)
                                                 .coerceIn(0.05f, 0.95f),
                                         ),
                                         shape = RoundedCornerShape(28.dp),
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                // 压暗（槽7）/内部白色（槽15）/亮度（槽6）/背景亮度（槽34）/
-                                // 柔光（槽4）/饱和度（槽5）近似叠层。
+                                // 玻璃层：场景副本对齐外层后真实模糊，整体透明度
+                                // 只作用此层（低透明透出下层清晰文字）。
                                 Box(
-                                    Modifier.matchParentSize().background(
-                                        Color.Black.copy(
-                                            alpha = ((offsets[7] + 10f) / 60f)
-                                                .coerceIn(0f, 0.5f),
+                                    Modifier
+                                        .matchParentSize()
+                                        .alpha(previewAlpha),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .offset(
+                                                x = -(sceneWidth - 280.dp) / 2,
+                                                y = (-50).dp,
+                                            )
+                                            .width(sceneWidth)
+                                            .height(120.dp)
+                                            .blur(blurRadiusDp.dp)
+                                            .background(sceneBrush),
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxSize().padding(10.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "柔光玻璃预览 Preview 1234567890",
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    // 压暗（槽7）/内部白色（槽15）/亮度（槽6）/
+                                    // 背景亮度（槽34）/柔光（槽4）/饱和度（槽5）叠层，
+                                    // 系数放大到全程拖动 alpha 变化 >=0.3，肉眼可见。
+                                    Box(
+                                        Modifier.matchParentSize().background(
+                                            Color.Black.copy(
+                                                alpha = ((offsets[7] + 10f) / 40f)
+                                                    .coerceIn(0f, 0.6f),
+                                            ),
                                         ),
-                                        RoundedCornerShape(28.dp),
-                                    ),
-                                )
-                                Box(
-                                    Modifier.matchParentSize().background(
-                                        Color.White.copy(
-                                            alpha = (
-                                                0.08f + offsets[15] / 50f +
-                                                    offsets[6] / 100f + offsets[34] / 4f +
-                                                    offsets[4] / 80f
-                                                ).coerceIn(0f, 0.7f),
+                                    )
+                                    Box(
+                                        Modifier.matchParentSize().background(
+                                            Color.White.copy(
+                                                alpha = (
+                                                    0.05f + offsets[15] / 40f +
+                                                        (offsets[6] + 20f) / 160f +
+                                                        offsets[34].coerceIn(-2f, 2f) / 6f +
+                                                        offsets[4] / 60f
+                                                    ).coerceIn(0f, 0.75f),
+                                            ),
                                         ),
-                                        RoundedCornerShape(28.dp),
-                                    ),
-                                )
-                                Box(
-                                    Modifier.matchParentSize().background(
-                                        Color(0xFFEC4899).copy(
-                                            alpha = ((offsets[5] + 2f) / 80f)
-                                                .coerceIn(0f, 0.35f),
+                                    )
+                                    Box(
+                                        Modifier.matchParentSize().background(
+                                            Color.Black.copy(
+                                                alpha = (-offsets[34].coerceIn(-2f, 0f) / 6f)
+                                                    .coerceIn(0f, 0.4f),
+                                            ),
                                         ),
-                                        RoundedCornerShape(28.dp),
-                                    ),
-                                )
+                                    )
+                                    // 饱和度：正向粉色增艳，负向灰色去饱和。
+                                    Box(
+                                        Modifier.matchParentSize().background(
+                                            Color(0xFFEC4899).copy(
+                                                alpha = (offsets[5] / 50f)
+                                                    .coerceIn(0f, 0.4f),
+                                            ),
+                                        ),
+                                    )
+                                    Box(
+                                        Modifier.matchParentSize().background(
+                                            Color(0xFF808080).copy(
+                                                alpha = (-offsets[5] / 50f)
+                                                    .coerceIn(0f, 0.4f),
+                                            ),
+                                        ),
+                                    )
+                                }
                                 Text(text = "底栏胶囊", fontSize = 15.sp)
-                            }
                             }
                         }
                         Text(
