@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -79,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,6 +138,7 @@ import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ExpandLess
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -1323,16 +1327,18 @@ fun GlassTuningScreen(nav: NavState) {
                 }
             } else {
                 item {
-                    // 自绘近似预览：旧版胶囊内只有平滑渐变、示例文字又压在
-                    // 胶囊下沿，模糊 0/200 肉眼无差。改高频黑白条纹+文字
-                    // 场景（文字在胶囊上方不重叠），玻璃层用 graphicsLayer
-                    // BlurEffect 真模糊：半径 0 条纹锐利、200 条纹融成一片。
+                    // 自绘近似预览：仿真信息流帖子场景（头像/昵称/正文/彩色
+                    // 图块铺满预览卡），预览底栏与首页一模一样——左胶囊按用户
+                    // 横栏配置放图标（选中项强调色）、右独立展开圆钮，压在帖子
+                    // 上调参数。玻璃层是场景副本整幅真模糊：副本必须用
+                    // requiredWidth/requiredHeight 绕开胶囊约束钳制，否则副本
+                    // 高度被钳到胶囊高、只剩顶部一条模糊（真机反馈）。
                     val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
                         .coerceIn(0.05f, 1f)
                     val blurRadiusDp = (
-                        (blurPcts[0] * 0.5f + blurPcts[1] * 0.35f + blurPcts[2] * 0.15f) /
-                            100f * 18f
-                        ).coerceIn(0f, 36f)
+                        (blurPcts[0] * 0.65f + blurPcts[1] * 0.25f + blurPcts[2] * 0.1f) /
+                            100f * 20f
+                        ).coerceIn(0f, 40f)
                     val density = LocalDensity.current
                     LaunchedEffect(blurRadiusDp) {
                         kotlinx.coroutines.delay(400)
@@ -1342,70 +1348,95 @@ fun GlassTuningScreen(nav: NavState) {
                                 "radiusDp=$blurRadiusDp alpha=$previewAlpha",
                         )
                     }
-                    val sceneBrush = Brush.horizontalGradient(
-                        listOf(
-                            Color(0xFF3B82F6), Color(0xFFEC4899),
-                            Color(0xFFF59E0B), Color(0xFF10B981),
-                        ),
+                    val scheme = MiuixTheme.colorScheme
+                    val sceneDark = scheme.background.luminance() < 0.5f
+                    val sceneBg = if (sceneDark) Color(0xFF1C1C1E) else Color(0xFFF7F7F9)
+                    val sceneText = if (sceneDark) Color.White else Color(0xFF1A1A1A)
+                    val sceneSub = if (sceneDark) Color(0xFF9A9AA0) else Color(0xFF8A8A92)
+                    val tiles = listOf(
+                        Triple(Color(0xFF3B82F6), Color(0xFF06B6D4), "山"),
+                        Triple(Color(0xFFEC4899), Color(0xFFF59E0B), "海"),
+                        Triple(Color(0xFF10B981), Color(0xFF84CC16), "城"),
                     )
                     val scene: @Composable () -> Unit = {
-                        Box(Modifier.fillMaxSize().background(sceneBrush)) {
+                        Box(Modifier.fillMaxSize().background(sceneBg)) {
                             Column(
-                                Modifier.fillMaxWidth().padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = "柔光玻璃预览 Preview 1234567890",
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "微博正文 AaBbCc 0123456789",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                )
-                            }
-                            // 高频条纹带：正对胶囊区域，模糊效果一眼可见。
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 12.dp)
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                            ) {
-                                repeat(36) { i ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier
-                                            .weight(1f)
-                                            .fillMaxSize()
+                                            .size(36.dp)
+                                            .clip(CircleShape)
                                             .background(
-                                                if (i % 2 == 0) Color.Black
-                                                else Color.White,
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFFF59E0B), Color(0xFFEC4899)),
+                                                ),
                                             ),
-                                    )
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "微",
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "米博用户",
+                                            color = sceneText,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = "刚刚 · 来自 Mibo",
+                                            color = sceneSub,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "柔光玻璃预览，拖动下方滑杆看底栏压在帖子上的效果 AaBbCc 0123456789",
+                                    color = sceneText,
+                                    fontSize = 14.sp,
+                                    maxLines = 2,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    tiles.forEach { (from, to, glyph) ->
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .height(72.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Brush.linearGradient(listOf(from, to))),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = glyph,
+                                                color = Color.White.copy(alpha = 0.9f),
+                                                fontSize = 26.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxWithConstraints(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(140.dp)
-                                .clip(RoundedCornerShape(16.dp)),
-                        ) {
-                            val sceneWidth = maxWidth
-                            scene()
+                    // 玻璃层：场景副本整幅模糊 + 参数叠层，裁成胶囊/圆钮形状。
+                    // 副本按预览卡全尺寸 required 排版，再 offset 对齐到形状位置，
+                    // 形状内每一处都是对应位置帖子的模糊像，不是顶部一条。
+                    val glassLayer: @Composable (shape: RoundedCornerShape, left: Dp, top: Dp, cardW: Dp, cardH: Dp) -> Unit =
+                        { shape, left, top, cardW, cardH ->
                             Box(
                                 Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 12.dp)
-                                    .width(280.dp)
-                                    .height(56.dp)
-                                    .clip(RoundedCornerShape(28.dp))
+                                    .matchParentSize()
+                                    .clip(shape)
                                     .border(
                                         width = (1f + offsets[24].coerceIn(-10f, 20f) / 8f)
                                             .coerceIn(0.5f, 3.5f).dp,
@@ -1413,23 +1444,15 @@ fun GlassTuningScreen(nav: NavState) {
                                             alpha = (0.35f + offsets[24] / 30f)
                                                 .coerceIn(0.05f, 0.95f),
                                         ),
-                                        shape = RoundedCornerShape(28.dp),
+                                        shape = shape,
                                     ),
-                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    Modifier
-                                        .matchParentSize()
-                                        .alpha(previewAlpha),
-                                ) {
+                                Box(Modifier.matchParentSize().alpha(previewAlpha)) {
                                     Box(
                                         Modifier
-                                            .offset(
-                                                x = -(sceneWidth - 280.dp) / 2,
-                                                y = (-72).dp,
-                                            )
-                                            .width(sceneWidth)
-                                            .height(140.dp)
+                                            .offset(x = -left, y = -top)
+                                            .requiredWidth(cardW)
+                                            .requiredHeight(cardH)
                                             .graphicsLayer {
                                                 if (blurRadiusDp > 0.5f) {
                                                     val r = blurRadiusDp * density.density
@@ -1450,7 +1473,7 @@ fun GlassTuningScreen(nav: NavState) {
                                         Modifier.matchParentSize().background(
                                             Color.White.copy(
                                                 alpha = (
-                                                    0.05f + offsets[15] / 40f +
+                                                    0.1f + offsets[15] / 40f +
                                                         (offsets[6] + 20f) / 160f +
                                                         offsets[34].coerceIn(-2f, 2f) / 6f +
                                                         offsets[4] / 60f
@@ -1483,7 +1506,89 @@ fun GlassTuningScreen(nav: NavState) {
                                         ),
                                     )
                                 }
-                                Text(text = "底栏胶囊", fontSize = 15.sp)
+                            }
+                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BoxWithConstraints(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(196.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                        ) {
+                            val cardW = maxWidth
+                            val cardH = maxHeight
+                            scene()
+                            // 与首页底栏同几何：胶囊高 52、条目 64 宽（>3 项等比
+                            // 收窄总宽不变）、圆钮 52、胶囊与圆钮间隔 12，整组
+                            // 水平居中、底边距 12。
+                            val barItems = BottomBarItem.normalizeHorizontal(
+                                App.settings.bottomBarHorizontal,
+                            )
+                            val itemWidth = if (barItems.size <= 3) {
+                                64.dp
+                            } else {
+                                ((200f - 4f * (barItems.size - 1)) / barItems.size).dp
+                            }
+                            val capsuleW = itemWidth * barItems.size +
+                                4.dp * (barItems.size - 1) + 12.dp
+                            val groupW = capsuleW + 12.dp + 52.dp
+                            val groupLeft = (cardW - groupW) / 2
+                            val barTop = cardH - 12.dp - 52.dp
+                            Box(
+                                Modifier
+                                    .offset(x = groupLeft, y = barTop)
+                                    .width(capsuleW)
+                                    .height(52.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                glassLayer(
+                                    RoundedCornerShape(50),
+                                    groupLeft, barTop, cardW, cardH,
+                                )
+                                Row(
+                                    Modifier.padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    barItems.forEach { item ->
+                                        val selected = item == BottomBarItem.Feed
+                                        Box(
+                                            Modifier.width(itemWidth).height(52.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = bottomBarItemIcon(
+                                                    item,
+                                                    selected = selected,
+                                                ),
+                                                contentDescription = item.label,
+                                                modifier = Modifier.size(26.dp),
+                                                tint = if (selected) {
+                                                    scheme.primary
+                                                } else {
+                                                    scheme.onSurface.copy(alpha = 0.55f)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .offset(x = groupLeft + capsuleW + 12.dp, y = barTop)
+                                    .size(52.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                glassLayer(
+                                    RoundedCornerShape(50),
+                                    groupLeft + capsuleW + 12.dp, barTop, cardW, cardH,
+                                )
+                                Icon(
+                                    imageVector = MiuixIcons.ExpandLess,
+                                    contentDescription = "展开",
+                                    modifier = Modifier.size(26.dp),
+                                    tint = scheme.onSurface,
+                                )
                             }
                         }
                         Text(
@@ -1493,7 +1598,6 @@ fun GlassTuningScreen(nav: NavState) {
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
-                }
                 item {
                     // 预设：五格等宽分段，选中态实色，手动拖滑杆后取消选中。
                     val scheme = MiuixTheme.colorScheme
