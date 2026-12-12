@@ -3,6 +3,7 @@ package com.mibo.app.data
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 
@@ -14,6 +15,8 @@ import java.io.File
  */
 class UpdateDownloadTest {
 
+    // 真下载整包，CI 不跑真网络（曾挂住构建 46 分钟）；手动验证时去掉 Ignore。
+    @Ignore("真网络用例，CI 不跑")
     @Test
     fun downloadsAndMergesSegments() = runBlocking {
         val info = Updater.latest("0.0.1", includePrerelease = true)!!

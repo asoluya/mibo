@@ -37,7 +37,7 @@ class FeedTabCustomizationTest {
 
         val tabs = buildTabs(left, right, filter)
         assertEquals(3, tabs.size)
-        assertEquals("好友圈", tabs[0].label)
+        assertEquals("好友", tabs[0].label)
         assertEquals("feed_tab_circle", tabs[0].tag)
         assertFalse(tabs[0].isFollow)
 
@@ -72,7 +72,7 @@ class FeedTabCustomizationTest {
 
         val tabs = buildTabs(left, right, filter)
         assertEquals(2, tabs.size)
-        assertEquals("好友圈", tabs[0].label)
+        assertEquals("好友", tabs[0].label)
         assertFalse(tabs[0].isFollow)
         assertEquals("关注", tabs[1].label)
         assertTrue(tabs[1].isFollow)
@@ -123,7 +123,7 @@ class FeedTabCustomizationTest {
         assertEquals(3, tabs.size)
         assertEquals("本地关注", tabs[0].label)
         assertEquals("关注", tabs[1].label)
-        assertEquals("好友圈", tabs[2].label)
+        assertEquals("好友", tabs[2].label)
     }
 
     @Test

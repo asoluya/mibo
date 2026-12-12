@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 
 /** 版本号比较是更新提示的唯一判据，错一次就会天天弹窗或者永远不弹。 */
@@ -31,7 +32,8 @@ class UpdateVersionTest {
         assertEquals(0, Updater.compareVersion("1.0.0-pre", "v1.0.0-pre"))
     }
 
-    /** 打真接口确认解析路径通（本地已是最高版本时应返回 null）。 */
+    /** 打真接口确认解析路径通（本地已是最高版本时应返回 null）。CI 不跑真网络，手动验证时去掉 Ignore。 */
+    @Ignore("真网络用例，CI 不跑")
     @Test
     fun fetchesLiveReleases() = runBlocking {
         val info = Updater.latest("0.0.1", includePrerelease = true)
