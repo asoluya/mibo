@@ -80,7 +80,13 @@ private val UI_UPSTREAMS = listOf(
         summary = "本应用的 UI 组件库 · compose-miuix-ui/miuix",
         status = "Apache-2.0",
         url = "https://github.com/compose-miuix-ui/miuix",
-    )
+    ),
+    UpstreamRef(
+        title = "AndroidLiquidGlass",
+        summary = "液态玻璃折射效果 · Kyant0/AndroidLiquidGlass",
+        status = "Apache-2.0",
+        url = "https://github.com/Kyant0/AndroidLiquidGlass",
+    ),
 )
 
 private val CORE_LIBRARIES = listOf(
