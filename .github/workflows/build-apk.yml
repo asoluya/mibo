@@ -46,6 +46,12 @@ jobs:
       - name: Build release APK (unsigned)
         working-directory: frontend
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+      - name: Run unit tests
+        working-directory: frontend
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Run lint
+        working-directory: frontend
+        run: ./gradlew :app:lintDebug --no-daemon --stacktrace
 
       - name: Sign APK with fixed keystore
         run: |
