@@ -697,10 +697,9 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     containerColor = pageContainerColor(),
                     scrollFraction = { listScrollAlpha(listState, density) },
                     systemGlassLabel = "detail_top_bar",
-                    // 同首页：模糊只留标题行上方一条，下方不模糊；
+                    // 同首页：状态栏模糊，标题行上下无模糊带；
                     // 状态栏渐变衬底保黑色时钟在深色图上可读。
-                    materialTopStripOnly = true,
-                    materialStripHeight = 8.dp,
+                    materialStatusBarOnly = true,
                     statusBarScrim = true,
                 ) {
                     SmallTopAppBar(

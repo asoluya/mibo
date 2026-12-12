@@ -1333,12 +1333,9 @@ private fun MainBarUnderlay(
                 .reportTopBarBottom(bounds),
             containerColor = pageContainerColor(),
             cornerRadius = 0.dp,
-            // 模糊只要胶囊上边、下边不要（用户定）：材质只画状态栏下沿到
-            // 胶囊顶部之间一条（gap + 胶囊在行内居中的上半留白），
-            // 胶囊下方帖子清晰滚过；状态栏加渐变衬底保黑色时钟可读。
-            materialTopStripOnly = true,
-            materialStripHeight = CompactTitleGap +
-                (TopAppBarDefaults.SmallTopAppBarCenterHeight - 45.dp) / 2,
+            // 状态栏模糊（用户更正定）：材质只盖状态栏区域，胶囊上方间隙
+            // 与下方无模糊带，胶囊本身系统玻璃保留；衬底保黑色时钟可读。
+            materialStatusBarOnly = true,
             statusBarScrim = true,
             scrollFraction = {
                 (feedWeight.value * feedScrollAlpha() +

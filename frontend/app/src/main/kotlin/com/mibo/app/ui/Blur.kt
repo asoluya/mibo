@@ -23,10 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -168,62 +166,34 @@ fun rememberListScrollFraction(listState: LazyListState): () -> Float {
 }
 
 
-/** 材质层尺寸：默认铺满；[topStripOnly] 时只占状态栏以下 [stripHeight] 一条。 */
+/** 材质层尺寸：默认铺满（让出状态栏）；[statusBarOnly] 时只覆盖状态栏区域本身。 */
 private fun BoxScope.materialLayerSize(
     statusBarTop: Dp,
-    topStripOnly: Boolean,
-    stripHeight: Dp,
+    statusBarOnly: Boolean,
 ): Modifier =
-    if (topStripOnly) {
-        Modifier.fillMaxWidth().padding(top = statusBarTop).height(stripHeight)
+    if (statusBarOnly) {
+        // 模糊盖状态栏区域：时钟/电量下方帖子被模糊；胶囊上方间隙与下方
+        // 都不再有模糊带（用户更正：带子整条去掉，要的是状态栏模糊）。
+        Modifier.fillMaxWidth().height(statusBarTop)
     } else {
         Modifier.matchParentSize().padding(top = statusBarTop)
     }
 
-/**
- * strip 材质下沿羽化：整层 alpha 向下衰减到 0，带子融入背景无硬边
- * （状态栏衬底 + 胶囊上方模糊 strip 的下沿曾是一条明显横带，用户截图点名）。
- * 上部 35% 保持全 alpha，保模糊与可读性；须 Offscreen 合成 DstIn 才作用于整层。
- */
-private fun Modifier.featherBottomEdge(enabled: Boolean): Modifier =
-    if (!enabled) this
-    else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    0.35f to Color.Black,
-                    1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-
-/**
- * 状态栏渐变衬底：顶部 [containerColor] 渐变到透明，alpha 随滚动雾面渐入。
- * [featherHeight] > 0 时渐变延伸过状态栏下沿、盖住 strip 全高再衰减到 0，
- * 与 strip 羽化叠加，接缝处不再有硬边；顶部 alpha 不变，状态栏可读性保留。
- */
+/** 状态栏渐变衬底：顶部 [containerColor] 渐变到透明，alpha 随滚动雾面渐入。 */
 @Composable
 private fun BoxScope.StatusBarScrim(
     containerColor: Color,
     statusBarTop: Dp,
     scrollFraction: () -> Float,
-    featherHeight: Dp = 0.dp,
 ) {
-    val total = statusBarTop + featherHeight
-    val seam = if (total > 0.dp) (statusBarTop / total).coerceIn(0f, 1f) else 1f
     Box(
         Modifier
             .fillMaxWidth()
-            .height(total)
+            .height(statusBarTop)
             .graphicsLayer { alpha = scrollFraction().coerceIn(0f, 1f) }
             .background(
                 Brush.verticalGradient(
-                    0f to containerColor.copy(alpha = 0.65f),
-                    seam to containerColor.copy(alpha = if (featherHeight > 0.dp) 0.3f else 0f),
-                    1f to containerColor.copy(alpha = 0f),
+                    listOf(containerColor.copy(alpha = 0.65f), containerColor.copy(alpha = 0.15f)),
                 ),
             ),
     )
@@ -242,10 +212,9 @@ fun AppBarSurface(
     cornerRadius: Dp = 0.dp,
     transparent: Boolean = false,
     systemGlassLabel: String? = null,
-    // 材质只画胶囊/标题行上方一条（状态栏下沿到胶囊顶部），下方不模糊、
-    // 帖子清晰滚过（用户定）。[materialStripHeight] 为状态栏以下那条的高度。
-    materialTopStripOnly: Boolean = false,
-    materialStripHeight: Dp = 8.dp,
+    // 材质只覆盖状态栏区域本身（用户更正定）：胶囊上方间隙与下方都不模糊、
+    // 帖子清晰滚过，胶囊本身的系统玻璃由胶囊组件自带、不受此影响。
+    materialStatusBarOnly: Boolean = false,
     // 状态栏渐变衬底：深色帖子图滚到状态栏下时，黑色时钟/图标看不清；
     // 顶部实色渐变到透明，随滚动雾面 alpha 渐入，静止不显。
     statusBarScrim: Boolean = false,
@@ -267,14 +236,8 @@ fun AppBarSurface(
         // 标题/按钮在上层不跟着淡；开关关走下面 Miuix 分支。
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         Box(modifier) {
-            if (statusBarScrim) StatusBarScrim(
-            containerColor, statusBarTop, scrollFraction,
-            featherHeight = if (materialTopStripOnly) materialStripHeight else 0.dp,
-        )
-            Box(
-                materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight)
-                    .featherBottomEdge(materialTopStripOnly),
-            ) {
+            if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            Box(materialLayerSize(statusBarTop, materialStatusBarOnly)) {
             SystemGlassBackground(
                 cornerRadius = cornerRadius,
                 isDark = isDark,
@@ -307,14 +270,8 @@ fun AppBarSurface(
         // 模糊层本身仍不透明，再叠一层 (1-glassAlpha) 提白，总不透明度恒定，
         // 滑杆等于没生效（v2.32 修复）。提白改固定小浓度，只保可读性。
         Box(modifier) {
-            if (statusBarScrim) StatusBarScrim(
-            containerColor, statusBarTop, scrollFraction,
-            featherHeight = if (materialTopStripOnly) materialStripHeight else 0.dp,
-        )
-            Box(
-                materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight)
-                    .featherBottomEdge(materialTopStripOnly),
-            ) {
+            if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            Box(materialLayerSize(statusBarTop, materialStatusBarOnly)) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -351,14 +308,10 @@ fun AppBarSurface(
         return
     }
     Box(modifier) {
-        if (statusBarScrim) StatusBarScrim(
-            containerColor, statusBarTop, scrollFraction,
-            featherHeight = if (materialTopStripOnly) materialStripHeight else 0.dp,
-        )
+        if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
         Box(
             Modifier
-                .then(materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight))
-                .featherBottomEdge(materialTopStripOnly)
+                .then(materialLayerSize(statusBarTop, materialStatusBarOnly))
                 .drawBehind {
                     // 无玻璃时实色也要跟随透明度滑杆，否则滑杆在此分支完全没生效。
                     val alpha = scrollFraction().coerceIn(0f, 1f) * App.settings.barGlassAlpha
