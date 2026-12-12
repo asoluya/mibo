@@ -69,14 +69,17 @@ class MainActivity : ComponentActivity() {
      * 截完图屏幕高光也不亮了），回前台/重新获得焦点时强制重设一遍：
      * 先回 DEFAULT 再切 HDR，同值赋值系统可能直接忽略。
      */
+    /** 当前是否深色主题（组合时写入）：HDR 只对深色有用，浅色开 HDR 整体页面会变黑。 */
+    private var isDarkUi = false
+
     private fun applyHdrColorMode() {
-        if (!App.settings.hdrGlassHighlight) {
+        if (!App.settings.hdrGlassHighlight || !isDarkUi) {
             window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
             return
         }
         window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
         window.decorView.post {
-            if (App.settings.hdrGlassHighlight) {
+            if (App.settings.hdrGlassHighlight && isDarkUi) {
                 window.colorMode = ActivityInfo.COLOR_MODE_HDR
             }
         }
@@ -113,14 +116,16 @@ class MainActivity : ComponentActivity() {
                 // HDR 玻璃高光：窗口切 HDR 色彩模式，玻璃框描边才能画出超过
                 // SDR 白的亮度；关掉回默认。普通内容仍映射在 SDR 区间。
                 val hdrHighlight = App.settings.hdrGlassHighlight
+                val dark = isDarkTheme()
                 SideEffect {
-                    window.colorMode = if (hdrHighlight) {
+                    isDarkUi = dark
+                    // HDR 只对深色有用：浅色下不切 HDR 模式，否则整体页面变黑。
+                    window.colorMode = if (hdrHighlight && dark) {
                         ActivityInfo.COLOR_MODE_HDR
                     } else {
                         ActivityInfo.COLOR_MODE_DEFAULT
                     }
                 }
-                val dark = isDarkTheme()
                 DisposableEffect(dark) {
                     // The window background is what shows during activity transitions and
                     // before the first Compose frame. Follow the app's own theme instead of

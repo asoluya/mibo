@@ -52,7 +52,8 @@ val LocalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
  * [bottomEdgeOnly] 用于整幅顶栏：只画底部一条发丝线，不画整圈（整圈会被看成分割线）。
  */
 fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boolean = false): Modifier {
-    if (!App.settings.hdrGlassHighlight) return this
+    // 浅色不要 HDR：窗口 HDR 模式会把整体页面压黑（用户定），浅色下不画高光边。
+    if (!App.settings.hdrGlassHighlight || !isDark) return this
     // drawWithContent 且先画内容再画边：横栏胶囊的组件底色在 modifier 之后绘制，
     // drawBehind 的边会被盖住（竖列圆钮无此层所以亮、横栏不亮，用户真机点名）。
     return drawWithContent {
@@ -98,8 +99,9 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
  * HDR 增亮一份颜色（图标/标题字用）：分量乘 1.35 进扩展 sRGB，
  * 窗口 HDR 模式下比 SDR 白亮一截；开关关时原样返回。
  */
-fun hdrBoost(color: Color): Color {
-    if (!App.settings.hdrGlassHighlight) return color
+fun hdrBoost(color: Color, isDark: Boolean): Color {
+    // HDR 只对深色有用：浅色下窗口 HDR 模式会把整体页面压黑（用户定）。
+    if (!App.settings.hdrGlassHighlight || !isDark) return color
     val c = color.convert(androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb)
     return Color(
         c.red * 1.6f, c.green * 1.6f, c.blue * 1.6f, c.alpha,
