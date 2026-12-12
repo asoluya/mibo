@@ -346,7 +346,7 @@ private fun LazyListScope.displaySettingsItems(
                     state.barGlassAlpha = it
                     App.settings.applyBarGlassAlpha(it)
                 },
-                title = "顶栏与底栏透明度",
+                title = "顶栏底栏透明度",
                 valueText = "${(state.barGlassAlpha * 100).toInt()}%",
                 valueRange = 0f..2.5f,
                 modifier = Modifier.testTag("settings_bar_glass_alpha"),
