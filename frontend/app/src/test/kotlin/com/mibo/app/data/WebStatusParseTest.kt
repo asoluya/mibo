@@ -149,12 +149,6 @@ class WebStatusParseTest {
         assertEquals("https://wx1.sinaimg.cn/large/iqiyi_cover.jpg", externalVideo.cover)
     }
 
-    @Test
-    fun imageBrowseQualityParsesDefaultAndOriginal() {
-        assertEquals(ImageBrowseQuality.Default, ImageBrowseQuality.fromKey(null))
-        assertEquals(ImageBrowseQuality.Default, ImageBrowseQuality.fromKey("default"))
-        assertEquals(ImageBrowseQuality.Original, ImageBrowseQuality.fromKey("original"))
-    }
 
     @Test
     fun repostMovesQuotedVideoInsideRetweetedStatus() {

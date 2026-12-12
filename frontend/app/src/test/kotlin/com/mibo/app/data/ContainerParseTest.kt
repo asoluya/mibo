@@ -98,10 +98,10 @@ class ContainerParseTest {
         assertEquals(1, hot.size)
         assertEquals("热搜第一", hot[0].title)
 
-        val suggest = ContainerApi.parseSearchSuggest(
+        val suggest = ContainerApi.parseSearchSuggestResult(
             """["微博",[{"card":{"desc_dark":"微博热搜"}},{"card":{"desc":"微博网页版"}}]]""",
         )
-        assertEquals(listOf("微博热搜", "微博网页版"), suggest)
+        assertEquals(listOf("微博热搜", "微博网页版"), suggest.keywords)
 
         val stRoot = JSONObject(
             """

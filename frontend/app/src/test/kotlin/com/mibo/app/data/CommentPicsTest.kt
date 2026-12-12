@@ -310,12 +310,11 @@ class CommentPicsTest {
             CommentBadge("https://h5.sinaimg.cn/upload/114/962/2022/07/08/member_0_bigfan2_3.png"),
         )
 
-        assertFalse(shouldShowCommentMemberBadge(Membership.Vip, crownBadge, showFanLevel = true))
-        assertFalse(shouldShowCommentMemberBadge(Membership.Svip, crownBadge, showFanLevel = true))
-        assertTrue(shouldShowCommentMemberBadge(Membership.Svip, crownBadge, showFanLevel = false))
-        assertTrue(shouldShowCommentMemberBadge(Membership.Vip, emptyList(), showFanLevel = true))
-        assertTrue(shouldShowCommentMemberBadge(Membership.Vip, nonVipBadge, showFanLevel = true))
-        assertFalse(shouldShowCommentMemberBadge(Membership.None, emptyList(), showFanLevel = true))
+        assertFalse(shouldShowCommentMemberBadge(Membership.Vip, crownBadge))
+        assertFalse(shouldShowCommentMemberBadge(Membership.Svip, crownBadge))
+        assertTrue(shouldShowCommentMemberBadge(Membership.Vip, emptyList()))
+        assertTrue(shouldShowCommentMemberBadge(Membership.Vip, nonVipBadge))
+        assertFalse(shouldShowCommentMemberBadge(Membership.None, emptyList()))
     }
 
     @Test

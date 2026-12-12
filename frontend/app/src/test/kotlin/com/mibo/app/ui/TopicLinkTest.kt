@@ -1,6 +1,6 @@
 package com.mibo.app.ui
 
-import com.mibo.app.data.TopicChannel
+import com.mibo.app.screen.TopicChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

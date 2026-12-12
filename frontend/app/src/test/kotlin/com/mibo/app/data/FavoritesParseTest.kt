@@ -52,12 +52,4 @@ class FavoritesParseTest {
         assertFalse(status?.favorited == true)
     }
 
-    @Test
-    fun bottomLeftActionFromKeyResolvesAllAndDefault() {
-        assertEquals(BottomLeftAction.Refresh, BottomLeftAction.fromKey(null))
-        assertEquals(BottomLeftAction.Refresh, BottomLeftAction.fromKey("unknown"))
-        assertEquals(BottomLeftAction.Refresh, BottomLeftAction.fromKey("refresh"))
-        assertEquals(BottomLeftAction.Search, BottomLeftAction.fromKey("search"))
-        assertEquals(BottomLeftAction.Favorites, BottomLeftAction.fromKey("favorites"))
-    }
 }

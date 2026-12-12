@@ -19,7 +19,7 @@ class ReverseBrowseFeedStoreTest {
         var call = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { true },
         ) { _, _ ->
             call++
@@ -55,7 +55,7 @@ class ReverseBrowseFeedStoreTest {
         var refreshRound = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { true },
         ) { cursor, _ ->
             if (refreshRound == 0) {
@@ -85,7 +85,7 @@ class ReverseBrowseFeedStoreTest {
         var failOnce = false
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { true },
         ) { cursor, _ ->
             if (!initialDone) {
@@ -155,7 +155,7 @@ class ReverseBrowseFeedStoreTest {
         var round = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { true },
         ) { cursor, _ ->
             if (round == 0) {
@@ -186,7 +186,7 @@ class ReverseBrowseFeedStoreTest {
         var round = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { enabled },
         ) { cursor, _ ->
             when (round) {
@@ -238,7 +238,7 @@ class ReverseBrowseFeedStoreTest {
         var round = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { true },
         ) { cursor, _ ->
             if (round == 0) {
@@ -270,7 +270,7 @@ class ReverseBrowseFeedStoreTest {
         var round = 0
         val store = FeedStore(
             key = "friends",
-            supportsReverseBrowse = true,
+            reverseCapable = true,
             reverseBrowseEnabled = { false },
         ) { _, _ ->
             when (round++) {

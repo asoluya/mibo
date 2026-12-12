@@ -164,6 +164,7 @@ class FeedStore(
      * 已见集只在内存里，规模封顶后丢最早的。
      */
     val sessionDedup: Boolean = false,
+    private val reverseBrowseEnabled: () -> Boolean = { App.settings.reverseBrowse },
     private val snapshotOwner: () -> String = { App.repo.session?.uid.orEmpty() },
     private val isStatusDeleted: (String) -> Boolean = { id -> App.isRepoReady() && App.repo.isDeleted(id) },
     private val loader: suspend (cursor: String?, force: Boolean) -> FeedPage = { cursor, force ->
@@ -216,7 +217,7 @@ class FeedStore(
     fun takePendingScroll(): Pair<Int, Int>? = pendingScroll.also { pendingScroll = null }
 
     /** 逆序浏览是否对这条流生效：流本身支持，且设置里的开关已打开。 */
-    val reverseActive: Boolean get() = reverseCapable && App.settings.reverseBrowse
+    val reverseActive: Boolean get() = reverseCapable && reverseBrowseEnabled()
 
     /** 逆序刷新后要落到的位置：未读里最旧的一条微博 id，由界面取走一次。 */
     private var pendingReverseAnchorId: String? = null
