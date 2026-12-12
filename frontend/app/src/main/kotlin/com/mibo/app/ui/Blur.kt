@@ -6,6 +6,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -162,6 +165,39 @@ fun rememberListScrollFraction(listState: LazyListState): () -> Float {
     }
 }
 
+
+/** 材质层尺寸：默认铺满；[topStripOnly] 时只占状态栏以下 [stripHeight] 一条。 */
+private fun BoxScope.materialLayerSize(
+    statusBarTop: Dp,
+    topStripOnly: Boolean,
+    stripHeight: Dp,
+): Modifier =
+    if (topStripOnly) {
+        Modifier.fillMaxWidth().padding(top = statusBarTop).height(stripHeight)
+    } else {
+        Modifier.matchParentSize().padding(top = statusBarTop)
+    }
+
+/** 状态栏渐变衬底：顶部 [containerColor] 渐变到透明，alpha 随滚动雾面渐入。 */
+@Composable
+private fun BoxScope.StatusBarScrim(
+    containerColor: Color,
+    statusBarTop: Dp,
+    scrollFraction: () -> Float,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(statusBarTop)
+            .graphicsLayer { alpha = scrollFraction().coerceIn(0f, 1f) }
+            .background(
+                Brush.verticalGradient(
+                    listOf(containerColor.copy(alpha = 0.65f), containerColor.copy(alpha = 0f)),
+                ),
+            ),
+    )
+}
+
 /**
  * 自定义顶栏的材质层：模糊开着且有 backdrop 时走 miuix-blur 的 textureBlur
  * （以 [containerColor] 高透明度混色，近似原 COUI AppBarBlurOverlay 的玻璃感），
@@ -175,6 +211,13 @@ fun AppBarSurface(
     cornerRadius: Dp = 0.dp,
     transparent: Boolean = false,
     systemGlassLabel: String? = null,
+    // 材质只画胶囊/标题行上方一条（状态栏下沿到胶囊顶部），下方不模糊、
+    // 帖子清晰滚过（用户定）。[materialStripHeight] 为状态栏以下那条的高度。
+    materialTopStripOnly: Boolean = false,
+    materialStripHeight: Dp = 8.dp,
+    // 状态栏渐变衬底：深色帖子图滚到状态栏下时，黑色时钟/图标看不清；
+    // 顶部实色渐变到透明，随滚动雾面 alpha 渐入，静止不显。
+    statusBarScrim: Boolean = false,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     if (transparent) {
@@ -193,7 +236,8 @@ fun AppBarSurface(
         // 标题/按钮在上层不跟着淡；开关关走下面 Miuix 分支。
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         Box(modifier) {
-            Box(Modifier.matchParentSize().padding(top = statusBarTop)) {
+            if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            Box(materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight)) {
             SystemGlassBackground(
                 cornerRadius = cornerRadius,
                 isDark = isDark,
@@ -226,7 +270,8 @@ fun AppBarSurface(
         // 模糊层本身仍不透明，再叠一层 (1-glassAlpha) 提白，总不透明度恒定，
         // 滑杆等于没生效（v2.32 修复）。提白改固定小浓度，只保可读性。
         Box(modifier) {
-            Box(Modifier.matchParentSize().padding(top = statusBarTop)) {
+            if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
+            Box(materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight)) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -263,10 +308,10 @@ fun AppBarSurface(
         return
     }
     Box(modifier) {
+        if (statusBarScrim) StatusBarScrim(containerColor, statusBarTop, scrollFraction)
         Box(
             Modifier
-                .matchParentSize()
-                .padding(top = statusBarTop)
+                .then(materialLayerSize(statusBarTop, materialTopStripOnly, materialStripHeight))
                 .drawBehind {
                     // 无玻璃时实色也要跟随透明度滑杆，否则滑杆在此分支完全没生效。
                     val alpha = scrollFraction().coerceIn(0f, 1f) * App.settings.barGlassAlpha
