@@ -64,7 +64,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1320,52 +1323,86 @@ fun GlassTuningScreen(nav: NavState) {
                 }
             } else {
                 item {
-                    // 自绘近似预览（不用 backdrop/glassPanel 采样：旧映射模糊半径
-                    // 只在 6~13dp 间变、采样源又是平滑渐变，真机三档毫无变化）。
-                    // 胶囊内复制同一渐变+文字场景并按三项模糊合成半径真实
-                    // Modifier.blur，其余槽位用叠层映射，11 项拖动肉眼可见。
+                    // 自绘近似预览：旧版胶囊内只有平滑渐变、示例文字又压在
+                    // 胶囊下沿，模糊 0/200 肉眼无差。改高频黑白条纹+文字
+                    // 场景（文字在胶囊上方不重叠），玻璃层用 graphicsLayer
+                    // BlurEffect 真模糊：半径 0 条纹锐利、200 条纹融成一片。
                     val previewAlpha = ((1f + offsets[18] / 10f) * App.settings.barGlassAlpha)
                         .coerceIn(0.05f, 1f)
                     val blurRadiusDp = (
                         (blurPcts[0] * 0.5f + blurPcts[1] * 0.35f + blurPcts[2] * 0.15f) /
                             100f * 18f
                         ).coerceIn(0f, 36f)
+                    val density = LocalDensity.current
+                    LaunchedEffect(blurRadiusDp) {
+                        kotlinx.coroutines.delay(400)
+                        ProbeLog.appendText(
+                            "glass_preview",
+                            "bg=${blurPcts[0]} small=${blurPcts[1]} big=${blurPcts[2]} " +
+                                "radiusDp=$blurRadiusDp alpha=$previewAlpha",
+                        )
+                    }
                     val sceneBrush = Brush.horizontalGradient(
                         listOf(
                             Color(0xFF3B82F6), Color(0xFFEC4899),
                             Color(0xFFF59E0B), Color(0xFF10B981),
                         ),
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxWithConstraints(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(120.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(sceneBrush),
-                        ) {
-                            val sceneWidth = maxWidth
+                    val scene: @Composable () -> Unit = {
+                        Box(Modifier.fillMaxSize().background(sceneBrush)) {
                             Column(
-                                Modifier.fillMaxSize().padding(10.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
+                                Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     text = "柔光玻璃预览 Preview 1234567890",
                                     color = Color.White,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
                                 )
                                 Text(
-                                    text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
+                                    text = "微博正文 AaBbCc 0123456789",
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                 )
                             }
+                            // 高频条纹带：正对胶囊区域，模糊效果一眼可见。
+                            Row(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 12.dp)
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                            ) {
+                                repeat(36) { i ->
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxSize()
+                                            .background(
+                                                if (i % 2 == 0) Color.Black
+                                                else Color.White,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BoxWithConstraints(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                        ) {
+                            val sceneWidth = maxWidth
+                            scene()
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 14.dp)
+                                    .padding(bottom = 12.dp)
                                     .width(280.dp)
                                     .height(56.dp)
                                     .clip(RoundedCornerShape(28.dp))
@@ -1380,8 +1417,6 @@ fun GlassTuningScreen(nav: NavState) {
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                // 玻璃层：场景副本对齐外层后真实模糊，整体透明度
-                                // 只作用此层（低透明透出下层清晰文字）。
                                 Box(
                                     Modifier
                                         .matchParentSize()
@@ -1391,34 +1426,18 @@ fun GlassTuningScreen(nav: NavState) {
                                         Modifier
                                             .offset(
                                                 x = -(sceneWidth - 280.dp) / 2,
-                                                y = (-50).dp,
+                                                y = (-72).dp,
                                             )
                                             .width(sceneWidth)
-                                            .height(120.dp)
-                                            .blur(blurRadiusDp.dp)
-                                            .background(sceneBrush),
-                                    ) {
-                                        Column(
-                                            Modifier.fillMaxSize().padding(10.dp),
-                                            verticalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = "柔光玻璃预览 Preview 1234567890",
-                                                color = Color.White,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            Text(
-                                                text = "微博正文 AaBbCc 0123456789 微博正文 AaBbCc",
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                    // 压暗（槽7）/内部白色（槽15）/亮度（槽6）/
-                                    // 背景亮度（槽34）/柔光（槽4）/饱和度（槽5）叠层，
-                                    // 系数放大到全程拖动 alpha 变化 >=0.3，肉眼可见。
+                                            .height(140.dp)
+                                            .graphicsLayer {
+                                                if (blurRadiusDp > 0.5f) {
+                                                    val r = blurRadiusDp * density.density
+                                                    renderEffect =
+                                                        BlurEffect(r, r, TileMode.Clamp)
+                                                }
+                                            },
+                                    ) { scene() }
                                     Box(
                                         Modifier.matchParentSize().background(
                                             Color.Black.copy(
@@ -1447,7 +1466,6 @@ fun GlassTuningScreen(nav: NavState) {
                                             ),
                                         ),
                                     )
-                                    // 饱和度：正向粉色增艳，负向灰色去饱和。
                                     Box(
                                         Modifier.matchParentSize().background(
                                             Color(0xFFEC4899).copy(
