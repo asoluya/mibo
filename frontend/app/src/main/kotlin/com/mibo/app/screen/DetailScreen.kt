@@ -101,6 +101,7 @@ import com.mibo.app.ui.NavState
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.LocalBackdrop
 import com.mibo.app.ui.LocalImageOrigins
+import com.mibo.app.ui.LocalRouteTransition
 import com.mibo.app.ui.listScrollAlpha
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.extractResolvablePhotoLinksFromHtml
@@ -199,6 +200,8 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
     // The bar floats over this list too, so the quoted post inside the card below has to be able to
     // read where the bar ends when a page returns into it.
     val topBarBounds = remember { TopBarBounds() }
+    val routeProgress = LocalRouteTransition.current?.progress ?: { 1f }
+    val coverProgress = LocalRouteTransition.current?.coverProgress ?: { 0f }
     val backdrop = rememberLayerBackdrop()
 
     // A link may carry a Base62 mblogid or numeric id; once loaded, prefer the canonical numeric id and mid.
@@ -678,7 +681,19 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                 // 模糊关掉时是同一条淡入曲线，只是淡进来的是实色而不是虚化。
                 val density = LocalDensity.current
                 AppBarSurface(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .graphicsLayer {
+                            // Drop in only in the reveal's second half, after the home
+                            // top bar has retired: one top bar on screen at a time,
+                            // no cross-fade ghosting. Runs backwards on exit / back
+                            // gesture because it reads the same progress.
+                            val q = ((routeProgress() - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                            // Nested detail expanding over this one retires this bar
+                            // early, same as the home top bar.
+                            val cover = (coverProgress() / 0.45f).coerceIn(0f, 1f)
+                            alpha = q * (1f - cover)
+                            translationY = -64.dp.toPx() * (1f - q) - 72.dp.toPx() * cover
+                        },
                     containerColor = pageContainerColor(),
                     scrollFraction = { listScrollAlpha(listState, density) },
                 ) {
@@ -708,7 +723,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                 DetailFloatingToolbar(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = navBottomPadding() + 8.dp),
+                        .padding(bottom = navBottomPadding() + 8.dp)
+                        .graphicsLayer {
+                            // Rise over the (static) home bottom bar at the reveal's
+                            // tail instead of morphing through its icons.
+                            val q = ((routeProgress() - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                            alpha = q
+                            translationY = 72.dp.toPx() * (1f - q)
+                        },
                 ) {
                     DetailFloatingToolbarItem(
                         icon = MiboIcons.Repost,

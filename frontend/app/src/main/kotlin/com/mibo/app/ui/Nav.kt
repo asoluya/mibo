@@ -102,6 +102,11 @@ const val ImageZoomMillis = 420
 class RouteTransition(
     val progress: () -> Float,
     val exiting: () -> Boolean,
+    // How far a card-expand page above this one has covered it (0 = uncovered,
+    // 1 = fully covered). Lets the covered page retire its own chrome — the home
+    // top bar slides up and fades early — instead of both pages' bars ghosting
+    // through each other during the reveal.
+    val coverProgress: () -> Float = { 0f },
     val offset: () -> Offset = { Offset.Zero },
     val onHasReturnTarget: (Boolean) -> Unit = {},
 )

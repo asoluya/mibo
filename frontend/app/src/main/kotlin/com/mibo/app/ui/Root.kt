@@ -677,6 +677,7 @@ private fun RouteLayer(
         RouteTransition(
             progress = progress,
             exiting = { entry.exiting || entry.previewing },
+            coverProgress = { if (belowTop && top?.expand == true) topProgress() else 0f },
             offset = { entry.offset.value },
             onHasReturnTarget = { entry.hasReturnTarget = it },
         )
