@@ -1369,15 +1369,61 @@ fun GlassTuningScreen(nav: NavState) {
                                         style = GlassDefaults.style(false),
                                         alpha = previewAlpha,
                                         material = hyperGlassMaterial(false).copy(
-                                            blurRadius = (14f * blurPcts[1] / 100f)
-                                                .coerceIn(0f, 28f),
+                                            blurRadius = (
+                                                14f * (blurPcts[0] + blurPcts[1] * 2 + blurPcts[2]) /
+                                                    400f
+                                                ).coerceIn(0f, 28f),
                                         ),
                                         stroke = GlassEdgeStrokes.forTheme(false),
                                         shadow = null,
                                         shading = true,
+                                    )
+                                    // 保留滑杆全映射进预览叠层，拖任一项当场变化
+                                    // （此前只接透明度+小模糊，其余拖了纹丝不动，
+                                    // 真机反馈「调节无效」主因）。
+                                    .border(
+                                        width = (1f + offsets[24].coerceIn(-10f, 20f) / 10f)
+                                            .coerceIn(0.5f, 3f).dp,
+                                        color = Color.White.copy(
+                                            alpha = (0.35f + offsets[24] / 40f)
+                                                .coerceIn(0.05f, 0.95f),
+                                        ),
+                                        shape = RoundedCornerShape(28.dp),
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                // 压暗（槽7）/内部白色（槽15）/亮度（槽6）/背景亮度（槽34）/
+                                // 柔光（槽4）/饱和度（槽5）近似叠层。
+                                Box(
+                                    Modifier.matchParentSize().background(
+                                        Color.Black.copy(
+                                            alpha = ((offsets[7] + 10f) / 60f)
+                                                .coerceIn(0f, 0.5f),
+                                        ),
+                                        RoundedCornerShape(28.dp),
+                                    ),
+                                )
+                                Box(
+                                    Modifier.matchParentSize().background(
+                                        Color.White.copy(
+                                            alpha = (
+                                                0.08f + offsets[15] / 50f +
+                                                    offsets[6] / 100f + offsets[34] / 4f +
+                                                    offsets[4] / 80f
+                                                ).coerceIn(0f, 0.7f),
+                                        ),
+                                        RoundedCornerShape(28.dp),
+                                    ),
+                                )
+                                Box(
+                                    Modifier.matchParentSize().background(
+                                        Color(0xFFEC4899).copy(
+                                            alpha = ((offsets[5] + 2f) / 80f)
+                                                .coerceIn(0f, 0.35f),
+                                        ),
+                                        RoundedCornerShape(28.dp),
+                                    ),
+                                )
                                 Text(text = "底栏胶囊", fontSize = 15.sp)
                             }
                         }

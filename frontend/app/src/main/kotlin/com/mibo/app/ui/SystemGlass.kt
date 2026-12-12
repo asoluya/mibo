@@ -147,6 +147,7 @@ internal object SystemGlassProbe {
 
     private val logged = mutableSetOf<String>()
     private val appliedSignatures = WeakHashMap<View, String>()
+    private val lastApplyLogAt = mutableMapOf<String, Long>()
 
     private fun deviceLine(): String {
         fun prop(key: String): String = runCatching {
@@ -202,19 +203,24 @@ internal object SystemGlassProbe {
             else maxOf(1, GLASS_BLUR_BIG * settings.systemGlassBigBlurPct / 100)
         val signature = "${view.width}x${view.height}@$overallAlpha#" +
             "${params.contentHashCode()}/$bgBlur/$smallBlur/$bigBlur"
-        synchronized(appliedSignatures) {
-            if (appliedSignatures[view] == signature) return true
+        val previous = synchronized(appliedSignatures) { appliedSignatures[view] }
+        if (previous == signature) return true
+        // 参数变化时先关再开 passWindowBlur：框架可能缓存首次下发的玻璃参数，
+        // 只重调 setMiGlass 不刷新（真机反馈调节无效的嫌疑之一），开关一轮强制重读。
+        val steps: List<Pair<String, Array<Any>>> = buildList {
+            if (previous != null) add("setPassWindowBlurEnabled" to arrayOf<Any>(false))
+            add("setPassWindowBlurEnabled" to arrayOf<Any>(true))
+            add("setMiViewBlurMode" to arrayOf<Any>(1))
+            add("setMiBackgroundBlurMode" to arrayOf<Any>(1))
+            add("setMiBackgroundBlurRadius" to arrayOf<Any>(bgBlur))
+            add("setMiViewMaterialType" to arrayOf<Any>(1))
+            add(
+                "setMiGlassSdfMaxSize" to
+                    arrayOf<Any>(view.width.toFloat(), view.height.toFloat()),
+            )
+            add("setMiGlassBlurRadius" to arrayOf<Any>(smallBlur, bigBlur))
+            add("setMiGlass" to arrayOf<Any>(params))
         }
-        val steps: List<Pair<String, Array<Any>>> = listOf(
-            "setPassWindowBlurEnabled" to arrayOf<Any>(true),
-            "setMiViewBlurMode" to arrayOf<Any>(1),
-            "setMiBackgroundBlurMode" to arrayOf<Any>(1),
-            "setMiBackgroundBlurRadius" to arrayOf<Any>(bgBlur),
-            "setMiViewMaterialType" to arrayOf<Any>(1),
-            "setMiGlassSdfMaxSize" to arrayOf<Any>(view.width.toFloat(), view.height.toFloat()),
-            "setMiGlassBlurRadius" to arrayOf<Any>(smallBlur, bigBlur),
-            "setMiGlass" to arrayOf<Any>(params),
-        )
         val lines = mutableListOf<String>()
         var ok = true
         // 防 HyperLight 等模块二次改写参数（文档 5 节的标记事实）。
@@ -233,11 +239,30 @@ internal object SystemGlassProbe {
                 lines += "$name: FAIL ${cause?.javaClass?.name}: ${cause?.message}"
             }
         }
-        logOnce(
-            "apply:$label:$ok:${lines.hashCode()}",
-            "probe=apply label=$label ok=$ok size=${view.width}x${view.height} " +
-                "alpha=$overallAlpha\n${deviceLine()}\n" + lines.joinToString("\n"),
-        )
+        view.invalidate()
+        // 每次真实下发记关键参数（同 label 500ms 节流，拖滑杆不刷爆实验数据），
+        // 真机核对滑杆值有没有进 float[42]。
+        val now = System.currentTimeMillis()
+        val shouldLog = synchronized(lastApplyLogAt) {
+            if (now - (lastApplyLogAt[label] ?: 0L) >= 500L) {
+                lastApplyLogAt[label] = now
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldLog) {
+            ProbeLog.appendText(
+                "system_glass",
+                "probe=apply label=$label ok=$ok size=${view.width}x${view.height} " +
+                    "rev=${settings.systemGlassRevision} alpha=$overallAlpha " +
+                    "slot18=${params[18]} slot7=${params[7]} slot34=${params[34]} " +
+                    "slot4=${params[4]} slot5=${params[5]} slot6=${params[6]} " +
+                    "slot15=${params[15]} slot24=${params[24]} " +
+                    "blurBg=$bgBlur blurSmall=$smallBlur blurBig=$bigBlur\n" +
+                    "${deviceLine()}\n" + lines.joinToString("\n"),
+            )
+        }
         if (ok) {
             synchronized(appliedSignatures) { appliedSignatures[view] = signature }
         }
@@ -267,8 +292,9 @@ internal fun SystemGlassBackground(
         return
     }
     val alpha = App.settings.barGlassAlpha
-    // 读修订号：调节页拖滑杆时底栏/圆钮实时重下发新参数。
-    @Suppress("UNUSED_EXPRESSION") App.settings.systemGlassRevision
+    // 读修订号并传进 update 闭包：调节页拖滑杆时底栏/圆钮实时重下发新参数，
+    // 避免未用表达式被优化/不订阅导致 update 不再调用。
+    val revision = App.settings.systemGlassRevision
     Box(modifier) {
         AndroidView(
             factory = { context ->
@@ -286,6 +312,7 @@ internal fun SystemGlassBackground(
                 }
             },
             update = { view ->
+                @Suppress("UNUSED_EXPRESSION") revision
                 if (!SystemGlassProbe.apply(view, label, alpha)) {
                     failed = true
                     onFailure()

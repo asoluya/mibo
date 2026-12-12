@@ -2420,7 +2420,14 @@ fun FloatingBottomBar(
         }
         ScaledBarDensity(barScale) {
             if (systemGlass) {
-                Box(Modifier.padding(start = (sideMargin / barScale).dp)) {
+                // 高度与原 FloatingNavigationBar 对齐：条目行高 52dp 即胶囊高，
+                // 不再上下各加 6dp 内边距（真机反馈系统玻璃模式底栏变粗一圈）。
+                Box(
+                    Modifier
+                        .padding(start = (sideMargin / barScale).dp)
+                        .height(52.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     SystemGlassBackground(
                         cornerRadius = 50.dp,
                         isDark = isDark,
@@ -2437,7 +2444,7 @@ fun FloatingBottomBar(
                         modifier = Modifier.matchParentSize(),
                         onFailure = { systemGlassFailed = true },
                     )
-                    Box(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) { barRow() }
+                    Box(Modifier.padding(horizontal = 6.dp)) { barRow() }
                 }
             } else {
                 FloatingNavigationBar(
