@@ -69,18 +69,27 @@ class MainActivity : ComponentActivity() {
      * 截完图屏幕高光也不亮了），回前台/重新获得焦点时强制重设一遍：
      * 先回 DEFAULT 再切 HDR，同值赋值系统可能直接忽略。
      */
-    /** 当前是否深色主题（组合时写入）：HDR 只对深色有用，浅色开 HDR 整体页面会变黑。 */
-    private var isDarkUi = false
+    /**
+     * HDR headroom 钳到与高光边同档（1.25 倍）：不钳时系统按面板能力给大 headroom，
+     * SDR 内容被整体压暗（浅色尤其明显，用户点名）；钳住后只有边淡淡发光、页面不变暗。
+     * desiredHdrHeadroom 是 API 35 的 Window 方法，低版本无此钳制、维持原行为。
+     */
+    private fun applyHdrHeadroom() {
+        if (Build.VERSION.SDK_INT >= 35) {
+            window.desiredHdrHeadroom = 1.25f
+        }
+    }
 
     private fun applyHdrColorMode() {
-        if (!App.settings.hdrGlassHighlight || !isDarkUi) {
+        if (!App.settings.hdrGlassHighlight) {
             window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
             return
         }
         window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
         window.decorView.post {
-            if (App.settings.hdrGlassHighlight && isDarkUi) {
+            if (App.settings.hdrGlassHighlight) {
                 window.colorMode = ActivityInfo.COLOR_MODE_HDR
+                applyHdrHeadroom()
             }
         }
     }
@@ -118,13 +127,12 @@ class MainActivity : ComponentActivity() {
                 val hdrHighlight = App.settings.hdrGlassHighlight
                 val dark = isDarkTheme()
                 SideEffect {
-                    isDarkUi = dark
-                    // HDR 只对深色有用：浅色下不切 HDR 模式，否则整体页面变黑。
-                    window.colorMode = if (hdrHighlight && dark) {
+                    window.colorMode = if (hdrHighlight) {
                         ActivityInfo.COLOR_MODE_HDR
                     } else {
                         ActivityInfo.COLOR_MODE_DEFAULT
                     }
+                    if (hdrHighlight) applyHdrHeadroom()
                 }
                 DisposableEffect(dark) {
                     // The window background is what shows during activity transitions and

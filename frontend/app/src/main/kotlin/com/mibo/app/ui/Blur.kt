@@ -52,14 +52,13 @@ val LocalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
  * [bottomEdgeOnly] 用于整幅顶栏：只画底部一条发丝线，不画整圈（整圈会被看成分割线）。
  */
 fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boolean = false): Modifier {
-    // 浅色不要 HDR：窗口 HDR 模式会把整体页面压黑（用户定），浅色下不画高光边。
-    if (!App.settings.hdrGlassHighlight || !isDark) return this
+    if (!App.settings.hdrGlassHighlight) return this
     // drawWithContent 且先画内容再画边：横栏胶囊的组件底色在 modifier 之后绘制，
     // drawBehind 的边会被盖住（竖列圆钮无此层所以亮、横栏不亮，用户真机点名）。
     return drawWithContent {
         drawContent()
         // 浅色下白边压白底，alpha 必须拉满才看得见（0.4 真机不可见，用户点名）。
-        val alpha = if (isDark) 0.55f else 0.95f
+        val alpha = if (isDark) 0.55f else 0.6f
         // 扩展 sRGB 色域里 1.35 的分量不被钳制，Compose 以 float 颜色下发，
         // 窗口 HDR 模式下即约 1.35 倍 SDR 白。android.graphics.Paint 只有
         // setColor(Int)，装不下扩展色域颜色，别改回原生 Paint。
@@ -100,8 +99,7 @@ fun Modifier.hdrGlassEdge(cornerRadius: Dp, isDark: Boolean, bottomEdgeOnly: Boo
  * 窗口 HDR 模式下比 SDR 白亮一截；开关关时原样返回。
  */
 fun hdrBoost(color: Color, isDark: Boolean): Color {
-    // HDR 只对深色有用：浅色下窗口 HDR 模式会把整体页面压黑（用户定）。
-    if (!App.settings.hdrGlassHighlight || !isDark) return color
+    if (!App.settings.hdrGlassHighlight) return color
     val c = color.convert(androidx.compose.ui.graphics.colorspace.ColorSpaces.ExtendedSrgb)
     return Color(
         c.red * 1.25f, c.green * 1.25f, c.blue * 1.25f, c.alpha,
