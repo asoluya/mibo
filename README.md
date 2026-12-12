@@ -7,7 +7,7 @@
 **第三方微博客户端** · Kotlin + Jetpack Compose · UI 基于 Miuix（HyperOS 设计语言）
 
 [![Release](https://img.shields.io/github/v/release/asoluya/mibo?label=release&color=1f6feb)](https://github.com/asoluya/mibo/releases/latest)
-![Android](https://img.shields.io/badge/Android-26%2B-3DDC84?logo=android&logoColor=white)
+![Android](https://img.shields.io/badge/Android-33%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Compose-1.13-4285F4?logo=jetpackcompose&logoColor=white)
 ![Miuix](https://img.shields.io/badge/UI-Miuix%20%C2%B7%20HyperOS-111111)
@@ -35,7 +35,7 @@
 | 层 | 选型 |
 | :--- | :--- |
 | 语言 / UI | Kotlin 2.4 · Jetpack Compose 1.13 |
-| 设计系统 | [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.5-beta04 |
+| 设计系统 | [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.5-rc06 |
 | 构建 | AGP 9.5.2 · Gradle 9.9.2 · JDK 17 |
 | 网络 | OkHttp 4.12 |
 | 图片 | Coil 3.6 |
@@ -48,8 +48,8 @@
 | :--- | :--- |
 | applicationId | `com.mibo.app` |
 | 应用名 | Mibo |
-| 版本 | 0.0.1（versionCode 1） |
-| minSdk / targetSdk | 26 / 37 |
+| 版本 | 2.34（versionCode 124） |
+| minSdk / targetSdk | 33 / 37 |
 | 工程 | `frontend/`（独立 Gradle 工程） |
 
 ## 目录
@@ -74,7 +74,7 @@ cd frontend
 ./gradlew :app:assembleDebug       # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-需要 JDK 17 和安装了 API 37、Build Tools 37.0.0 的 Android SDK。在 `frontend/local.properties` 设置 `sdk.dir`。Miuix 依赖 `top.yukonga.miuix.kmp:*:0.9.5-beta04` 直接从 Maven Central 拉取，常规构建无需额外配置。
+需要 JDK 17 和安装了 API 37、Build Tools 37.0.0 的 Android SDK。在 `frontend/local.properties` 设置 `sdk.dir`。Miuix 依赖 `top.yukonga.miuix.kmp:*:0.9.5-rc06` 直接从 Maven Central 拉取，常规构建无需额外配置。
 
 ## 下载
 
@@ -95,13 +95,7 @@ cd frontend
 
 ## 文档
 
-| 文档 | 内容 |
-| :--- | :--- |
-| [`01-微博API.md`](docs/01-微博API.md) | Host、公共参数、接口目录、上传、返回结构与错误码 |
-| [`02-技术方案.md`](docs/02-技术方案.md) | 技术栈、模块拆分、数据模型、里程碑、关键实现 |
-| [`03-功能清单.md`](docs/03-功能清单.md) | 已实现功能与对应接口、已知边界 |
-| [`04-前端架构.md`](docs/04-前端架构.md) | COUI 主题、导航、页面清单与实测记录 |
-| [`05-端到端测试.md`](docs/05-端到端测试.md) | E2E 套件、覆盖范围与运行方式 |
+文档待补充。
 
 ## 说明
 
