@@ -1598,6 +1598,7 @@ fun GlassTuningScreen(nav: NavState) {
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
+                }
                 item {
                     // 预设：五格等宽分段，选中态实色，手动拖滑杆后取消选中。
                     val scheme = MiuixTheme.colorScheme
