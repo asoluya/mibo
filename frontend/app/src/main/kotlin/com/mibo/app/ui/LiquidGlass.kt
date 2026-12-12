@@ -12,6 +12,8 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import com.mibo.app.App
 
 /**
@@ -28,33 +30,44 @@ fun liquidGlassActive(backdrop: LayerBackdrop?): Boolean =
     App.settings.liquidGlass && backdrop != null
 
 /**
- * 液态玻璃面：按 Kyant 官方 NavigationBar 配方——vibrancy + blur 4dp（少雾，
- * 背景轮廓透出来被折射弯曲）+ lens 折射带 16dp/折射量 32dp；色散静态关
- * （官方只在按压/拖动时开，常开会一直有红蓝边）。表面叠一层克制的淡染色
- * （alpha 上限 0.18，随透明度滑杆走）。边缘光只用 Highlight.Default 的角度
- * 渐隐，不再叠 HDR 描边（叠了变塑料感）。
- * 须挂在纯背景元素上（与 coolBarGlassPanel 同规矩），内容在上层另画。
+ * 液态玻璃面（强质感档，用户 2026-12-13 定）：vibrancy + blur 2dp（几乎不雾，
+ * 背景轮廓透出来被折射弯曲）+ lens 折射带 20dp/折射量 40dp + depthEffect
+ * （中心也有径向折射，水滴感）。色散静态关（官方只在按压/拖动时开，常开会
+ * 一直有红蓝边）。表面叠一层克制的淡染色（alpha 上限 0.18，随透明度滑杆走，
+ * 不加厚）。定义感靠三件套：Highlight 角度渐隐边缘光 alpha 拉满、外阴影
+ * Shadow（半径 24dp、黑 12%）、内阴影 InnerShadow（半径 8dp）——纯白背景上
+ * 折射本就弱，靠边缘光+内/外阴影立体。须挂在纯背景元素上（与
+ * coolBarGlassPanel 同规矩），内容在上层另画。
+ *
+ * [pressProgress] 为按压进度 0~1（底栏/展开钮传入，其余调用点默认 0）：
+ * 按下时折射量 40dp→52dp、色散打开，松开随弹簧回落——iOS 液态玻璃的
+ * 标志性按压动作（玻璃胀起、折射与色散增强）。
  */
 fun Modifier.liquidGlassPanel(
     backdrop: LayerBackdrop,
     cornerRadius: Dp,
     isDark: Boolean,
+    pressProgress: Float = 0f,
 ): Modifier {
     val tintAlpha = (App.settings.barGlassAlpha * 0.18f).coerceIn(0f, 0.18f)
     val tint = if (isDark) Color.Black else Color.White
+    val press = pressProgress.coerceIn(0f, 1f)
     return drawBackdrop(
         backdrop = backdrop,
         shape = { RoundedCornerShape(cornerRadius) },
         effects = {
             vibrancy()
-            blur(4.dp.toPx())
+            blur(2.dp.toPx())
             lens(
-                refractionHeight = 16.dp.toPx(),
-                refractionAmount = 32.dp.toPx(),
-                chromaticAberration = false,
+                refractionHeight = 20.dp.toPx(),
+                refractionAmount = (40f + 12f * press).dp.toPx(),
+                depthEffect = true,
+                chromaticAberration = press > 0.05f,
             )
         },
-        highlight = { Highlight.Default },
+        highlight = { Highlight.Default.copy(alpha = 1f) },
+        shadow = { Shadow(radius = 24.dp, color = Color.Black.copy(alpha = 0.12f)) },
+        innerShadow = { InnerShadow(radius = 8.dp) },
         onDrawSurface = {
             drawRect(tint.copy(alpha = tintAlpha))
         },

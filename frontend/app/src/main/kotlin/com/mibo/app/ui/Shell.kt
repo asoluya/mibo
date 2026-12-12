@@ -2404,6 +2404,8 @@ fun FloatingBottomBar(
         val systemGlass = App.settings.systemGlassExperimental && !systemGlassFailed &&
             systemGlassPresent
         // 液态选中胶囊：位置弹簧滑动、速度拉伸、纵向压扁（参考 AndroidLiquidGlass bottom tabs）。
+        // 当前页不在横栏里时（如横栏是 #/主页/搜索、人在「我」页）selectedPos = -1：
+        // 指示胶囊淡出隐藏、位置保持上次落点，不要钳到 0 错亮左一（2026-12-13 截图 bug）。
         val selectedPos = primaryItems.indexOfFirst { item ->
             when (item) {
                 BottomBarItem.Feed -> tab == 0
@@ -2411,15 +2413,32 @@ fun FloatingBottomBar(
                 BottomBarItem.Profile -> tab == 2
                 else -> false
             }
-        }.coerceAtLeast(0)
-        val indicatorPos = remember { Animatable(selectedPos.toFloat()) }
-        LaunchedEffect(selectedPos) {
-            indicatorPos.animateTo(
-                selectedPos.toFloat(),
-                spring(dampingRatio = 0.72f, stiffness = 300f),
-            )
         }
+        val indicatorPos = remember { Animatable(selectedPos.coerceAtLeast(0).toFloat()) }
+        LaunchedEffect(selectedPos) {
+            if (selectedPos >= 0) {
+                indicatorPos.animateTo(
+                    selectedPos.toFloat(),
+                    spring(dampingRatio = 0.72f, stiffness = 300f),
+                )
+            }
+        }
+        val indicatorAlpha by animateFloatAsState(
+            targetValue = if (selectedPos >= 0) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+            label = "indicatorAlpha",
+        )
         val indicatorStretch = (abs(indicatorPos.velocity) * 0.10f).coerceAtMost(0.45f)
+        // 液态按压：按下时整条胶囊朝手指胀大、松开弹簧回弹（iOS 标志性动作）。
+        // 只在 Initial pass 观察 down/up，不消费任何事件，条目 combinedClickable
+        // 与 bottomBarSwipeSelect 横滑照常结算。progress 同时喂给液态玻璃面板
+        // 增强折射/色散（见 liquidGlassPanel 的 pressProgress）。
+        var barPressed by remember { mutableStateOf(false) }
+        val barPressProgress by animateFloatAsState(
+            targetValue = if (barPressed) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+            label = "barPressProgress",
+        )
         val barRow: @Composable () -> Unit = {
           Box {
             Box(
@@ -2428,7 +2447,13 @@ fun FloatingBottomBar(
                     .width(itemWidth * (1f + indicatorStretch))
                     .height(44.dp)
                     .align(Alignment.CenterStart)
-                    .graphicsLayer { scaleY = 1f - indicatorStretch * 0.35f }
+                    .graphicsLayer {
+                        // 滑动拉伸压扁与按压胀大叠加；当前页不在横栏时 alpha 淡出。
+                        scaleX = 1f + 0.06f * barPressProgress
+                        scaleY = (1f - indicatorStretch * 0.35f) *
+                            (1f + 0.10f * barPressProgress)
+                        alpha = indicatorAlpha
+                    }
                     .clip(RoundedCornerShape(50))
                     .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.15f))
                     .border(1.5.dp, MiuixTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(50)),
@@ -2481,12 +2506,26 @@ fun FloatingBottomBar(
                         .height(52.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                  // 内层 Box 与胶囊同尺寸：按压观察与胀大缩放都套它，
+                  // graphicsLayer 不改布局，边距计算不受影响。
+                  Box(
+                    Modifier
+                        .observePress { barPressed = it }
+                        .graphicsLayer {
+                            val scale = 1f + 0.04f * barPressProgress
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                  ) {
                     SystemGlassBackground(
                         cornerRadius = 50.dp,
                         isDark = isDark,
                         label = "bottom_capsule",
                         fallback = if (glassActive) {
-                            Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
+                            Modifier.coolBarGlassPanel(
+                                backdrop, isDark, 50.dp,
+                                pressProgress = barPressProgress,
+                            )
                         } else {
                             Modifier.background(
                                 MiuixTheme.colorScheme.surfaceContainer
@@ -2498,16 +2537,31 @@ fun FloatingBottomBar(
                         onFailure = { systemGlassFailed = true },
                     )
                     Box(Modifier.padding(horizontal = 6.dp)) { barRow() }
+                  }
                 }
             } else {
                 FloatingNavigationBar(
                     horizontalOutSidePadding = (sideMargin / barScale).dp,
                     shadowElevation = 0.dp,
-                    modifier = if (glassActive) {
-                        Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
-                    } else {
-                        Modifier
-                    },
+                    // modifier 落在组件的胶囊 Row 上：按压观察 + 整条胀大，
+                    // 玻璃面随之一起缩放；graphicsLayer 不改布局尺寸。
+                    modifier = Modifier
+                        .observePress { barPressed = it }
+                        .graphicsLayer {
+                            val scale = 1f + 0.04f * barPressProgress
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .then(
+                            if (glassActive) {
+                                Modifier.coolBarGlassPanel(
+                                    backdrop, isDark, 50.dp,
+                                    pressProgress = barPressProgress,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                     color = if (glassActive) {
                         Color.Transparent
                     } else {
@@ -2541,6 +2595,27 @@ fun FloatingBottomBar(
         }
     }
 }
+
+/**
+ * 按压观察（液态按压动画用）：只在 Initial pass 看 down/up/cancel 并回调，
+ * 不消费任何事件——子级 combinedClickable 与 bottomBarSwipeSelect 横滑
+ * 照常结算。多指时等所有手指抬起才报松开；手势取消走 finally 复位。
+ */
+private fun Modifier.observePress(onPressedChange: (Boolean) -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onPressedChange(true)
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.none { it.pressed }) break
+                }
+            } finally {
+                onPressedChange(false)
+            }
+        }
+    }
 
 /**
  * 底栏条目行横滑选择（v1.99）：在 Initial pass 观察手势——普通点按一概不碰（不消费
@@ -2650,8 +2725,10 @@ private fun FloatingTabItem(
     )
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    // 按压胀大（液态感）：旧版收缩 0.90 点按瞬间切页几乎看不见，
+    // 改为朝手指胀到 1.18，松开弹簧回弹。
     val pressScale = animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 1.18f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "tabPressScale",
     )
@@ -2836,17 +2913,30 @@ private fun ExpandCircleButton(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
+    // 按压胀大 1.12 + 液态折射增强，与底栏胶囊同一套液态按压。
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "expandPressProgress",
+    )
     val background = if (glassActive && backdrop != null) {
-        Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
+        Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp, pressProgress = pressProgress)
     } else {
         Modifier.background(colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha), CircleShape)
     }
     Box(
         modifier = modifier
             .size(52.dp)
+            .graphicsLayer {
+                val scale = 1f + 0.12f * pressProgress
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,

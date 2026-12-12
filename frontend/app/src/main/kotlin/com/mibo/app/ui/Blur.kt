@@ -371,11 +371,18 @@ fun hyperGlassMaterial(isDark: Boolean): GlassMaterial {
  * 玻璃不可用（模糊关或无 backdrop）时调用方不要挂这个 modifier，直接画实色。
  */
 @Composable
-fun Modifier.coolBarGlassPanel(backdrop: LayerBackdrop?, isDark: Boolean, cornerRadius: Dp): Modifier {
+fun Modifier.coolBarGlassPanel(
+    backdrop: LayerBackdrop?,
+    isDark: Boolean,
+    cornerRadius: Dp,
+    // 按压进度 0~1（底栏/展开钮传入）：只喂给液态玻璃的折射增强，
+    // Miuix 玻璃与高透分支不读它，行为不变。
+    pressProgress: Float = 0f,
+): Modifier {
     // 液态玻璃开且本页录了 Kyant backdrop 时走折射材质，否则原 Miuix 玻璃。
     val liquidBackdrop = LocalLiquidBackdrop.current
     if (liquidGlassActive(liquidBackdrop)) {
-        return liquidGlassPanel(liquidBackdrop!!, cornerRadius, isDark)
+        return liquidGlassPanel(liquidBackdrop!!, cornerRadius, isDark, pressProgress)
     }
     // 透明度滑杆乘在整层上（graphicsLayer），不能只传给 glassPanel 的 alpha：
     // 那只调染色、模糊层仍不透明，滑杆看不出变化（v2.32 修复）。
