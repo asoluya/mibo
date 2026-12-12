@@ -1372,7 +1372,7 @@ fun GlassTuningScreen(nav: NavState) {
                                             blurRadius = (
                                                 14f * (blurPcts[0] + blurPcts[1] * 2 + blurPcts[2]) /
                                                     400f
-                                                ).coerceIn(0f, 28f),
+                                                ).coerceIn(0f, 28f).dp,
                                         ),
                                         stroke = GlassEdgeStrokes.forTheme(false),
                                         shadow = null,
