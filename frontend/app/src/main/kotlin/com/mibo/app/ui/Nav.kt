@@ -307,6 +307,7 @@ sealed interface Route {
     data object Settings : Route
     data class SettingsDetail(val group: SettingsGroup) : Route
     data object BarPosition : Route
+    data object GlassTuning : Route
     data object AccountRelated : Route
     data object NotifySettings : Route
     data object BlockedAuthors : Route

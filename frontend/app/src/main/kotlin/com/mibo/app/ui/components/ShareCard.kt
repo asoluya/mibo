@@ -157,6 +157,10 @@ private suspend fun fetchImages(context: Context, status: Status): FetchedImages
     return FetchedImages(avatar, picBitmaps, videoCover, bigPic)
 }
 
+/** 硬件位图转软件位图：内存缓存命中时 allowHardware(false) 不生效，软件 Canvas 会拒绝绘制。 */
+private fun Bitmap.toSoftwareBitmap(): Bitmap =
+    if (config == Bitmap.Config.HARDWARE) copy(Bitmap.Config.ARGB_8888, false) ?: this else this
+
 /** 按候选链逐个试（原图档优先，与存图同一口径）；全失败返回 null。 */
 private suspend fun fetchBitmap(context: Context, candidates: List<String>, targetPx: Int): Bitmap? {
     val loader = context.imageLoader
@@ -175,7 +179,7 @@ private suspend fun fetchBitmap(context: Context, candidates: List<String>, targ
             loader.execute(request)
         }.getOrNull()
         if (result is SuccessResult) {
-            (result.image as? BitmapImage)?.bitmap?.let { return it }
+            (result.image as? BitmapImage)?.bitmap?.let { return it.toSoftwareBitmap() }
         }
     }
     return null
@@ -242,7 +246,7 @@ private fun drawImageCropped(
         path.addRoundRect(dst, radius, radius, Path.Direction.CW)
     }
     canvas.clipPath(path)
-    canvas.drawBitmap(bmp, src, dst, imagePaint)
+    canvas.drawBitmap(bmp.toSoftwareBitmap(), src, dst, imagePaint)
     canvas.restore()
 }
 

@@ -365,6 +365,12 @@ private fun LazyListScope.displaySettingsItems(
                 modifier = Modifier.testTag("settings_system_glass_experimental"),
             )
             ArrowPreference(
+                title = "柔光玻璃调节",
+                summary = "系统柔光玻璃 32 项参数与模糊半径，拖动实时生效",
+                onClick = { nav.push(Route.GlassTuning) },
+                modifier = Modifier.testTag("settings_glass_tuning"),
+            )
+            ArrowPreference(
                 title = "底栏调节",
                 summary = "左右 ${App.settings.barOffsetX.toInt()}dp · 上下 ${App.settings.barOffsetY.toInt()}dp · 大小 ${(App.settings.barScale * 100).toInt()}%，点开对着底栏调",
                 onClick = { nav.push(Route.BarPosition) },
@@ -1240,6 +1246,199 @@ fun BarPositionScreen(nav: NavState) {
                     )
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * 柔光玻璃调节页：32 槽滑杆全放 + 三项模糊半径 + 四档预设。
+ * 滑杆语义：0=原厂基参，百分比显示为乘性倍率（+100%=两倍、-100%=归零）；
+ * 直赋槽（基参 0）显示原始值。拖动即写入设置并实时下发底栏/圆钮，
+ * 页内预览胶囊垫在彩色条纹上，通透与边缘高光当场可见。
+ * 非小米（框架方法缺失）整页置灰说明，滑杆不渲染。
+ */
+@Composable
+fun GlassTuningScreen(nav: NavState) {
+    val present = remember { com.mibo.app.ui.SystemGlassProbe.methodsPresent() }
+    val pageColor = pageContainerColor()
+    val topBarHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight)
+    // 本地镜像：预设/恢复默认后整表刷新滑杆位置。
+    var offsets by remember { mutableStateOf(App.settings.systemGlassOffsets.clone()) }
+    var blurPcts by remember {
+        mutableStateOf(
+            intArrayOf(
+                App.settings.systemGlassBgBlurPct,
+                App.settings.systemGlassSmallBlurPct,
+                App.settings.systemGlassBigBlurPct,
+            ),
+        )
+    }
+
+    fun applyPreset(preset: Triple<String, Map<Int, Float>, IntArray>) {
+        App.settings.applySystemGlassPreset(preset.second, preset.third)
+        offsets = App.settings.systemGlassOffsets.clone()
+        blurPcts = preset.third.clone()
+    }
+
+    Box(Modifier.fillMaxSize().background(pageColor)) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp)
+                .padding(top = glassBarContentTop(topBarHeight, 10.dp), bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!present) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(16.dp),
+                    ) {
+                        Text(
+                            text = "当前设备没有小米系统柔光玻璃框架，参数调节不可用，底栏使用内置玻璃材质。",
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            } else {
+                item {
+                    // 预览：彩色条纹 + 文字垫底，玻璃胶囊压在上面看通透与折射。
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF3B82F6), Color(0xFFEC4899),
+                                        Color(0xFFF59E0B), Color(0xFF10B981),
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        Text(
+                            text = "柔光玻璃预览 Preview 1234567890",
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp)
+                                .width(280.dp)
+                                .height(56.dp),
+                        ) {
+                            com.mibo.app.ui.SystemGlassBackground(
+                                cornerRadius = 28.dp,
+                                isDark = false,
+                                label = "glass_tuning_preview",
+                                fallback = Modifier.background(
+                                    MiuixTheme.colorScheme.surfaceContainer,
+                                    RoundedCornerShape(28.dp),
+                                ),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Text(
+                                text = "底栏胶囊",
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                    }
+                }
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            com.mibo.app.ui.SystemGlassProbe.PRESETS.forEach { preset ->
+                                TextButton(
+                                    text = preset.first,
+                                    onClick = { applyPreset(preset) },
+                                    modifier = Modifier.testTag("glass_preset_${preset.first}"),
+                                )
+                            }
+                            TextButton(
+                                text = "恢复默认",
+                                onClick = {
+                                    applyPreset(com.mibo.app.ui.SystemGlassProbe.PRESETS.first())
+                                },
+                                modifier = Modifier.testTag("glass_preset_reset"),
+                            )
+                        }
+                    }
+                }
+                item { SectionTitle("模糊半径", topPadding = 4.dp) }
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        val blurNames = listOf("背景模糊", "玻璃模糊（小）", "玻璃模糊（大）")
+                        blurNames.forEachIndexed { kind, name ->
+                            SliderPreference(
+                                value = blurPcts[kind].toFloat(),
+                                onValueChange = {
+                                    blurPcts = blurPcts.clone().also { a -> a[kind] = it.toInt() }
+                                    App.settings.applySystemGlassBlur(kind, it.toInt())
+                                },
+                                title = name,
+                                summary = "100% 为系统量级，0 关闭",
+                                valueText = "${blurPcts[kind]}%",
+                                valueRange = 0f..200f,
+                                modifier = Modifier.testTag("glass_blur_$kind"),
+                            )
+                        }
+                    }
+                }
+                item { SectionTitle("玻璃参数", topPadding = 4.dp) }
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = CardDefaults.CornerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        com.mibo.app.ui.SystemGlassProbe.SLOTS.forEach { slot ->
+                            val value = offsets[slot.index]
+                            SliderPreference(
+                                value = value,
+                                onValueChange = {
+                                    offsets = offsets.clone().also { a -> a[slot.index] = it }
+                                    App.settings.applySystemGlassOffset(slot.index, it)
+                                },
+                                title = slot.name,
+                                summary = if (slot.direct) "直赋值，0 为原厂" else "0 为原厂基参",
+                                valueText = if (slot.direct) {
+                                    String.format("%.2f", value)
+                                } else {
+                                    "${(value * 10).toInt()}%"
+                                },
+                                valueRange = if (slot.direct) -2f..2f else -20f..20f,
+                                modifier = Modifier.testTag("glass_slot_${slot.index}"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        AppBarSurface(
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+            containerColor = pageColor,
+            scrollFraction = { 0f },
+        ) {
+            SmallTopAppBar(
+                title = "柔光玻璃调节",
+                color = Color.Transparent,
+                navigationIcon = { BackIconButton { nav.pop() } },
+            )
         }
     }
 }

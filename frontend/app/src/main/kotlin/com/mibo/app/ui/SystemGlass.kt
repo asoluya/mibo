@@ -29,7 +29,10 @@ import java.util.WeakHashMap
  * 结果逐方法写入实验数据（system_glass 段）。
  */
 internal object SystemGlassProbe {
-    // 统一基参 float[42]（文档 3.4 槽位表），槽 18 overallAlpha 由透明度滑杆覆写。
+    // 统一基参 float[42]（文档 3.4 槽位表）。基参是通知/锁屏场景的系统值，
+    // 直接下发到浅色底栏是灰色实心块（真机截图定案）：压暗槽 7 把亮背景往
+    // 深灰紫混、背景亮度槽 34 无补偿、整体透明度槽 18 满额。默认偏移（原厂
+    // 预设）就是针对这三点的修正，见 DEFAULT_OFFSETS。
     private val BASE_PARAMS = floatArrayOf(
         0.67f, 0.16f, 0.09f, 0f, 0.24f, 1.4f, -0.02f, 0.30f, 0.6f, 1.0f,
         0.03f, 1f, 1f, 1f, 0.10f, 0.2f, 0.3f, 1f, 1f, 72f,
@@ -37,7 +40,85 @@ internal object SystemGlassProbe {
         0.8f, 1.15f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
     )
 
-    // 文档示例量级：玻璃模糊 small=36 / big=500，背景模糊半径 100。
+
+    /** 一个可调槽：[index] 槽位、[name] 中文名、[direct] 基参为 0 走直赋语义。 */
+    data class GlassSlot(val index: Int, val name: String, val direct: Boolean = false)
+
+    /** 文档 3.4 开放的 32 个滑杆槽（slot_mask 置位项）。 */
+    val SLOTS = listOf(
+        GlassSlot(0, "柔光曲线 1"), GlassSlot(1, "柔光曲线 2"), GlassSlot(2, "柔光曲线 3"),
+        GlassSlot(3, "柔光曲线 4", direct = true), GlassSlot(4, "柔光强度"),
+        GlassSlot(5, "饱和度"), GlassSlot(6, "亮度"), GlassSlot(7, "压暗"),
+        GlassSlot(10, "内部底部"), GlassSlot(14, "透明度"), GlassSlot(15, "内部白色"),
+        GlassSlot(16, "内部混色"), GlassSlot(17, "颜色幂"), GlassSlot(18, "整体透明度"),
+        GlassSlot(19, "形状边缘宽度"), GlassSlot(20, "形状边缘幂"), GlassSlot(21, "边缘厚度"),
+        GlassSlot(22, "形状反射偏移"), GlassSlot(23, "反射亮化"), GlassSlot(24, "反射强度"),
+        GlassSlot(25, "方向光 X"), GlassSlot(26, "方向光 Y"), GlassSlot(27, "方向光 Z"),
+        GlassSlot(28, "方向光强度"), GlassSlot(29, "方向光反向强度"),
+        GlassSlot(30, "方向光角度范围"), GlassSlot(31, "方向光边缘幂"), GlassSlot(32, "折射"),
+        GlassSlot(33, "背景饱和度"), GlassSlot(34, "背景亮度", direct = true),
+        GlassSlot(35, "烧灼", direct = true), GlassSlot(36, "去除阴影", direct = true),
+    )
+
+    /**
+     * 默认偏移 =「原厂」预设（浅色底栏口径）。滑杆语义：非零基参乘性
+     * base*(1+offset/10)，0=基参、+10=两倍、-10=归零；零基参直赋。
+     * - 18 整体透明度 -4 → 0.6：不再实心，透出下层帖子轮廓（再乘透明度滑杆）。
+     * - 7 压暗 -10 → 0：取消亮背景向深灰紫的压暗混合，灰块主因。
+     * - 34 背景亮度 +0.48：借锁屏场景补偿量，透底背景提亮偏白。
+     * - 6 亮度 -15 → +0.01：基参 -0.02 微压暗反转为微提亮。
+     * - 14 透明度 -5 → 0.05、16 内部混色 -3 → 0.21：底色覆盖减半，更通透。
+     * - 15 内部白色 +5 → 0.3、10 内部底部 +10 → 0.06：漂白与底部泛白，偏白不偏灰。
+     * - 23 反射亮化 +3、24 反射强度 +2、28 方向光强度 +2：边缘高光折射出来。
+     * - 5 饱和度 -2 → 1.12、33 背景饱和度 -2 → 1.6：基参过艳，收一点。
+     * - 4 柔光强度 +2、17 颜色幂 -1 → 0.9：柔光略增、整体提亮柔化。
+     */
+    val DEFAULT_OFFSETS: Map<Int, Float> = mapOf(
+        4 to 2f, 5 to -2f, 6 to -15f, 7 to -10f, 10 to 10f, 14 to -5f,
+        15 to 5f, 16 to -3f, 17 to -1f, 18 to -4f, 23 to 3f, 24 to 2f,
+        28 to 2f, 33 to -2f, 34 to 0.48f,
+    )
+
+    /** 预设：名称 → (槽偏移, 背景模糊%, 玻璃小模糊%, 玻璃大模糊%)。 */
+    val PRESETS: List<Triple<String, Map<Int, Float>, IntArray>> = listOf(
+        Triple("原厂", DEFAULT_OFFSETS, intArrayOf(100, 100, 100)),
+        Triple(
+            "克制",
+            mapOf(6 to -10f, 7 to -10f, 14 to -8f, 15 to 2f, 16 to -5f, 18 to -6f, 34 to 0.3f),
+            intArrayOf(80, 80, 80),
+        ),
+        Triple(
+            "通透",
+            mapOf(
+                5 to -4f, 6 to -15f, 7 to -10f, 14 to -10f, 15 to -5f, 16 to -7f,
+                17 to -2f, 18 to -6.5f, 23 to 5f, 24 to 4f, 28 to 4f, 33 to -4f, 34 to 0.2f,
+            ),
+            intArrayOf(60, 60, 60),
+        ),
+        Triple(
+            "浓郁",
+            mapOf(
+                4 to 5f, 5 to 3f, 6 to -15f, 7 to -5f, 10 to 20f, 14 to 5f, 15 to 10f,
+                16 to 2f, 18 to -2f, 21 to 3f, 23 to 6f, 24 to 5f, 28 to 5f, 32 to 3f,
+                33 to 2f, 34 to 0.6f,
+            ),
+            intArrayOf(130, 130, 130),
+        ),
+    )
+
+    /** 按偏移算 42 槽下发值；槽 18 再乘顶/底栏透明度滑杆。 */
+    fun tunedParams(offsets: FloatArray, barAlpha: Float): FloatArray {
+        val out = BASE_PARAMS.clone()
+        for (slot in SLOTS) {
+            val i = slot.index
+            val offset = offsets.getOrElse(i) { 0f }
+            out[i] = if (BASE_PARAMS[i] == 0f) offset else BASE_PARAMS[i] * (1f + offset / 10f)
+        }
+        out[18] = (out[18] * barAlpha).coerceIn(0f, 1f)
+        return out
+    }
+
+    // 文档示例量级：玻璃模糊 small=36 / big=500，背景模糊半径 100（滑杆按百分比缩放）。
     private const val GLASS_BLUR_SMALL = 36
     private const val GLASS_BLUR_BIG = 500
     private const val BACKGROUND_BLUR_RADIUS = 100
@@ -112,20 +193,26 @@ internal object SystemGlassProbe {
      */
     fun apply(view: View, label: String, overallAlpha: Float): Boolean {
         if (view.width <= 0 || view.height <= 0) return true // 等布局出尺寸再下发
-        val signature = "${view.width}x${view.height}@$overallAlpha"
+        val settings = App.settings
+        val params = tunedParams(settings.systemGlassOffsets, overallAlpha)
+        val bgBlur = BACKGROUND_BLUR_RADIUS * settings.systemGlassBgBlurPct / 100
+        val smallBlur = if (settings.systemGlassSmallBlurPct == 0) 0
+            else maxOf(1, GLASS_BLUR_SMALL * settings.systemGlassSmallBlurPct / 100)
+        val bigBlur = if (settings.systemGlassBigBlurPct == 0) 0
+            else maxOf(1, GLASS_BLUR_BIG * settings.systemGlassBigBlurPct / 100)
+        val signature = "${view.width}x${view.height}@$overallAlpha#" +
+            "${params.contentHashCode()}/$bgBlur/$smallBlur/$bigBlur"
         synchronized(appliedSignatures) {
             if (appliedSignatures[view] == signature) return true
         }
-        val params = BASE_PARAMS.clone()
-        params[18] = overallAlpha.coerceIn(0f, 1f)
         val steps: List<Pair<String, Array<Any>>> = listOf(
             "setPassWindowBlurEnabled" to arrayOf<Any>(true),
             "setMiViewBlurMode" to arrayOf<Any>(1),
             "setMiBackgroundBlurMode" to arrayOf<Any>(1),
-            "setMiBackgroundBlurRadius" to arrayOf<Any>(BACKGROUND_BLUR_RADIUS),
+            "setMiBackgroundBlurRadius" to arrayOf<Any>(bgBlur),
             "setMiViewMaterialType" to arrayOf<Any>(1),
             "setMiGlassSdfMaxSize" to arrayOf<Any>(view.width.toFloat(), view.height.toFloat()),
-            "setMiGlassBlurRadius" to arrayOf<Any>(GLASS_BLUR_SMALL, GLASS_BLUR_BIG),
+            "setMiGlassBlurRadius" to arrayOf<Any>(smallBlur, bigBlur),
             "setMiGlass" to arrayOf<Any>(params),
         )
         val lines = mutableListOf<String>()
@@ -180,6 +267,8 @@ internal fun SystemGlassBackground(
         return
     }
     val alpha = App.settings.barGlassAlpha
+    // 读修订号：调节页拖滑杆时底栏/圆钮实时重下发新参数。
+    @Suppress("UNUSED_EXPRESSION") App.settings.systemGlassRevision
     Box(modifier) {
         AndroidView(
             factory = { context ->

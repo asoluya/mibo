@@ -331,6 +331,39 @@ class Settings(context: Context) {
     var systemGlassExperimental by mutableStateOf(sp.getBoolean("system_glass_experimental", true))
         private set
 
+    /**
+     * 系统柔光玻璃 32 槽滑杆偏移（下标=槽位，语义见 SystemGlassProbe.DEFAULT_OFFSETS）。
+     * 首次无存档时用原厂预设默认偏移；[systemGlassRevision] 每次变更 +1，
+     * 底栏玻璃层读它触发实时重下发。
+     */
+    var systemGlassOffsets: FloatArray = run {
+        val arr = FloatArray(42)
+        val raw = sp.getString("system_glass_offsets", null)
+        if (raw == null) {
+            com.mibo.app.ui.SystemGlassProbe.DEFAULT_OFFSETS.forEach { (i, v) -> arr[i] = v }
+        } else {
+            raw.split(",").forEach { part ->
+                val kv = part.split(":")
+                val idx = kv.getOrNull(0)?.toIntOrNull()
+                val v = kv.getOrNull(1)?.toFloatOrNull()
+                if (idx != null && v != null && idx in arr.indices) arr[idx] = v
+            }
+        }
+        arr
+    }
+        private set
+
+    var systemGlassRevision by mutableIntStateOf(0)
+        private set
+
+    /** 模糊半径缩放百分比（0–200，100=文档示例量级）：背景 / 玻璃小 / 玻璃大。 */
+    var systemGlassBgBlurPct by mutableIntStateOf(sp.getInt("system_glass_bg_blur_pct", 100))
+        private set
+    var systemGlassSmallBlurPct by mutableIntStateOf(sp.getInt("system_glass_small_blur_pct", 100))
+        private set
+    var systemGlassBigBlurPct by mutableIntStateOf(sp.getInt("system_glass_big_blur_pct", 100))
+        private set
+
     /** 悬浮底栏整体偏移（dp）：x 正值右移、y 正值下移，范围 -32..32，默认 0（原位置）。 */
     var barOffsetX by mutableFloatStateOf(sp.getFloat("bar_offset_x", 0f))
         private set
@@ -640,6 +673,45 @@ class Settings(context: Context) {
     fun applySystemGlassExperimental(value: Boolean) {
         systemGlassExperimental = value
         sp.edit().putBoolean("system_glass_experimental", value).apply()
+    }
+
+    private fun persistSystemGlass() {
+        val raw = com.mibo.app.ui.SystemGlassProbe.SLOTS.joinToString(",") {
+            "${it.index}:${systemGlassOffsets[it.index]}"
+        }
+        sp.edit()
+            .putString("system_glass_offsets", raw)
+            .putInt("system_glass_bg_blur_pct", systemGlassBgBlurPct)
+            .putInt("system_glass_small_blur_pct", systemGlassSmallBlurPct)
+            .putInt("system_glass_big_blur_pct", systemGlassBigBlurPct)
+            .apply()
+        systemGlassRevision++
+    }
+
+    fun applySystemGlassOffset(slot: Int, value: Float) {
+        if (slot !in systemGlassOffsets.indices) return
+        systemGlassOffsets = systemGlassOffsets.clone().also { it[slot] = value }
+        persistSystemGlass()
+    }
+
+    /** 应用预设（或恢复默认=原厂预设）：整表偏移 + 三项模糊百分比一次写入。 */
+    fun applySystemGlassPreset(offsets: Map<Int, Float>, blurPcts: IntArray) {
+        val arr = FloatArray(42)
+        offsets.forEach { (i, v) -> if (i in arr.indices) arr[i] = v }
+        systemGlassOffsets = arr
+        systemGlassBgBlurPct = blurPcts.getOrElse(0) { 100 }.coerceIn(0, 200)
+        systemGlassSmallBlurPct = blurPcts.getOrElse(1) { 100 }.coerceIn(0, 200)
+        systemGlassBigBlurPct = blurPcts.getOrElse(2) { 100 }.coerceIn(0, 200)
+        persistSystemGlass()
+    }
+
+    fun applySystemGlassBlur(kind: Int, pct: Int) {
+        when (kind) {
+            0 -> systemGlassBgBlurPct = pct.coerceIn(0, 200)
+            1 -> systemGlassSmallBlurPct = pct.coerceIn(0, 200)
+            else -> systemGlassBigBlurPct = pct.coerceIn(0, 200)
+        }
+        persistSystemGlass()
     }
 
     fun applyBarOffsetX(value: Float) {
