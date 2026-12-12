@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -336,13 +337,27 @@ class Repo(private val context: Context, private val store: Store) {
 
     private val visitorLock = Mutex()
 
-    /** 全局本地收藏状态：跨多账号与纯本地模式共用，切号与登出均保留。 */
-    val localFavoriteIds = mutableStateMapOf<String, Boolean>().apply {
-        store.favorites().forEach { put(it.id, true) }
-    }
+    /** 全局本地收藏状态：跨多账号与纯本地模式共用，切号与登出均保留。冷启动异步装载，不压首帧。 */
+    val localFavoriteIds = mutableStateMapOf<String, Boolean>()
+
+    @Volatile
+    private var favoritesLoaded = false
+    private val favoritesRemovedBeforeLoad = mutableSetOf<String>()
 
     var favoritesVersion by mutableIntStateOf(0)
         private set
+
+    init {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+            .launch {
+                val loaded = runCatching { store.favorites() }.getOrDefault(emptyList())
+                synchronized(favoritesRemovedBeforeLoad) {
+                    loaded.forEach { if (it.id !in favoritesRemovedBeforeLoad) localFavoriteIds[it.id] = true }
+                    favoritesLoaded = true
+                }
+                favoritesVersion++
+            }
+    }
 
     val deletedStatusIds = mutableStateMapOf<String, Boolean>()
 
@@ -508,7 +523,12 @@ class Repo(private val context: Context, private val store: Store) {
 
     fun toggleLocalFavorite(status: Status): Boolean {
         val nowFavorited = store.toggleFavorite(status)
-        if (nowFavorited) localFavoriteIds[status.id] = true else localFavoriteIds.remove(status.id)
+        if (nowFavorited) localFavoriteIds[status.id] = true else {
+            localFavoriteIds.remove(status.id)
+            if (!favoritesLoaded) synchronized(favoritesRemovedBeforeLoad) {
+                favoritesRemovedBeforeLoad.add(status.id)
+            }
+        }
         favoritesVersion++
         return nowFavorited
     }

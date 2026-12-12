@@ -7,14 +7,19 @@ import java.io.File
 
 class Store(private val context: Context) {
 
+    /** 已解密文本的内存缓存：重复读不再碰盘，write 同步更新。 */
+    private val textCache = HashMap<String, String?>()
+
     private fun file(name: String) = File(context.filesDir, name)
 
     /** 读文件。`secret` 的文件走 [SecretStore]，没有 `v1:` 前缀的旧明文照读。 */
     private fun readText(name: String, secret: Boolean = false): String? {
+        synchronized(textCache) { if (textCache.containsKey(name)) return textCache[name] }
         val f = file(name)
-        if (!f.exists()) return null
-        val raw = runCatching { f.readText() }.getOrNull() ?: return null
-        return if (secret) SecretStore.open(raw) else raw
+        val raw = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
+        val text = if (raw != null && secret) SecretStore.open(raw) else raw
+        synchronized(textCache) { textCache[name] = text }
+        return text
     }
 
     private fun readObject(name: String, secret: Boolean = false): JSONObject? =
@@ -28,6 +33,7 @@ class Store(private val context: Context) {
     private fun write(name: String, value: Any, secret: Boolean = false) {
         runCatching {
             val text = value.toString()
+            synchronized(textCache) { textCache[name] = text }
             val payload = if (secret) SecretStore.seal(text) else text
             val f = file(name)
             val tmp = File(f.parentFile, "${f.name}.tmp")
@@ -218,6 +224,7 @@ class Store(private val context: Context) {
     }
 
     fun clearSession() {
+        synchronized(textCache) { textCache["session.json"] = null; textCache["validator.json"] = null }
         file("session.json").delete()
         file("validator.json").delete()
     }
@@ -250,6 +257,7 @@ class Store(private val context: Context) {
     }
 
     fun clearVisitorFullCookie() {
+        synchronized(textCache) { textCache["visitor_full.json"] = null }
         file("visitor_full.json").delete()
     }
 

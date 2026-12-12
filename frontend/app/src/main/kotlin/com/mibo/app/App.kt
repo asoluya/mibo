@@ -45,7 +45,11 @@ class MiboApplication : Application() {
         WeiboEmojiBitmaps.attach(this)
         // 表情表先有内置的一整份，这里只是顺手把接口里的新表情补进来；失败就继续用内置表。
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-            .launch { runCatching { App.repo.emotions() } }
+            .launch {
+                // 延迟到首屏 idle 后再补新表情，不与首屏抢连接；面板首开也会主动拉。
+                kotlinx.coroutines.delay(10_000)
+                runCatching { App.repo.emotions() }
+            }
         // 私信附件在 attachment.api.weibo.com 上，不带 cookie 直接 403，
         // 默认加载器拿不到图，气泡就只剩一圈内边距。只给 weibo 域名挂 cookie。
         SingletonImageLoader.setSafe { ctx ->
