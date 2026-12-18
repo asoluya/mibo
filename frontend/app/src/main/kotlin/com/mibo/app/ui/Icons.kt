@@ -633,6 +633,85 @@ object MiboIcons {
         }
     }
 
+    /** 「我」页消息：镂空椭圆气泡带三点（底栏消息图标仍用 Miuix 实心版，不受影响）。 */
+    val MessagesBubbleOutline: ImageVector by lazy {
+        outline("MessagesBubbleOutline") {
+            moveTo(8f, 4f)
+            lineTo(16f, 4f)
+            arcTo(5f, 5f, 0f, false, true, 21f, 9f)
+            lineTo(21f, 12f)
+            arcTo(5f, 5f, 0f, false, true, 16f, 17f)
+            lineTo(12f, 17f)
+            lineTo(7.5f, 20.8f)
+            lineTo(7.5f, 17f)
+            lineTo(8f, 17f)
+            arcTo(5f, 5f, 0f, false, true, 3f, 12f)
+            lineTo(3f, 9f)
+            arcTo(5f, 5f, 0f, false, true, 8f, 4f)
+            close()
+            moveTo(8f, 10.5f)
+            lineTo(8.01f, 10.5f)
+            moveTo(12f, 10.5f)
+            lineTo(12.01f, 10.5f)
+            moveTo(16f, 10.5f)
+            lineTo(16.01f, 10.5f)
+        }
+    }
+
+    /** 「我」页打赏：镂空大拇指（与实心 PraiseThumb 同字形，只描边不填充）。 */
+    val PraiseThumbOutline: ImageVector by lazy {
+        outline("PraiseThumbOutline") {
+            moveTo(4.0f, 11.2f)
+            curveTo(4.0f, 10.4f, 4.6f, 9.8f, 5.4f, 9.8f)
+            horizontalLineTo(7.6f)
+            verticalLineTo(20.0f)
+            horizontalLineTo(5.4f)
+            curveTo(4.6f, 20.0f, 4.0f, 19.4f, 4.0f, 18.6f)
+            close()
+            moveTo(7.6f, 10.6f)
+            lineTo(11.3f, 4.4f)
+            curveTo(11.7f, 3.7f, 12.6f, 3.5f, 13.3f, 3.9f)
+            curveTo(13.9f, 4.3f, 14.2f, 5.0f, 14.0f, 5.7f)
+            lineTo(13.1f, 9.2f)
+            horizontalLineTo(18.1f)
+            curveTo(19.5f, 9.2f, 20.5f, 10.4f, 20.2f, 11.8f)
+            lineTo(18.9f, 18.0f)
+            curveTo(18.6f, 19.2f, 17.6f, 20.0f, 16.4f, 20.0f)
+            horizontalLineTo(7.6f)
+        }
+    }
+
+    /** 「我」页历史：镂空时钟（圆圈加指针，底栏历史图标仍用 Miuix 实心版，不受影响）。 */
+    val HistoryClockOutline: ImageVector by lazy {
+        outline("HistoryClockOutline") {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, false, true, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, false, true, 12f, 3.5f)
+            close()
+            moveTo(12f, 7.5f)
+            lineTo(12f, 12f)
+            lineTo(15.5f, 14f)
+        }
+    }
+
+    /** 「我」页浏览设置：镂空房子（屋顶加墙体加拱门）。 */
+    val HomeOutline: ImageVector by lazy {
+        outline("HomeOutline") {
+            moveTo(3.5f, 11f)
+            lineTo(12f, 3.5f)
+            lineTo(20.5f, 11f)
+            moveTo(5.5f, 9.5f)
+            lineTo(5.5f, 20.5f)
+            lineTo(18.5f, 20.5f)
+            lineTo(18.5f, 9.5f)
+            moveTo(9.5f, 20.5f)
+            lineTo(9.5f, 15.5f)
+            curveTo(9.5f, 14.1f, 10.6f, 13f, 12f, 13f)
+            curveTo(13.4f, 13f, 14.5f, 14.1f, 14.5f, 15.5f)
+            lineTo(14.5f, 20.5f)
+        }
+    }
+
     /** 发出的评论：纸张与正在书写的笔（纯线性）。 */
     val WriteComment: ImageVector get() = MiuixIcons.Create
 

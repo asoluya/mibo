@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Create
 import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Tune
 
@@ -32,8 +31,8 @@ internal object MeIcons {
     /** 草稿箱：编辑。 */
     val Drafts: ImageVector get() = MiuixIcons.Create
 
-    /** 浏览历史：时钟。 */
-    val History: ImageVector get() = MiboIcons.History
+    /** 浏览历史：镂空时钟。 */
+    val History: ImageVector get() = MiboIcons.HistoryClockOutline
 
     /** 我的超话：井号。 */
     val Topic: ImageVector get() = MiboIcons.Topic
@@ -42,8 +41,8 @@ internal object MeIcons {
     /** 显示与外观设置：滑杆调节。 */
     val DisplaySettings: ImageVector get() = MiuixIcons.Tune
 
-    /** 信息流设置：首页。 */
-    val FeedSettings: ImageVector get() = MiuixIcons.Home
+    /** 信息流设置：镂空房子。 */
+    val FeedSettings: ImageVector get() = MiboIcons.HomeOutline
 
     /** 其他设置：齿轮。 */
     val OtherSettings: ImageVector get() = MiuixIcons.Settings
