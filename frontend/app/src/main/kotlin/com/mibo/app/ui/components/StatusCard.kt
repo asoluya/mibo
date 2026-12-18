@@ -1299,8 +1299,13 @@ internal fun formatVideoDuration(seconds: Int): String {
 
 @Composable
 private fun VideoDurationBadge(seconds: Int, modifier: Modifier = Modifier) {
+    VideoMetaBadge(formatVideoDuration(seconds), modifier)
+}
+
+@Composable
+private fun VideoMetaBadge(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = formatVideoDuration(seconds),
+        text = text,
         color = Color.White,
         fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
@@ -1435,15 +1440,21 @@ fun VideoCard(video: VideoInfo, compact: Boolean, onVideo: (VideoInfo) -> Unit) 
                 )
             }
         }
+        // 单视频大卡右下角标：播放量与时长合并（如「5万次播放 · 1:23」），
+        // 哪项没字段就不显哪项，两项都没有不显角标。直播不显播放量。
+        val metaBadge = listOf(
+            if (video.isLive) "" else video.playCountLabel,
+            if (video.durationSec > 0) formatVideoDuration(video.durationSec) else "",
+        ).filter { it.isNotBlank() }.joinToString(" · ")
         if (video.title.isNotBlank()) {
             Text(
                 text = video.title,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    // 右下角有时长角标时标题让出位置，长标题截断也不压角标。
+                    // 右下角有角标时标题让出位置（按角标文案长度估宽），长标题截断也不压角标。
                     .padding(
                         start = 12.dp,
-                        end = if (video.durationSec > 0) 72.dp else 12.dp,
+                        end = if (metaBadge.isBlank()) 12.dp else (28 + metaBadge.length * 7).dp,
                         top = 8.dp,
                         bottom = 8.dp,
                     ),
@@ -1452,11 +1463,9 @@ fun VideoCard(video: VideoInfo, compact: Boolean, onVideo: (VideoInfo) -> Unit) 
                 maxLines = 1,
             )
         }
-        // 单视频大卡时长外显：与混排缩略图同款角标，右下角。
-        // 直播 durationSec 解析层已置 0，不会与左上「直播」标打架。
-        if (video.durationSec > 0) {
-            VideoDurationBadge(
-                seconds = video.durationSec,
+        if (metaBadge.isNotBlank()) {
+            VideoMetaBadge(
+                text = metaBadge,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(horizontal = 10.dp, vertical = 8.dp),

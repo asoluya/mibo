@@ -246,6 +246,8 @@ data class Pic(
     val videoAltUrl: String = "",
     /** 视频时长（秒），> 0 时在混排缩略图右下角显示时长角标。 */
     val durationSec: Int = 0,
+    /** 视频播放量文案（如「5万次播放」），混排仅一条视频转单视频大卡时带过去外显；无字段为空。 */
+    val videoPlayCountLabel: String = "",
     /** 为 true 时看图页与保存直接沿用原始卡片/签名地址，不再把路径段改写成 `/large/`。 */
     val preserveUrl: Boolean = false,
     /** 接口标记为 GIF（type=gif 或地址 .gif）：列表/详情应直接播动图。 */
@@ -364,6 +366,7 @@ private fun picOf(p: JSONObject): Pic? {
                     cover = url,
                     url = normalized,
                     durationSec = videoDurationSec(p, p.optJSONObject("media_info")),
+                    playCountLabel = videoPlayCountLabel(p, p.optJSONObject("media_info")),
                 )
             } else {
                 null
@@ -415,6 +418,7 @@ private fun picOf(p: JSONObject): Pic? {
         videoOid = videoInfo?.oid.orEmpty(),
         videoAltUrl = videoInfo?.altUrl.orEmpty(),
         durationSec = videoInfo?.durationSec ?: 0,
+        videoPlayCountLabel = videoInfo?.playCountLabel.orEmpty(),
         isGif = isGifPic,
         gifVideo = gifVideoUrl,
     )
@@ -472,6 +476,7 @@ private fun videoGridPicOf(data: JSONObject): Pic? {
         videoOid = info.oid,
         videoAltUrl = info.altUrl,
         durationSec = info.durationSec,
+        videoPlayCountLabel = info.playCountLabel,
     )
 }
 
@@ -674,7 +679,42 @@ internal fun extractVideoInfo(page: JSONObject, fallbackPics: List<Pic> = emptyL
         isLive = livePage && !liveIsReplay,
         altUrl = altUrl,
         oid = page.str("object_id"),
+        // 直播不显播放量（与「直播」标冲突，在线人数是另一回事）；回放照常。
+        playCountLabel = if (livePage && !liveIsReplay) "" else videoPlayCountLabel(page, media),
     )
+}
+
+/**
+ * 视频播放量文案：接口 `page_info.play_count` 是显示型字符串（如「5 万次播放」），
+ * 原样保留服务端文案只去空格，不反解数字（5万≠50000，反解丢精度）。
+ * 少数通道可能给纯数字/数字串，按万/亿压缩后补「次播放」。
+ * 无字段、为 0 或认不出返回空串，界面不显、不硬补请求。
+ */
+internal fun videoPlayCountLabel(page: JSONObject, media: JSONObject?): String {
+    val raw = listOf(page.opt("play_count"), media?.opt("play_count"))
+        .firstOrNull { it != null && it != JSONObject.NULL } ?: return ""
+    if (raw is Number) return formatPlayCount(raw.toDouble())
+    val text = raw.toString().trim().replace(" ", "").replace("\u00A0", "")
+    if (text.isBlank() || text.length > 16 || text.contains("http") || text.contains('{')) return ""
+    text.replace(",", "").toDoubleOrNull()?.let { return formatPlayCount(it) }
+    val core = text.removeSuffix("次播放").removeSuffix("播放").removeSuffix("次")
+    if (core.isBlank() || core == "0") return ""
+    // 只认带数字的文案（如「5万」「1.2亿」），纯文字不猜。
+    if (core.none { it.isDigit() }) return ""
+    return core + "次播放"
+}
+
+private fun formatPlayCount(value: Double): String {
+    if (!value.isFinite() || value <= 0.0) return ""
+    fun trim(v: Double): String {
+        val one = (v * 10).roundToInt() / 10.0
+        return if (one % 1.0 == 0.0) one.toInt().toString() else one.toString()
+    }
+    return when {
+        value >= 100_000_000 -> trim(value / 100_000_000) + "亿次播放"
+        value >= 10_000 -> trim(value / 10_000) + "万次播放"
+        else -> value.roundToInt().toString() + "次播放"
+    }
 }
 
 internal fun videoDurationSec(page: JSONObject, media: JSONObject?): Int {
@@ -723,6 +763,8 @@ data class VideoInfo(
     val altUrl: String = "",
     /** 视频对象 id（如 1034:…），播放页据此去 playinfo 接口升档（1080P/2K/4K）；无则为空。 */
     val oid: String = "",
+    /** 播放量文案（如「5万次播放」），单视频大卡右下角标与时长合并外显；无字段为空不显。 */
+    val playCountLabel: String = "",
 )
 
 data class BigPicInfo(
@@ -981,6 +1023,7 @@ data class Status(
                         cover = only.large.ifBlank { only.thumb },
                         url = only.videoUrl,
                         durationSec = only.durationSec,
+                        playCountLabel = only.videoPlayCountLabel,
                     )
                     pics = emptyList()
                 }
@@ -1007,6 +1050,11 @@ data class Status(
                             videoDurationSec(page, page.optJSONObject("media_info"))
                         },
                         isLive = isLiveTarget,
+                        playCountLabel = if (isLiveTarget) {
+                            ""
+                        } else {
+                            videoPlayCountLabel(page, page.optJSONObject("media_info"))
+                        },
                     )
                 }
             }
