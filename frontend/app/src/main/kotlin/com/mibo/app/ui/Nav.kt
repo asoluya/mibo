@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 val ExpandEasing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 const val RouteSlideMillis = 320
@@ -60,6 +61,15 @@ internal const val ImageExitLandedProgress = 0.04f
  * 在推入式转场上的复发）；到落位线即停弹簧、提前移除，输入解锁与残尾解耦。
  */
 internal const val SlideExitLandedProgress = 0.02f
+
+/**
+ * 推入页退场兜底时限：正常弹簧到落位线远快于此。退场动画若被外力取消或停滞
+ * （如视频播完自动 pop 正撞上预测返回手势，手势的 snapTo 把 animateTo 顶掉、
+ * progress 停在落位线之上），落位 watcher 会永远等下去，entry 永不移除——
+ * 画面停在右侧一条细长残影、下层列表被退场层压住无法操作，只能强退（Issue #9）。
+ * 到时限即停动画强制移除，输入解锁不依赖动画善终。
+ */
+internal const val SlideExitTimeoutMillis = 1_000L
 
 /**
  * The viewer's own growth out of a thumbnail and back into it. Both ways run at the same rate:
@@ -315,6 +325,9 @@ class NavState {
             entry.previewGeneration++
             entry.previewReturnJob?.cancel()
             entry.previewReturnJob = null
+            // pop 已提交退场，预测返回预览就此作废：手势后续事件不再驱动 progress
+            // （Root 的 collect 里另有 exiting 守卫，双保险防 snapTo 顶掉退场动画）。
+            entry.previewing = false
         }
         navigationVersion++
         if (entry === paneEntry) {
@@ -385,65 +398,71 @@ class NavState {
         }
         scope.launch {
             val hasFlingOffset = entry.offset.value != Offset.Zero || initialVelocity != Offset.Zero
-            coroutineScope {
-                if (entry.growsFromImage) {
-                    launch {
-                        entry.progress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = ExpandRevealSpring,
-                            initialVelocity = initialProgressVelocity,
-                        )
-                    }
-                    launch {
-                        withFrameNanos { }
-                        while (entry.progress.value > ImageExitLandedProgress) {
-                            withFrameNanos { }
+            // 兜底时限（见 SlideExitTimeoutMillis）：动画被取消/停滞时 watcher 永等，
+            // 超时取消整组动画走强制移除，绝不把退场层留在栈顶压住下层。
+            withTimeoutOrNull(SlideExitTimeoutMillis) {
+                coroutineScope {
+                    if (entry.growsFromImage) {
+                        launch {
+                            entry.progress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = ExpandRevealSpring,
+                                initialVelocity = initialProgressVelocity,
+                            )
                         }
-                        entry.progress.stop()
-                        entry.offset.stop()
-                    }
-                } else {
-                    launch {
-                        entry.progress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = RouteSlideSpring,
-                            initialVelocity = initialProgressVelocity,
-                        )
-                    }
-                    // 落位即放行（同图片页 watcher）：progress 到落位线就停掉
-                    // progress 与 offset 两条动画，coroutineScope 随即退出、
-                    // entry 提前移除，返回后第一次滑动不再被退场层吞掉。
-                    launch {
-                        withFrameNanos { }
-                        while (entry.progress.value > SlideExitLandedProgress) {
+                        launch {
                             withFrameNanos { }
+                            while (entry.progress.value > ImageExitLandedProgress) {
+                                withFrameNanos { }
+                            }
+                            entry.progress.stop()
+                            entry.offset.stop()
                         }
-                        entry.progress.stop()
-                        entry.offset.stop()
+                    } else {
+                        launch {
+                            entry.progress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = RouteSlideSpring,
+                                initialVelocity = initialProgressVelocity,
+                            )
+                        }
+                        // 落位即放行（同图片页 watcher）：progress 到落位线就停掉
+                        // progress 与 offset 两条动画，coroutineScope 随即退出、
+                        // entry 提前移除，返回后第一次滑动不再被退场层吞掉。
+                        launch {
+                            withFrameNanos { }
+                            while (entry.progress.value > SlideExitLandedProgress) {
+                                withFrameNanos { }
+                            }
+                            entry.progress.stop()
+                            entry.offset.stop()
+                        }
                     }
-                }
-                if (hasFlingOffset) {
-                    launch {
-                        if (entry.growsFromImage && !entry.hasReturnTarget) {
-                            val flingRemaining = entry.progress.value.coerceIn(0f, 1f)
-                            val flingMillis = maxOf(
-                                (ImageZoomMillis * flingRemaining).toInt().coerceAtLeast(1),
-                                MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS,
-                            )
-                            entry.offset.animateTo(
-                                targetValue = entry.offset.value + initialVelocity * 0.14f,
-                                animationSpec = MiboPredictiveBackMotion.flingDecaySpec(flingMillis),
-                            )
-                        } else {
-                            entry.offset.animateTo(
-                                targetValue = Offset.Zero,
-                                animationSpec = MiboPredictiveBackMotion.flingReturnSpringSpec(),
-                                initialVelocity = initialVelocity,
-                            )
+                    if (hasFlingOffset) {
+                        launch {
+                            if (entry.growsFromImage && !entry.hasReturnTarget) {
+                                val flingRemaining = entry.progress.value.coerceIn(0f, 1f)
+                                val flingMillis = maxOf(
+                                    (ImageZoomMillis * flingRemaining).toInt().coerceAtLeast(1),
+                                    MiboPredictiveBackMotion.MIN_IMAGE_FLING_EXIT_MILLIS,
+                                )
+                                entry.offset.animateTo(
+                                    targetValue = entry.offset.value + initialVelocity * 0.14f,
+                                    animationSpec = MiboPredictiveBackMotion.flingDecaySpec(flingMillis),
+                                )
+                            } else {
+                                entry.offset.animateTo(
+                                    targetValue = Offset.Zero,
+                                    animationSpec = MiboPredictiveBackMotion.flingReturnSpringSpec(),
+                                    initialVelocity = initialVelocity,
+                                )
+                            }
                         }
                     }
                 }
             }
+            entry.progress.stop()
+            entry.offset.stop()
             stack.remove(entry)
         }
     }

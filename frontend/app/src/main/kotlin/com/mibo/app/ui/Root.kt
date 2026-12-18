@@ -642,6 +642,10 @@ fun MiboPredictiveBackHandler(nav: NavState) {
         entry.previewing = true
         try {
             events.collect { event ->
+                // 退场已被别处提交（如视频播完自动 pop 正撞上手势）：手势就此失效，
+                // 不再 snapTo 驱动 progress——snapTo 会取消 pop 的退场 animateTo，
+                // progress 停在落位线之上、entry 永不移除，残影压住列表（Issue #9）。
+                if (entry.exiting) return@collect
                 val value = startProgress * (1f - event.progress.coerceIn(0f, 1f))
                 if (value < startProgress - 0.02f) moved = true
                 lastProgress = value
