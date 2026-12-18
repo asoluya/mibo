@@ -505,7 +505,11 @@ internal fun isLivePageInfo(page: JSONObject): Boolean {
     return urlCandidates.any { it.isNotBlank() && com.mibo.app.ui.isWeiboLiveLink(it) }
 }
 
-internal fun extractVideoInfo(page: JSONObject, fallbackPics: List<Pic> = emptyList()): VideoInfo? {
+internal fun extractVideoInfo(
+    page: JSONObject,
+    fallbackPics: List<Pic> = emptyList(),
+    statusExt: String = "",
+): VideoInfo? {
     val media = page.optJSONObject("media_info")
     val urlsObj = page.optJSONObject("urls")
     val livePage = isLivePageInfo(page)
@@ -668,7 +672,14 @@ internal fun extractVideoInfo(page: JSONObject, fallbackPics: List<Pic> = emptyL
                 .put("urls_keys", urlsObj?.keys()?.asSequence()?.joinToString(",").orEmpty())
                 .put("playback", playbackDump.toString())
                 .put("nowm", noWatermarkUrl)
-                .put("direct", directUrl),
+                .put("direct", directUrl)
+                // 播放量探针（2026-12-18 推荐流 #498 无播放次数）：只记键名与计数类候选值，
+                // 核对客户端热流通道到底把播放量放在哪一层、叫什么名。
+                .put("page_keys", page.keys().asSequence().joinToString(","))
+                .put("media_keys", media?.keys()?.asSequence()?.joinToString(",").orEmpty())
+                .put("play_candidates", playCountCandidatesDump(page, media))
+                .put("obj_ext", statusExt)
+                .put("play_label", videoPlayCountLabel(page, media, statusExt)),
         )
     }
     return VideoInfo(
@@ -680,28 +691,86 @@ internal fun extractVideoInfo(page: JSONObject, fallbackPics: List<Pic> = emptyL
         altUrl = altUrl,
         oid = page.str("object_id"),
         // 直播不显播放量（与「直播」标冲突，在线人数是另一回事）；回放照常。
-        playCountLabel = if (livePage && !liveIsReplay) "" else videoPlayCountLabel(page, media),
+        playCountLabel = if (livePage && !liveIsReplay) "" else videoPlayCountLabel(page, media, statusExt),
     )
 }
 
 /**
- * 视频播放量文案：接口 `page_info.play_count` 是显示型字符串（如「5 万次播放」），
- * 原样保留服务端文案只去空格，不反解数字（5万≠50000，反解丢精度）。
- * 少数通道可能给纯数字/数字串，按万/亿压缩后补「次播放」。
- * 无字段、为 0 或认不出返回空串，界面不显、不硬补请求。
+ * 视频播放量文案：各通道字段名不统一，逐层兜底——
+ * m 通道 `page_info.play_count` 是显示型字符串（如「5 万次播放」），原样保留只去空格，
+ * 不反解数字（5万≠50000，反解丢精度）；客户端/桌面通道常不带 play_count，
+ * 播放量在 `media_info.online_users_number`/`online_users`（yt-dlp 与多家接口文档
+ * 均按累计观看数读，非直播在线人数；直播在调用处已置空）；
+ * 状态层 `obj_ext` 形如「1万次观看」是最后一路（只认带播放/观看字样的）。
+ * 纯数字/数字串按万/亿压缩后补「次播放」。无字段、为 0 或认不出返回空串，不硬补请求。
  */
-internal fun videoPlayCountLabel(page: JSONObject, media: JSONObject?): String {
-    val raw = listOf(page.opt("play_count"), media?.opt("play_count"))
-        .firstOrNull { it != null && it != JSONObject.NULL } ?: return ""
+private val playCountKeys = listOf(
+    "play_count", "playCount", "video_play_count", "total_play_count",
+    "play_num", "view_count", "video_view_count", "watch_count", "watch_num",
+    "online_users_number", "online_users",
+)
+
+internal fun videoPlayCountLabel(
+    page: JSONObject,
+    media: JSONObject?,
+    statusExt: String = "",
+): String {
+    val layers = listOfNotNull(
+        page,
+        media,
+        page.optJSONObject("card_info"),
+        page.optJSONArray("cards")?.optJSONObject(0),
+        media?.optJSONObject("video_info"),
+    )
+    for (layer in layers) {
+        for (key in playCountKeys) {
+            val label = playCountLabelOf(layer.opt(key))
+            if (label.isNotBlank()) return label
+        }
+    }
+    // obj_ext 也可能是别的扩展文案，只认明确带播放/观看的。
+    if (statusExt.contains("播放") || statusExt.contains("观看")) {
+        return playCountLabelOf(statusExt)
+    }
+    return ""
+}
+
+private fun playCountLabelOf(raw: Any?): String {
+    if (raw == null || raw == JSONObject.NULL) return ""
     if (raw is Number) return formatPlayCount(raw.toDouble())
-    val text = raw.toString().trim().replace(" ", "").replace("\u00A0", "")
+    if (raw !is String) return ""
+    val text = raw.trim().replace(" ", "").replace("\u00A0", "")
     if (text.isBlank() || text.length > 16 || text.contains("http") || text.contains('{')) return ""
     text.replace(",", "").toDoubleOrNull()?.let { return formatPlayCount(it) }
-    val core = text.removeSuffix("次播放").removeSuffix("播放").removeSuffix("次")
+    val core = text
+        .removeSuffix("次播放").removeSuffix("次观看")
+        .removeSuffix("播放").removeSuffix("观看")
+        .removeSuffix("次")
     if (core.isBlank() || core == "0") return ""
     // 只认带数字的文案（如「5万」「1.2亿」），纯文字不猜。
     if (core.none { it.isDigit() }) return ""
     return core + "次播放"
+}
+
+/** 探针用：把各层计数类候选字段原值拼一行，核对播放量到底在哪层。 */
+private fun playCountCandidatesDump(page: JSONObject, media: JSONObject?): String {
+    val layers = listOf(
+        "page" to page,
+        "media" to media,
+        "card_info" to page.optJSONObject("card_info"),
+        "cards0" to page.optJSONArray("cards")?.optJSONObject(0),
+    )
+    return layers.joinToString(";") { (name, layer) ->
+        if (layer == null) {
+            "$name=-"
+        } else {
+            val hits = playCountKeys.mapNotNull { key ->
+                val v = layer.opt(key)
+                if (v == null || v == JSONObject.NULL) null else "$key=$v"
+            }
+            "$name[${hits.joinToString(",")}]"
+        }
+    }
 }
 
 private fun formatPlayCount(value: Double): String {
@@ -1023,14 +1092,19 @@ data class Status(
                         cover = only.large.ifBlank { only.thumb },
                         url = only.videoUrl,
                         durationSec = only.durationSec,
-                        playCountLabel = only.videoPlayCountLabel,
+                        playCountLabel = only.videoPlayCountLabel.ifBlank {
+                            // 混排单视频的播放量可能只在状态层 obj_ext。
+                            o.optJSONObject("page_info")?.let {
+                                videoPlayCountLabel(it, it.optJSONObject("media_info"), o.str("obj_ext"))
+                            }.orEmpty()
+                        },
                     )
                     pics = emptyList()
                 }
             } else if (page != null && (page.str("type") == "video" || page.str("object_type") == "video" || isLivePageInfo(page))) {
                 // m.weibo.cn 把视频标成 type=video；weibo.com 网页版（关注分组那条流）给的是
                 // type=11 + object_type=video，只认 type 会把视频当成纯文字。
-                video = extractVideoInfo(page, pics)
+                video = extractVideoInfo(page, pics, o.str("obj_ext"))
             } else if (page != null && pics.isEmpty()) {
                 val pageUrlRaw = page.str("page_url")
                     .ifBlank { page.optJSONObject("page_pic")?.str("scheme").orEmpty() }
@@ -1053,7 +1127,7 @@ data class Status(
                         playCountLabel = if (isLiveTarget) {
                             ""
                         } else {
-                            videoPlayCountLabel(page, page.optJSONObject("media_info"))
+                            videoPlayCountLabel(page, page.optJSONObject("media_info"), o.str("obj_ext"))
                         },
                     )
                 }

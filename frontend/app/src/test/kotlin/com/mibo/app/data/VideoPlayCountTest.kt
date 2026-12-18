@@ -27,6 +27,27 @@ class VideoPlayCountTest {
     }
 
     @Test
+    fun readsOnlineUsersNumberFallback() {
+        // 客户端/桌面通道常不带 play_count，累计观看数在 media_info.online_users_number。
+        val page = JSONObject("""{"media_info":{"online_users_number":1704709}}""")
+        assertEquals(
+            "170.5万次播放",
+            videoPlayCountLabel(page, page.optJSONObject("media_info")),
+        )
+        val labelPage = JSONObject("""{"media_info":{"online_users":"13.8万"}}""")
+        assertEquals(
+            "13.8万次播放",
+            videoPlayCountLabel(labelPage, labelPage.optJSONObject("media_info")),
+        )
+    }
+
+    @Test
+    fun readsStatusObjExtFallback() {
+        assertEquals("1万次播放", videoPlayCountLabel(JSONObject("{}"), null, "1万次观看"))
+        assertEquals("", videoPlayCountLabel(JSONObject("{}"), null, "热门"))
+    }
+
+    @Test
     fun missingOrGarbageIsBlank() {
         assertEquals("", videoPlayCountLabel(JSONObject("{}"), null))
         assertEquals("", videoPlayCountLabel(JSONObject("""{"play_count":0}"""), null))
