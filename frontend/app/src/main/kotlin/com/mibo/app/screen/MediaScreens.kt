@@ -218,6 +218,7 @@ import com.mibo.app.ui.ThumbBounds
 import com.mibo.app.ui.unwrapWeiboLink
 import com.mibo.app.ui.components.AvatarCropDialog
 import com.mibo.app.ui.components.MiboRefreshSpinner
+import com.mibo.app.ui.components.MiboUnreadRed
 import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.SaveHud
 import com.mibo.app.ui.components.SaveImageItem
@@ -3866,7 +3867,7 @@ private fun DirectVideoPlayer(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFFF3B30)),
+                                .background(MiboUnreadRed),
                         )
                         Text("直播", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }

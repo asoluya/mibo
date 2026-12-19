@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -2496,7 +2497,7 @@ fun FloatingBottomBar(
             if (selectedPos >= 0 && !dragging) {
                 indicatorPos.animateTo(
                     selectedPos.toFloat(),
-                    spring(dampingRatio = 0.72f, stiffness = 300f),
+                    spring(dampingRatio = 0.84f, stiffness = 240f) // MP AnimatedBackground 参数,
                 )
             }
         }
@@ -2533,7 +2534,7 @@ fun FloatingBottomBar(
             if (pos >= 0 && abs(indicatorPos.value - pos.toFloat()) > 0.01f) {
                 indicatorPos.animateTo(
                     pos.toFloat(),
-                    spring(dampingRatio = 0.72f, stiffness = 300f),
+                    spring(dampingRatio = 0.84f, stiffness = 240f) // MP AnimatedBackground 参数,
                 )
             }
         }
@@ -2609,7 +2610,7 @@ fun FloatingBottomBar(
                             settleJob.value = barScope.launch {
                                 indicatorPos.animateTo(
                                     settlePos.toFloat(),
-                                    spring(dampingRatio = 0.72f, stiffness = 300f),
+                                    spring(dampingRatio = 0.84f, stiffness = 240f) // MP AnimatedBackground 参数,
                                 )
                             }
                         }
@@ -2956,16 +2957,19 @@ private fun FloatingTabItem(
  */
 @Composable
 private fun UnreadCountBadge(count: Int, modifier: Modifier = Modifier) {
+    // SlidingNumber 弹簧 ζ0.98/933：数字滚动而非跳变；11sp 守 apple-design 小字下限。
+    val shown by animateIntAsState(count, spring(dampingRatio = 0.98f, stiffness = 933f), label = "unreadCount")
     Box(
         modifier
+            .semantics { contentDescription = "未读 $count 条" }
             .background(MiuixTheme.colorScheme.error, RoundedCornerShape(50))
             .padding(horizontal = 4.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (count > 99) "+99" else "+$count",
+            text = if (shown > 99) "+99" else "+$shown",
             color = Color.White,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
         )
     }

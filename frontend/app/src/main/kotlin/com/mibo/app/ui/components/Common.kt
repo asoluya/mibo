@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -267,10 +268,27 @@ fun MiboRefreshSpinner(
     }
 }
 
+// apple-design 红色 token：未读/危险同色一义，品牌/VIP 红另行（MemberVipRed 等）。
+val MiboUnreadRed = Color(0xFFFF3B30)
+
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-        MiboRefreshSpinner()
+    // ui-motion-params: shimmer 骨架（1.8s 一扫）替代纯转圈，克制且预告版式。
+    val scheme = MiuixTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "mibo_shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -1f, targetValue = 2f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        label = "mibo_shimmer_shift",
+    )
+    val brush = Brush.horizontalGradient(
+        colors = listOf(scheme.surfaceContainer, scheme.surfaceContainer.copy(alpha = 0.35f), scheme.surfaceContainer),
+        startX = shift * 600f - 600f, endX = shift * 600f,
+    )
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(3) { i ->
+            Box(Modifier.fillMaxWidth(if (i == 2) 0.62f else 1f).height(72.dp).clip(RoundedCornerShape(16.dp)).background(brush))
+        }
     }
 }
 

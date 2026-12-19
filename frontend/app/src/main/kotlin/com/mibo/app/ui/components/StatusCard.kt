@@ -1430,7 +1430,7 @@ fun VideoCard(video: VideoInfo, compact: Boolean, onVideo: (VideoInfo) -> Unit) 
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFFF3B30)),
+                        .background(MiboUnreadRed),
                 )
                 Text(
                     text = "直播",

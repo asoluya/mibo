@@ -53,6 +53,7 @@ import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.MiboUnreadRed
 import com.mibo.app.ui.components.navBottomPadding
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -310,7 +311,7 @@ private fun NotificationEntryRow(onClick: () -> Unit) {
                 Modifier
                     .size(8.dp)
                     // 未读点固定红色，不随强调色变化
-                    .background(Color(0xFFFF3B30), CircleShape),
+                    .background(MiboUnreadRed, CircleShape),
             )
         }
     }
@@ -365,7 +366,7 @@ private fun MessageRow(
                 Modifier
                     .size(8.dp)
                     // 未读点固定红色，不随强调色变化
-                    .background(Color(0xFFFF3B30), CircleShape),
+                    .background(MiboUnreadRed, CircleShape),
             )
         }
     }
