@@ -1018,6 +1018,22 @@ class Settings(context: Context) {
         return superTopicCheckinDay(containerId) == today
     }
 
+    /** 自动签到最近一次自动触发的当地日期：每天首次打开话题 / 超话页才自动跑一遍。 */
+    fun superTopicAutoCheckinDay(): String =
+        sp.getString("st_auto_checkin_day", "").orEmpty()
+
+    fun markSuperTopicAutoCheckinToday() {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        sp.edit().putString("st_auto_checkin_day", today).apply()
+    }
+
+    fun isSuperTopicAutoCheckinDoneToday(): Boolean {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        return superTopicAutoCheckinDay() == today
+    }
+
     /** 账号级安全验证最近一次过完的当地日期：签到每日首撞验证时，弹窗文案靠它判断是不是「今日首次」。 */
     fun captchaSolvedDay(): String =
         sp.getString("captcha_solved_day", "").orEmpty()

@@ -241,21 +241,34 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                                 item(key = "header") {
                                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                         (store.info ?: headerInfo)?.let { info ->
-                                            Row {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Avatar(info.avatar, 56.dp)
                                                 Spacer(Modifier.width(12.dp))
-                                                Column {
-                                                    Text(info.title, fontSize = 20.sp)
+                                                // 标题列占剩余宽度并截断，长标题 / 计数
+                                                // 不能把关注 / 签到按钮挤出屏幕。
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        info.title,
+                                                        fontSize = 20.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
                                                     Spacer(Modifier.height(4.dp))
                                                     val counts = listOf(
                                                         info.readCount.takeIf { it.isNotBlank() }?.let { "阅读 $it" },
                                                         info.postCount.takeIf { it.isNotBlank() }?.let { "帖子 $it" },
                                                         info.fanCount.takeIf { it.isNotBlank() }?.let { "粉丝 $it" },
                                                     ).filterNotNull().joinToString(" · ")
-                                                    if (counts.isNotBlank()) Text(counts, fontSize = 12.sp)
+                                                    if (counts.isNotBlank()) {
+                                                        Text(
+                                                            counts,
+                                                            fontSize = 12.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
                                                 if (!App.repo.guest) {
-                                                    Spacer(Modifier.weight(1f))
                                                     TextButton(
                                                         text = when {
                                                             followBusy -> "处理中…"

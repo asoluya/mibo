@@ -236,6 +236,8 @@ fun TopicScreen(nav: NavState, initial: String = "") {
     var followed by remember { mutableStateOf<List<TopicItem>>(emptyList()) }
     var followedLoading by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var checkinBusy by remember { mutableStateOf(false) }
+    var checkinSummary by remember { mutableStateOf("") }
     val pullState = rememberPullToRefreshState()
 
     suspend fun loadFollowed() {
@@ -254,7 +256,44 @@ fun TopicScreen(nav: NavState, initial: String = "") {
         }
     }
 
-    LaunchedEffect(Unit) { loadFollowed() }
+    // 一键 / 自动批量签到：入口卡片曾在话题页重写时丢失，后端
+    // checkinAllFollowedSuperTopics 与自动签到设置一直都在，这里恢复调用。
+    fun runBatchCheckin() {
+        if (checkinBusy || App.repo.guest) return
+        checkinBusy = true
+        scope.launch {
+            try {
+                val r = App.repo.checkinAllFollowedSuperTopics()
+                checkinSummary = buildString {
+                    append("今日已签 ${r.done}/${r.total}")
+                    if (r.fresh > 0) append("，本次新签 ${r.fresh}")
+                    if (r.failed > 0) append("，失败 ${r.failed}")
+                    if (r.stoppedReason.isNotBlank()) append("，${r.stoppedReason}")
+                }
+                App.toast(checkinSummary)
+                loadFollowed()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                App.toast(e.message ?: "签到失败")
+            } finally {
+                checkinBusy = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadFollowed()
+        // 自动签到开着时，每天首次打开本页自动跑一遍；先记日期再跑，
+        // 失败 / 验证没过当天也不反复自动重试，手动一键不受影响。
+        if (!App.repo.guest &&
+            App.settings.superTopicAutoCheckin &&
+            !App.settings.isSuperTopicAutoCheckinDoneToday()
+        ) {
+            App.settings.markSuperTopicAutoCheckinToday()
+            runBatchCheckin()
+        }
+    }
 
     fun togglePin(topic: TopicItem) {
         val pinned = topicStore.togglePin(topic)
@@ -342,6 +381,87 @@ fun TopicScreen(nav: NavState, initial: String = "") {
                 val showSections = !store.loading && store.error == null && !store.completed && store.results.isEmpty()
                 // 读 store.version：签到 / 关注 / 置顶变化时整表重组。
                 val storeVersion = topicStore.version
+                if (showSections && !App.repo.guest) {
+                    item(key = "supertopic_checkin_card") {
+                        val checkedCount = followed.count { topic ->
+                            topicStore.isCheckedIn(topic.containerId) ||
+                                (topic.containerId?.let { App.repo.superTopicCheckedInToday(it) } == true)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .softGlassCapsule(18.dp)
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("超话签到", fontSize = 15.sp, maxLines = 1)
+                                    Text(
+                                        when {
+                                            checkinBusy -> "签到中…"
+                                            checkinSummary.isNotBlank() -> checkinSummary
+                                            followed.isNotEmpty() ->
+                                                "今日已签 $checkedCount/${followed.size}"
+                                            followedLoading -> "正在加载关注的超话…"
+                                            else -> "一键给全部关注的超话签到"
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .softGlassCapsule(50.dp)
+                                        .clickable(enabled = !checkinBusy) { runBatchCheckin() }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (checkinBusy) "签到中…" else "一键签到",
+                                        fontSize = 13.sp,
+                                        color = if (checkinBusy) {
+                                            MiuixTheme.colorScheme.onSurfaceSecondary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "自动签到（每天首次打开本页）",
+                                    fontSize = 13.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .softGlassCapsule(50.dp)
+                                        .clickable {
+                                            val next = !App.settings.superTopicAutoCheckin
+                                            App.settings.applySuperTopicAutoCheckin(next)
+                                            if (next &&
+                                                !App.settings.isSuperTopicAutoCheckinDoneToday()
+                                            ) {
+                                                App.settings.markSuperTopicAutoCheckinToday()
+                                                runBatchCheckin()
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (App.settings.superTopicAutoCheckin) "已开启" else "已关闭",
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (showSections && (followed.isNotEmpty() || followedLoading || topicStore.pinnedTopics.isNotEmpty())) {
                     item {
                         Text("我关注的超话", fontSize = 14.sp)
