@@ -505,6 +505,37 @@ internal fun isLivePageInfo(page: JSONObject): Boolean {
     return urlCandidates.any { it.isNotBlank() && com.mibo.app.ui.isWeiboLiveLink(it) }
 }
 
+/**
+ * 视频对象 id（1034:…）：信息流通道常不把 object_id 放在 page_info 顶层，
+ * 而是埋在 media_info 或 page_url/scheme 的 fid 参数里。拿不到 oid，播放地址
+ * 签名过期（BAD_HTTP_STATUS）时就没法去 playinfo 换新地址——详情页重新拉
+ * 状态能播、信息流点开播不出正是这一路。各层都扫一遍。
+ */
+internal fun videoOidOf(page: JSONObject, media: JSONObject? = page.optJSONObject("media_info")): String {
+    val direct = listOf(
+        page.str("object_id"),
+        media?.str("object_id").orEmpty(),
+        page.str("oid"),
+        media?.str("oid").orEmpty(),
+        page.str("page_id"),
+    ).firstOrNull { it.contains(":") }.orEmpty()
+    if (direct.isNotBlank()) return direct
+    val urls = listOf(
+        page.str("page_url"),
+        page.str("scheme"),
+        page.optJSONObject("page_pic")?.str("scheme").orEmpty(),
+        media?.str("open_scheme").orEmpty(),
+        media?.str("h5_url").orEmpty(),
+    )
+    val fid = Regex("""[?&](?:fid|object_id)=([0-9]+:[0-9a-zA-Z_-]+)""")
+    val show = Regex("""(?:/tv/show/|/show/)([0-9]+:[0-9a-zA-Z_-]+)""")
+    for (u in urls) {
+        fid.find(u)?.groupValues?.get(1)?.let { return it }
+        show.find(u)?.groupValues?.get(1)?.let { return it }
+    }
+    return ""
+}
+
 internal fun extractVideoInfo(
     page: JSONObject,
     fallbackPics: List<Pic> = emptyList(),
@@ -689,7 +720,7 @@ internal fun extractVideoInfo(
         durationSec = if (livePage && !liveIsReplay) 0 else videoDurationSec(page, media),
         isLive = livePage && !liveIsReplay,
         altUrl = altUrl,
-        oid = page.str("object_id"),
+        oid = videoOidOf(page, media),
         // 直播不显播放量（与「直播」标冲突，在线人数是另一回事）；回放照常。
         playCountLabel = if (livePage && !liveIsReplay) "" else videoPlayCountLabel(page, media, statusExt),
     )
@@ -1092,6 +1123,12 @@ data class Status(
                         cover = only.large.ifBlank { only.thumb },
                         url = only.videoUrl,
                         durationSec = only.durationSec,
+                        // 混排单视频转大卡时别丢另一档与 oid：丢了签名过期就无从自愈，
+                        // 信息流点开 BAD_HTTP_STATUS、进详情重拉却能播（2026-12-20 实报）。
+                        altUrl = only.videoAltUrl,
+                        oid = only.videoOid.ifBlank {
+                            o.optJSONObject("page_info")?.let { videoOidOf(it) }.orEmpty()
+                        },
                         playCountLabel = only.videoPlayCountLabel.ifBlank {
                             // 混排单视频的播放量可能只在状态层 obj_ext。
                             o.optJSONObject("page_info")?.let {
@@ -1124,6 +1161,7 @@ data class Status(
                             videoDurationSec(page, page.optJSONObject("media_info"))
                         },
                         isLive = isLiveTarget,
+                        oid = if (isLiveTarget) "" else videoOidOf(page),
                         playCountLabel = if (isLiveTarget) {
                             ""
                         } else {

@@ -1231,6 +1231,7 @@ private fun ZoomableImage(
     // 时间线数据隔几小时后点开，签名地址已过期（CDN 回 403）：与全屏播放页同一套自愈，
     // 报错后按 oid 去 playinfo 换新地址续播，只试一次，真删了的视频照常报错。
     var inlineExpiredRefreshTried by remember(url, videoUrl) { mutableStateOf(false) }
+    var inlineAltFallbackTried by remember(url, videoUrl) { mutableStateOf(false) }
 
     LaunchedEffect(hasInlineVideo, inlineVideoActive, videoUrl) {
         if (!hasInlineVideo || !inlineVideoActive || inlineResolved != null) return@LaunchedEffect
@@ -1307,6 +1308,11 @@ private fun ZoomableImage(
 
             override fun onPlayerError(error: PlaybackException) {
                 val fallback = inlineFallbackUrl?.takeIf { it.isNotBlank() && it != currentInlineStreamUrl }
+                    ?: videoAltUrl.takeIf {
+                        it.isNotBlank() && it != currentInlineStreamUrl &&
+                            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                            !inlineAltFallbackTried
+                    }?.also { inlineAltFallbackTried = true }
                 if (fallback != null) {
                     currentInlineStreamUrl = fallback
                     return
@@ -3224,6 +3230,8 @@ private fun DirectVideoPlayer(
     var activeStreamUrl by remember(streamUrl) { mutableStateOf(streamUrl) }
     // 画质双档：altUrlState 是另一档的地址，切换时与 activeStreamUrl 对调；quality 是当前档。
     var altUrlState by remember(streamUrl) { mutableStateOf(altStreamUrl) }
+    // 主档坏状态时自动切另一档只试一次，避免两档都坏时来回横跳。
+    var altFallbackTried by remember(streamUrl) { mutableStateOf(false) }
     var quality by remember {
         mutableStateOf(runCatching { App.settings.videoQuality }.getOrDefault(VideoQuality.Original))
     }
@@ -3449,6 +3457,24 @@ private fun DirectVideoPlayer(
                     val fallback = fallbackStreamUrl?.takeIf { it.isNotBlank() && it != activeStreamUrl }
                     if (fallback != null) {
                         activeStreamUrl = fallback
+                        return
+                    }
+                    // 主档（多为信息流带来的无水印直链）签名失效时先切另一档播，
+                    // 而不是直接报错；另一档也坏再走 oid 换新地址。
+                    val alt = altUrlState?.takeIf { it.isNotBlank() && it != activeStreamUrl }
+                    if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                        alt != null && !altFallbackTried
+                    ) {
+                        altFallbackTried = true
+                        resumePositionMs = player.currentPosition.coerceAtLeast(0L)
+                        resumePlaying = true
+                        altUrlState = activeStreamUrl
+                        activeStreamUrl = alt
+                        quality = if (quality == VideoQuality.NoWatermark) {
+                            VideoQuality.Original
+                        } else {
+                            VideoQuality.NoWatermark
+                        }
                         return
                     }
                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && onStreamExpired()) return
