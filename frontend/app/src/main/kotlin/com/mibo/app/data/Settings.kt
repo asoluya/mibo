@@ -335,6 +335,15 @@ class Settings(context: Context) {
     val barGlassAlpha: Float get() = (1f - barGlassTransparency).coerceIn(0f, 1f)
 
     /**
+     * 透明度滑杆拉到最低（0%）= 完全不透。四套材质在 alpha=1 时仍会透一点：
+     * 高透系统玻璃整体透明度槽被定版偏移封顶在 0.4，Miuix/液态的模糊折射层
+     * 在染色之下仍采样底图。所以最低档不走玻璃采样，各材质层改画实色底
+     * （见 Blur/LiquidGlass/SystemGlass 的 barGlassOpaque 分支）。
+     * 阈值取半个百分点：显示四舍五入为 0% 的存量值也按完全不透处理。
+     */
+    val barGlassOpaque: Boolean get() = barGlassTransparency <= 0.005f
+
+    /**
      * HDR 玻璃高光：窗口切 HDR 色彩模式，顶栏/底栏玻璃框的描边画到约 1.35 倍
      * SDR 白的亮度（克制档，不夸张）。默认开，设置里可关；关掉窗口回 SDR。
      */
@@ -725,7 +734,13 @@ class Settings(context: Context) {
     }
 
     fun applyBarGlassAlpha(value: Float) {
-        val clamped = value.coerceIn(0f, 1f)
+        // 两端吸附：拖到最低/最高附近直接落到 0/1，显示 0% 时就是真 0%
+        // （完全不透），不再留 0.x% 的尾巴看着还透一点。
+        val clamped = when {
+            value <= 0.005f -> 0f
+            value >= 0.995f -> 1f
+            else -> value.coerceIn(0f, 1f)
+        }
         barGlassTransparency = clamped
         sp.edit().putFloat("bar_glass_transparency", clamped).apply()
     }

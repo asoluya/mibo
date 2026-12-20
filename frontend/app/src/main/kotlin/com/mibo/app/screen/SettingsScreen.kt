@@ -1172,11 +1172,17 @@ fun BarPositionScreen(nav: NavState) {
                     SliderPreference(
                         value = barGlassAlpha,
                         onValueChange = {
-                            barGlassAlpha = it
+                            // 与 Settings.applyBarGlassAlpha 同步两端吸附：
+                            // 拉到最低就是 0% 完全不透，滑杆位置与实际值一致。
+                            barGlassAlpha = when {
+                                it <= 0.005f -> 0f
+                                it >= 0.995f -> 1f
+                                else -> it
+                            }
                             App.settings.applyBarGlassAlpha(it)
                         },
                         title = "顶栏底栏透明度",
-                        valueText = "${(barGlassAlpha * 100).toInt()}%",
+                        valueText = "${kotlin.math.round(barGlassAlpha * 100).toInt()}%",
                         valueRange = 0f..1f,
                         modifier = Modifier.testTag("settings_bar_glass_alpha"),
                     )

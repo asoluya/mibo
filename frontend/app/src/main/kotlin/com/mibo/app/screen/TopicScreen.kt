@@ -171,6 +171,12 @@ private fun Modifier.softGlassCapsule(radius: Dp): Modifier {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val backdrop = LocalBackdrop.current
     val shape = RoundedCornerShape(radius)
+    // 透明度最低 = 完全不透：画实色（与无采样层时的回退同色），不走玻璃。
+    if (App.settings.barGlassOpaque) {
+        return this.clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f))
+            .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
+    }
     return if (liquidGlassActive(LocalLiquidBackdrop.current) && backdrop != null) {
         this.coolBarGlassPanel(backdrop, isDark, radius)
     } else if (blurEffectsEnabled() && backdrop != null) {

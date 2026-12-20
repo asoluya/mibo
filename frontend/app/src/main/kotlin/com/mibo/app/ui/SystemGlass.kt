@@ -228,7 +228,11 @@ internal fun SystemGlassBackground(
 ) {
     var failed by remember(label) { mutableStateOf(false) }
     val present = remember { SystemGlassProbe.methodsPresent() }
-    val enabled = App.settings.systemGlassExperimental && !failed && present
+    // 透明度最低（0%）= 完全不透：系统玻璃整体透明度槽被定版偏移封顶
+    // 在 0.4，alpha 拉满也仍透一点；最低档不下发系统玻璃，走 fallback
+    // 实色（各调用点 fallback 在 alpha=1 时均为实色/不透面板）。
+    val enabled = App.settings.systemGlassExperimental && !failed && present &&
+        !App.settings.barGlassOpaque
     if (!enabled) {
         Box(modifier.then(fallback))
         return

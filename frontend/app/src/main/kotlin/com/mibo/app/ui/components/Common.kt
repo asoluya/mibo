@@ -555,7 +555,12 @@ fun BackIconButton(glassLabel: String? = null, onClick: () -> Unit) {
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(toolbarMaterialFill().copy(alpha = 0.75f))
+            // 透明度最低 = 完全不透，实色盘也拉满，不留 75% 的透。
+            .background(
+                toolbarMaterialFill().copy(
+                    alpha = if (App.settings.barGlassOpaque) 1f else 0.75f,
+                ),
+            )
             .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
             .hdrGlassEdge(20.dp, scheme.background.luminance() < 0.5f)
             .clickable(onClick = onClick),

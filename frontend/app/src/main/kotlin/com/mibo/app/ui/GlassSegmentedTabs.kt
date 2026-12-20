@@ -135,7 +135,13 @@ fun GlassSegmentedTabs(
                 fallback = Modifier
                     .clip(shape)
                     .then(
-                        if (liquidGlassActive(LocalLiquidBackdrop.current)) {
+                        if (App.settings.barGlassOpaque) {
+                            // 透明度最低 = 完全不透，画实色不采样玻璃。
+                            Modifier.background(
+                                scheme.surfaceContainer.copy(alpha = 1f),
+                                shape,
+                            )
+                        } else if (liquidGlassActive(LocalLiquidBackdrop.current)) {
                             Modifier.liquidGlassPanel(
                                 LocalLiquidBackdrop.current!!, 50.dp, isDark,
                                 pressProgress = pressProgress,

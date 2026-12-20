@@ -426,7 +426,12 @@ private fun MediaMaterialPill(
 
     val backdrop = LocalBackdrop.current
     val glassActive = blurEffectsEnabled() && backdrop != null
-    val materialModifier = if (blurEffectsEnabled() && backdrop != null) {
+    val materialModifier = if (App.settings.barGlassOpaque) {
+        // 透明度最低 = 完全不透：画满实色填充，不采样玻璃/系统玻璃。
+        Modifier.clip(pillShape).background(
+            colorLerp(baseFill, Color.White, 0.12f * pressProgress).copy(alpha = 1f),
+        )
+    } else if (blurEffectsEnabled() && backdrop != null) {
         // 液态开走折射面板（按压/折射率同步），高透由下方 SystemGlassBackground 层承担，
         // 两套都关保持原 Miuix 玻璃参数不变。
         val glass = if (liquidGlassActive(LocalLiquidBackdrop.current)) {

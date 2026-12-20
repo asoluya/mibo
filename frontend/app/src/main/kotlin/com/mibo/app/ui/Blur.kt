@@ -235,6 +235,28 @@ fun AppBarSurface(
         Box(modifier, content = content)
         return
     }
+    if (App.settings.barGlassOpaque) {
+        // 透明度最低（0%）= 完全不透：三套玻璃在 alpha=1 时仍透一点
+        // （高透槽位封顶、液态/Miuix 模糊层采样底图），最低档绕过玻璃
+        // 采样直接画实色容器色，也不吃滚动雾面淡入，整幅顶栏恒实色。
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        Box(modifier) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        containerColor.copy(alpha = 1f),
+                        RoundedCornerShape(cornerRadius),
+                    )
+                    .then(
+                        if (cornerRadius > 0.dp) Modifier.hdrGlassEdge(cornerRadius, isDark)
+                        else Modifier,
+                    ),
+            )
+            content()
+        }
+        return
+    }
     val backdrop = LocalBackdrop.current
     // 材质铺满整幅顶栏（状态栏区+标题行全模糊）；
     // 内容布局不变，顶栏高度与内容 top padding 仍由调用方原样决定。
@@ -383,6 +405,14 @@ fun Modifier.coolBarGlassPanel(
     // Miuix 玻璃与高透分支不读它，行为不变。
     pressProgress: Float = 0f,
 ): Modifier {
+    // 透明度最低（0%）= 完全不透：绕过液态/Miuix 玻璃采样，画实色
+    // surfaceContainer（与玻璃不可用时的实色胶囊同色），HDR 边保留。
+    if (App.settings.barGlassOpaque) {
+        return background(
+            MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 1f),
+            RoundedCornerShape(cornerRadius),
+        ).hdrGlassEdge(cornerRadius, isDark)
+    }
     // 液态玻璃开且本页录了 Kyant backdrop 时走折射材质，否则原 Miuix 玻璃。
     val liquidBackdrop = LocalLiquidBackdrop.current
     if (liquidGlassActive(liquidBackdrop)) {

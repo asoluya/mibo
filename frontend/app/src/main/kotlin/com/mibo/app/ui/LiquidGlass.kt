@@ -103,6 +103,11 @@ fun Modifier.liquidGlassPanel(
     // 玻璃面，与另两套主题一致保持固定浓度。
     val tintAlpha = App.settings.barGlassAlpha
     val tint = if (isDark) Color.Black else Color.White
+    // 透明度最低（0%）= 完全不透：不再采样 backdrop 做折射/模糊，
+    // 直接画满染色实色（与 alpha=1 时的染色同色），底图一点不透。
+    if (App.settings.barGlassOpaque) {
+        return background(tint.copy(alpha = 1f), RoundedCornerShape(cornerRadius))
+    }
     val press = pressProgress.coerceIn(0f, 1f)
     // 现标定：滑杆 100% = 上一标定 60% 强度（最初定版 30%），实际折射倍率 = 滑杆值 × 0.3。
     val refraction = App.settings.liquidGlassRefraction.coerceIn(0.5f, 2f) * 0.3f
