@@ -16,8 +16,8 @@ android {
         applicationId = "com.mibo.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 139
-        versionName = "2.49"
+        versionCode = 140
+        versionName = "2.50"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
