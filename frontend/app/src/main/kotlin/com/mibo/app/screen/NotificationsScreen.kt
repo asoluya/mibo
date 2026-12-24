@@ -506,7 +506,7 @@ fun NotificationsScreen(
                 draftKey = "reply:${target.commentId}",
                 maxImages = 1,
                 onDismiss = { replyTarget = null },
-                onSubmit = { text, images, _ ->
+                onSubmit = { text, images, _, _ ->
                     try {
                         val picIds = images.map { App.repo.uploadImage(it) }
                         App.repo.replyComment(

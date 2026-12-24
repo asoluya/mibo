@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -113,6 +114,7 @@ import com.mibo.app.data.WeiboVisibility
 import com.mibo.app.data.applyComposerReplacement
 import com.mibo.app.data.detectComposerTrigger
 import com.mibo.app.ui.MiboIcons
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TabRow
@@ -250,8 +252,10 @@ fun ComposerBottomSheet(
     maxImages: Int = 0,
     /** 已有的原图（编辑微博用）：只展示、不可增删，保存时由调用方按 pid 原样回传。 */
     lockedPics: List<Pic> = emptyList(),
+    /** 「同时评论/同时转发」勾选文案；null 不显示勾选，onSubmit 第四参恒 false。 */
+    alsoLabel: String? = null,
     onDismiss: () -> Unit,
-    onSubmit: suspend (String, List<Uri>, WeiboVisibility) -> Boolean,
+    onSubmit: suspend (String, List<Uri>, WeiboVisibility, Boolean) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -271,6 +275,7 @@ fun ComposerBottomSheet(
     var visibility by remember { mutableStateOf<WeiboVisibility>(WeiboVisibility.Public) }
     var visibilityDialog by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
+    var also by remember { mutableStateOf(false) }
 
     val singleImagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
@@ -327,7 +332,9 @@ fun ComposerBottomSheet(
     val bottomGap = ComposerPanel.BottomInset +
         (ComposerPanel.KeyboardBottomInset - ComposerPanel.BottomInset) * keyboardGapProgress
 
-    val canSubmit = !submitting && (allowEmpty || input.text.isNotBlank() || images.isNotEmpty())
+    // 勾了「同时…」就必须有正文：空转发可以，空评论不行。
+    val canSubmit = !submitting && (allowEmpty || input.text.isNotBlank() || images.isNotEmpty()) &&
+        !(also && input.text.isBlank() && images.isEmpty())
 
     OverlayBottomSheet(
         show = shown,
@@ -406,16 +413,39 @@ fun ComposerBottomSheet(
                     textStyle = MiuixTheme.textStyles.body1,
                     onFocused = { emojiPanel = false },
                 )
-                Text(
-                    text = "${input.text.length}/$maxLength",
-                    style = trimmedLineHeight,
-                    fontSize = 12.sp,
-                    lineHeight = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                Row(
                     modifier = Modifier
-                        .align(Alignment.End)
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                )
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (alsoLabel != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !submitting) { also = !also }
+                                .padding(end = 8.dp, top = 4.dp, bottom = 4.dp)
+                                .testTag("composer_also"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(state = ToggleableState(also), onClick = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = alsoLabel,
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${input.text.length}/$maxLength",
+                        style = trimmedLineHeight,
+                        fontSize = 12.sp,
+                        lineHeight = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    )
+                }
             }
         }
 
@@ -508,7 +538,7 @@ fun ComposerBottomSheet(
                 if (submitting) return@ActionCapsule
                 submitting = true
                 scope.launch {
-                    val ok = onSubmit(input.text.trim(), images, visibility)
+                    val ok = onSubmit(input.text.trim(), images, visibility, also && alsoLabel != null)
                     submitting = false
                     if (ok) {
                         if (draftKey != null) ComposerDraftStore.clear(draftKey)
@@ -1591,12 +1621,19 @@ fun RepostComposerHost() {
         draftKey = "repost:${target.id}",
         showVisibility = true,
         maxImages = 1,
+        alsoLabel = "同时评论",
         onDismiss = { App.dismissRepost() },
-        onSubmit = { text, images, visibility ->
+        onSubmit = { text, images, visibility, also ->
             try {
                 val picIds = images.map { App.repo.uploadImage(it) }
                 App.repo.repost(target.id, target.mid, text, visibility.code, picIds, listId = visibility.listId)
-                App.toast("已转发")
+                if (also) {
+                    try {
+                        App.repo.comment(target.id, target.mid, text, picIds)
+                        App.toast("已转发并评论")
+                    } catch (e: CancellationException) { throw e }
+                    catch (t: Throwable) { App.toast("已转发，评论失败：${t.message ?: "未知错误"}") }
+                } else App.toast("已转发")
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -1624,7 +1661,7 @@ fun EditStatusComposerHost() {
         maxLength = 2000,
         lockedPics = draft.status.pics,
         onDismiss = { App.dismissEdit() },
-        onSubmit = { text, _, _ ->
+        onSubmit = { text, _, _, _ ->
             try {
                 val updated = App.repo.editStatus(draft, text)
                 StatusMemory.remember(updated)
@@ -1654,12 +1691,19 @@ fun CommentComposerHost() {
         submitText = "发布",
         draftKey = "comment:${target.id}",
         maxImages = 1,
+        alsoLabel = "同时转发",
         onDismiss = { App.dismissComment() },
-        onSubmit = { text, images, _ ->
+        onSubmit = { text, images, _, also ->
             try {
                 val picIds = images.map { App.repo.uploadImage(it) }
                 App.repo.comment(target.id, target.mid, text, picIds)
-                App.toast("评论成功")
+                if (also) {
+                    try {
+                        App.repo.repost(target.id, target.mid, text, picIds = picIds)
+                        App.toast("已评论并转发")
+                    } catch (e: CancellationException) { throw e }
+                    catch (t: Throwable) { App.toast("已评论，转发失败：${t.message ?: "未知错误"}") }
+                } else App.toast("评论成功")
                 true
             } catch (e: CancellationException) {
                 throw e

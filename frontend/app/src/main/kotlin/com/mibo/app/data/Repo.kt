@@ -1958,12 +1958,21 @@ class Repo(private val context: Context, private val store: Store) {
         val ids = HashSet<String>()
         val gid = runCatching { specialGroupId() }.getOrNull()
         if (!gid.isNullOrBlank()) {
-            runCatching {
-                val url = Api.url(
-                    "https://m.weibo.cn/api/container/getIndex",
-                    linkedMapOf<String, String?>("containerid" to "231093_-_selfgroupfollow_-_$gid", "page" to "1"),
-                )
-                collectUserIds(get(url, cookie(), force), ids)
+            // 成员容器一页约 20 人，只拉第一页会让后面的人整批漏帖（通知过滤也一并漏），
+            // 翻到没有新成员为止；上限防服务端异常时死循环。悄悄关注是本地标记拼流，无此问题。
+            for (page in 1..50) {
+                val before = ids.size
+                val ok = runCatching {
+                    val url = Api.url(
+                        "https://m.weibo.cn/api/container/getIndex",
+                        linkedMapOf<String, String?>(
+                            "containerid" to "231093_-_selfgroupfollow_-_$gid",
+                            "page" to page.toString(),
+                        ),
+                    )
+                    collectUserIds(get(url, cookie(), force), ids)
+                }.isSuccess
+                if (!ok || ids.size == before) break
             }
             if (ids.isEmpty()) {
                 runCatching {

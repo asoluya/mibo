@@ -638,7 +638,7 @@ private fun CommentDetailSheetContent(
                 draftKey = "reply:${target.id}",
                 maxImages = 1,
                 onDismiss = { replyTarget = null },
-                onSubmit = { text, images, _ ->
+                onSubmit = { text, images, _, _ ->
                     try {
                         val picIds = images.map { App.repo.uploadImage(it) }
                         val created = App.repo.replyComment(statusId, mid, target.id, text, picIds)

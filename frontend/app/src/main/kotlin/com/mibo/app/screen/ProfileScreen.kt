@@ -515,6 +515,14 @@ private fun ProfileMoreAction(
                             if (canManage) {
                                 add(
                                     DropdownItem(
+                                        text = "私信",
+                                        onClick = {
+                                            nav.push(Route.Chat(uid = uid, name = user?.name.orEmpty()))
+                                        },
+                                    )
+                                )
+                                add(
+                                    DropdownItem(
                                         text = "编辑关注分组",
                                         enabled = !loadingGroups,
                                         onClick = {

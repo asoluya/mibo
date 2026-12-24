@@ -854,11 +854,12 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     maxLength = maxOf(500, initialRepostText.length + 200),
                     showVisibility = true,
                     maxImages = 1,
+                    alsoLabel = "同时评论",
                     onDismiss = {
                         repostDialog = false
                         repostComment = null
                     },
-                    onSubmit = { text, images, visibility ->
+                    onSubmit = { text, images, visibility, also ->
                         try {
                             val picIds = images.map { App.repo.uploadImage(it) }
                             App.repo.repost(
@@ -869,7 +870,13 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                                 picIds = picIds,
                                 listId = visibility.listId,
                             )
-                            App.toast("已转发")
+                            if (also) {
+                                try {
+                                    App.repo.comment(id, effectiveMid(), text, picIds)
+                                    App.toast("已转发并评论")
+                                } catch (e: CancellationException) { throw e }
+                                catch (t: Throwable) { App.toast("已转发，评论失败：${t.message ?: "未知错误"}") }
+                            } else App.toast("已转发")
                             true
                         } catch (e: CancellationException) {
                             throw e
@@ -887,12 +894,19 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     submitText = "发布",
                     draftKey = "comment:$id",
                     maxImages = 1,
+                    alsoLabel = "同时转发",
                     onDismiss = { commentDialog = false },
-                    onSubmit = { text, images, _ ->
+                    onSubmit = { text, images, _, also ->
                         try {
                             val picIds = images.map { App.repo.uploadImage(it) }
                             App.repo.comment(id, effectiveMid(), text, picIds)
-                            App.toast("评论成功")
+                            if (also) {
+                                try {
+                                    App.repo.repost(id, effectiveMid(), text, picIds = picIds)
+                                    App.toast("已评论并转发")
+                                } catch (e: CancellationException) { throw e }
+                                catch (t: Throwable) { App.toast("已评论，转发失败：${t.message ?: "未知错误"}") }
+                            } else App.toast("评论成功")
                             loadComments(true, force = true)
                             true
                         } catch (e: CancellationException) {
@@ -1499,7 +1513,7 @@ private fun CommentCard(
             draftKey = "reply:${target.id}",
             maxImages = 1,
             onDismiss = { replyTarget = null },
-            onSubmit = { text, images, _ ->
+            onSubmit = { text, images, _, _ ->
                 try {
                     val picIds = images.map { App.repo.uploadImage(it) }
                     val created = App.repo.replyComment(statusId, mid, target.id, text, picIds)

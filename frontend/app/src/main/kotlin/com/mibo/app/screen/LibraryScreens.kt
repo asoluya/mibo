@@ -562,10 +562,17 @@ fun AccountsScreen(nav: NavState) {
                                 }
                             }
                             Text(
-                                "UID ${account.uid}",
+                                "UID ${account.uid} · ${if (account.gsid.isNotBlank()) "客户端登录" else "网页登录"}",
                                 fontSize = 11.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
                            )
+                            if (account.gsid.isBlank()) {
+                                Text(
+                                    "网页登录受限：部分接口可能被风控拦截、会话不能静默续期，失效需重新登录",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                               )
+                            }
                         }
                     }
                 }
