@@ -775,7 +775,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         count = fmtCount(current?.reposts ?: 0),
                         contentDescription = "转发",
                         onClick = { repostDialog = true },
-                        modifier = Modifier.testTag("detail_repost"),
+                        modifier = Modifier.weight(1f).testTag("detail_repost"),
                         enabled = !readOnly,
                     )
                     DetailFloatingToolbarItem(
@@ -783,14 +783,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         count = fmtCount(current?.comments ?: 0),
                         contentDescription = "评论",
                         onClick = { commentDialog = true },
-                        modifier = Modifier.testTag("detail_comment"),
+                        modifier = Modifier.weight(1f).testTag("detail_comment"),
                         enabled = !readOnly,
                     )
                     DetailFloatingToolbarItem(
                         icon = MiboIcons.Star,
                         bookmarkSaved = currentFavorited,
                         filledIcon = MiboIcons.StarFill,
-                        count = "",
+                        count = fmtCount(current?.favorites ?: 0),
                         contentDescription = if (currentFavorited) "已收藏" else "收藏",
                         onClick = {
                             val s = status ?: return@DetailFloatingToolbarItem
@@ -798,7 +798,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                             status = s
                             App.toast(if (next) "已收藏" else "已取消收藏")
                         },
-                        modifier = Modifier.testTag("detail_favorite"),
+                        modifier = Modifier.weight(1f).testTag("detail_favorite"),
                         active = currentFavorited,
                         enabled = current != null,
                     )
@@ -815,7 +815,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                                 App.toggleStatusLike(s, detailLikeAnchor)?.let { status = it }
                             }
                         },
-                        modifier = Modifier.testTag("detail_like")
+                        modifier = Modifier.weight(1f).testTag("detail_like")
                             .onGloballyPositioned { coordinates ->
                                 val pos = coordinates.positionInWindow()
                                 detailLikeAnchor = Rect(pos.x, pos.y, pos.x + coordinates.size.width.toFloat(), pos.y + coordinates.size.height.toFloat())
@@ -2000,7 +2000,10 @@ private fun DetailFloatingToolbar(
                 shadowElevation = 0.dp,
             ) {
                 Row(
+                    // 四项各 weight(1f) 四等分、图标计数在格内居中；整行撑满胶囊宽度，
+                    // 不再靠内容宽度挤在左侧（#510 后图标挤左、计数被顶到最右）。
                     modifier = Modifier
+                        .fillMaxWidth(0.8f)
                         .height(DetailToolbarHeight)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

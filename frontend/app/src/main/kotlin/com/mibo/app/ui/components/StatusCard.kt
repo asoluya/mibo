@@ -426,7 +426,7 @@ fun StatusCard(
                         androidx.compose.runtime.key(status.id) {
                             ActionIcon(
                                 icon = MiboIcons.Star,
-                                text = "",
+                                text = fmtCount(status.favorites),
                                 onClick = handleCloudFavorite,
                                 tint = if (cloudFavorited) scheme.primary else scheme.onSurfaceSecondary,
                                 enabled = actionsEnabled,

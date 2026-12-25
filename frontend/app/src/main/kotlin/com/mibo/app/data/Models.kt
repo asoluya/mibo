@@ -1061,6 +1061,8 @@ data class Status(
     val reposts: Int = 0,
     val comments: Int = 0,
     val attitudes: Int = 0,
+    /** 收藏数：多数通道不下发，缺失为 0，底栏照常显示与其它三项对齐。 */
+    val favorites: Int = 0,
     val liked: Boolean = false,
     val favorited: Boolean = false,
     val region: String = "",
@@ -1330,6 +1332,10 @@ data class Status(
                 reposts = o.int("reposts_count"),
                 comments = o.int("comments_count"),
                 attitudes = o.int("attitudes_count"),
+                favorites = o.int("favorites_count")
+                    .takeIf { it > 0 } ?: o.int("favorite_count")
+                    .takeIf { it > 0 } ?: o.int("fav_count")
+                    .takeIf { it > 0 } ?: o.int("collect_count"),
                 liked = parseStatusLiked(o),
                 favorited = o.optBoolean("favorited", false),
                 region = o.str("region_name"),

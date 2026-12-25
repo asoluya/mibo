@@ -90,10 +90,8 @@ import com.mibo.app.data.BottomBarItem
 import com.mibo.app.data.FeedTabSelection
 import com.mibo.app.data.FollowGroup
 import com.mibo.app.data.ProbeLog
-import com.mibo.app.data.UpdateCloudShareCode
 import com.mibo.app.data.UpdateQuarkShareCode
 import com.mibo.app.data.Updater
-import com.mibo.app.data.openCloudShareUpdate
 import com.mibo.app.data.openQuarkShareUpdate
 import com.mibo.app.data.feedTabOptions
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
@@ -576,11 +574,6 @@ private fun LazyListScope.updateSettingsItems(
                 modifier = Modifier.testTag("settings_update"),
                 summary = if (App.checkingUpdate) "正在检查…" else "当前版本 ${state.version}",
                 onClick = { scope.launch { App.checkUpdate(manual = true) } },
-            )
-            ArrowPreference(
-                title = "139网盘更新",
-                summary = "点按复制提取码并打开 139 云盘 · 提取码 $UpdateCloudShareCode",
-                onClick = { openCloudShareUpdate(context) },
             )
             ArrowPreference(
                 title = "夸克网盘更新",

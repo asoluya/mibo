@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -110,6 +111,10 @@ private fun RollingDigit(
     // 改 AnimatedContent 上下滑动，尺寸由数字文本自然测量，永不裁切；
     // 首帧直接显示当前数字，只有数值变化时滚。
     AnimatedContent(
+        // 必须 wrapContentSize：AnimatedContent 默认会撑满父级给的宽度，
+        // 多位计数时每一位都抢宽，数字被挤出窗口只剩末位（详情底栏回归）。
+        modifier = Modifier.wrapContentSize(),
+        contentAlignment = Alignment.Center,
         targetState = digit,
         transitionSpec = {
             (slideInVertically(tween(900, easing = HxEase)) { it } + fadeIn(tween(900, easing = HxEase)))

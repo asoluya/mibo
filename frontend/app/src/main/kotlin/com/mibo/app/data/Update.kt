@@ -34,14 +34,7 @@ import kotlin.coroutines.coroutineContext
 /** 自动检查的节流窗口：启动时距上次检查不到这个间隔就跳过，免得每次冷启动都打一次接口。 */
 const val UpdateCheckInterval = 12 * 60 * 60 * 1000L
 
-/** 网盘更新通道：139 云盘分享，域名与分享 ID 分段存、地址拼出来。换分享时只改这几处，更新弹窗与设置页共用。 */
-const val UpdateCloudShareHost = "yun.139.com"
-const val UpdateCloudShareId = "2yA8PAXipxu83"
-const val UpdateCloudShareCode = "21yb"
-val UpdateCloudShareUrl: String
-    get() = "https://$UpdateCloudShareHost/shareweb/#/w/i/$UpdateCloudShareId"
-
-/** 夸克网盘更新通道：与 139 云盘并列的第二个网盘渠道，同样分段存、地址拼出来，落点与 139 一一对应。 */
+/** 夸克网盘更新通道：域名与分享 ID 分段存、地址拼出来。换分享时只改这几处，更新弹窗与设置页共用。 */
 const val UpdateQuarkShareHost = "pan.quark.cn"
 const val UpdateQuarkShareId = "b578051889b8"
 const val UpdateQuarkShareCode = "mibo"
@@ -49,13 +42,9 @@ val UpdateQuarkShareUrl: String
     get() = "https://$UpdateQuarkShareHost/s/$UpdateQuarkShareId"
 
 /**
- * 点「139网盘更新」的统一行为（更新弹窗与设置页共用，用户 2026-11-30 令）：
+ * 点「夸克网盘更新」的统一行为（更新弹窗与设置页共用）：
  * 先把提取码复制到剪贴板并提示，再跳系统浏览器打开分享页，用户到了页面直接粘贴即可。
  */
-fun openCloudShareUpdate(context: Context) =
-    openShareUpdate(context, UpdateCloudShareCode, UpdateCloudShareUrl)
-
-/** 点夸克网盘更新：与 139 渠道同一套行为，只是换成夸克的提取码与分享页。 */
 fun openQuarkShareUpdate(context: Context) =
     openShareUpdate(context, UpdateQuarkShareCode, UpdateQuarkShareUrl)
 
