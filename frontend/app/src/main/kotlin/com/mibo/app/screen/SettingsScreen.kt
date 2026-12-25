@@ -126,8 +126,6 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -141,7 +139,7 @@ import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SliderPreference
+import com.mibo.app.ui.MiboSliderPreference
 import com.mibo.app.ui.MiboSwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -346,7 +344,7 @@ private fun LazyListScope.displaySettingsItems(
                 },
                 onClick = { state.accentMode = App.settings.cycleAccentMode() },
             )
-            SliderPreference(
+            MiboSliderPreference(
                 value = state.fontScale,
                 // 拖动时只动本地状态（滑块和百分比）：字号是全局密度，逐帧应用会让整棵界面
                 // 每帧按新字号重排，必然卡顿。松手时一次性应用到全局。
@@ -1162,7 +1160,7 @@ fun BarPositionScreen(nav: NavState) {
                     cornerRadius = CardDefaults.CornerRadius,
                     insideMargin = PaddingValues(0.dp),
                 ) {
-                    SliderPreference(
+                    MiboSliderPreference(
                         value = barGlassAlpha,
                         onValueChange = {
                             // 与 Settings.applyBarGlassAlpha 同步两端吸附：
@@ -1214,7 +1212,7 @@ fun BarPositionScreen(nav: NavState) {
                     )
                     // 液态玻璃关闭时折射率无意义，滑杆行直接隐藏，开液态后恢复显示。
                     if (liquidGlassSwitch) {
-                        SliderPreference(
+                        MiboSliderPreference(
                             value = liquidGlassRefraction,
                             onValueChange = {
                                 liquidGlassRefraction = it
@@ -1241,7 +1239,7 @@ fun BarPositionScreen(nav: NavState) {
                     cornerRadius = CardDefaults.CornerRadius,
                     insideMargin = PaddingValues(0.dp),
                 ) {
-                    SliderPreference(
+                    MiboSliderPreference(
                         value = offsetX,
                         onValueChange = {
                             offsetX = it
@@ -1253,7 +1251,7 @@ fun BarPositionScreen(nav: NavState) {
                         valueRange = -32f..32f,
                         modifier = Modifier.testTag("bar_position_offset_x"),
                     )
-                    SliderPreference(
+                    MiboSliderPreference(
                         value = offsetY,
                         onValueChange = {
                             offsetY = it
@@ -1265,7 +1263,7 @@ fun BarPositionScreen(nav: NavState) {
                         valueRange = -32f..32f,
                         modifier = Modifier.testTag("bar_position_offset_y"),
                     )
-                    SliderPreference(
+                    MiboSliderPreference(
                         value = scale,
                         onValueChange = {
                             scale = it

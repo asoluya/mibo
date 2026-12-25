@@ -20,7 +20,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -45,6 +48,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -465,38 +470,185 @@ fun LiquidToggle(
             )
         }
         // 玻璃滑块：34×24，align CenterStart 保证垂直居中，offset 只管左右滑动。
-        Box(
-            Modifier
+        LiquidGlassKnob(
+            active = pressed || squish,
+            scaleX = knobScaleX,
+            scaleY = knobScaleY,
+            modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = knobLeft)
-                .size(width = 34.dp, height = 24.dp)
-                .graphicsLayer {
-                    scaleX = knobScaleX
-                    scaleY = knobScaleY
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    shadowElevation = 6f
-                    shape = RoundedCornerShape(50)
-                    clip = false
-                }
-                .clip(RoundedCornerShape(50))
-                .background(
-                    Brush.verticalGradient(
-                        if (pressed || squish) {
-                            listOf(
-                                Color.White.copy(alpha = 0.55f),
-                                Color.White.copy(alpha = 0.2f),
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = 0.95f),
-                                Color.White.copy(alpha = 0.65f),
-                            )
-                        },
-                    ),
-                )
-                .border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(50)),
+                .offset(x = knobLeft),
         )
     }
+}
+
+/**
+ * 液态玻璃滑块本体（开关与滑杆共用，保证质感一致）：
+ * 34×24 全圆角，静止白 .95→.65 纵向渐变（半透明、高光在上），
+ * 按压/拖动时 .55→.2 变透，0.5dp 黑 .06 描边 + 6dp 投影。
+ * 深色下同为浅色玻璃（与开关深色表现一致），不另设色。
+ */
+@Composable
+private fun LiquidGlassKnob(
+    active: Boolean,
+    scaleX: Float,
+    scaleY: Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(width = 34.dp, height = 24.dp)
+            .graphicsLayer {
+                this.scaleX = scaleX
+                this.scaleY = scaleY
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                shadowElevation = 6f
+                shape = RoundedCornerShape(50)
+                clip = false
+            }
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(
+                    if (active) {
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            Color.White.copy(alpha = 0.2f),
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.95f),
+                            Color.White.copy(alpha = 0.65f),
+                        )
+                    },
+                ),
+            )
+            .border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(50)),
+    )
+}
+
+/**
+ * 液态玻璃滑杆：底层仍是 Miuix Slider（手势/触感/无障碍不变），
+ * 原小白圆钮设为透明，上层叠与 LiquidToggle 同款玻璃滑块。
+ * Miuix 轨道高 28dp、圆钮中心行程为左右各内缩 14dp，
+ * 玻璃滑块 34×24 以中心对齐该行程；按压/拖动拉长压扁
+ * scale(1.18,.92) .55s --hx-spring 弹回，与开关一致。
+ */
+@Composable
+fun LiquidSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
+        .coerceIn(0f, 1f)
+    val knobScaleX by animateFloatAsState(
+        targetValue = if (pressed) 1.18f else 1f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidSliderKnobScaleX",
+    )
+    val knobScaleY by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidSliderKnobScaleY",
+    )
+    BoxWithConstraints(
+        modifier = modifier
+            .height(28.dp)
+            // 只观察按压状态给玻璃滑块做拉长动画，不消费事件，
+            // 拖动/点按仍由底层 Miuix Slider 处理。
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        pressed = event.changes.any { it.pressed }
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        top.yukonga.miuix.kmp.basic.Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            valueRange = valueRange,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = top.yukonga.miuix.kmp.basic.SliderDefaults.sliderColors(
+                thumbColor = Color.Transparent,
+                disabledThumbColor = Color.Transparent,
+            ),
+        )
+        // 圆钮中心 = 14dp + fraction × (轨道宽 − 28dp)，滑块宽 34dp 故左缘再减 17dp。
+        val knobLeft = 14.dp + (maxWidth - 28.dp) * fraction - 17.dp
+        LiquidGlassKnob(
+            active = pressed,
+            scaleX = knobScaleX,
+            scaleY = knobScaleY,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = knobLeft)
+                .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+        )
+    }
+}
+
+/**
+ * 设置页滑杆行：行布局照 Miuix SliderPreference（BasicComponent + valueText +
+ * bottomAction），滑杆本体换 LiquidSlider 玻璃圆钮。签名对齐现有调用参数。
+ */
+@Composable
+fun MiboSliderPreference(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    valueText: String? = null,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    onValueChangeFinished: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    top.yukonga.miuix.kmp.basic.BasicComponent(
+        modifier = modifier,
+        title = title,
+        summary = summary,
+        endActions = if (valueText != null) {
+            {
+                Row(
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .align(Alignment.CenterVertically),
+                ) {
+                    Text(
+                        text = valueText,
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = if (enabled) {
+                            MiuixTheme.colorScheme.onSurfaceVariantActions
+                        } else {
+                            MiuixTheme.colorScheme.disabledOnSecondaryVariant
+                        },
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        bottomAction = {
+            LiquidSlider(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                valueRange = valueRange,
+                onValueChangeFinished = onValueChangeFinished,
+            )
+        },
+        enabled = enabled,
+    )
 }
 
 private fun blendWithWhite(color: Color, fraction: Float): Color = Color(

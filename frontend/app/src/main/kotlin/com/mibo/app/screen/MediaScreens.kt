@@ -232,6 +232,7 @@ import com.mibo.app.ui.hyperGlassMaterial
 import com.mibo.app.ui.SystemGlassBackground
 import com.mibo.app.ui.coolBarGlassPanel
 import com.mibo.app.ui.LocalLiquidBackdrop
+import com.mibo.app.ui.LiquidSlider
 import com.mibo.app.ui.liquidGlassActive
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
@@ -239,8 +240,6 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -2070,7 +2069,7 @@ private fun ZoomableImage(
                         fontSize = 12.sp,
                     )
                     // 原 COUI IntentSlider 的播放状态/锥光装饰在 Miuix Slider 没有对应，拖动求进度行为不变。
-                    Slider(
+                    LiquidSlider(
                         value = displayPos.coerceIn(0L, effectiveDur).toFloat(),
                         onValueChange = { next ->
                             inlineScrubbing = true
