@@ -1,6 +1,12 @@
 package com.mibo.app.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -14,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -39,7 +44,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,40 +105,29 @@ private fun RollingDigit(
     color: Color,
     fontWeight: FontWeight?,
 ) {
-    val density = LocalDensity.current
-    val cellHeight = with(density) { (fontSize * 1.1f).toDp() }
-    val cellHeightPx = with(density) { cellHeight.toPx() }
-    // 首帧直接落在当前数字上（信息流卡片进场不滚），只有数值变化时滚。
-    val pos = remember { Animatable(digit.toFloat()) }
-    LaunchedEffect(digit) {
-        if (pos.value != digit.toFloat()) {
-            pos.animateTo(digit.toFloat(), tween(900, easing = HxEase))
-        }
-    }
-    Box(
-        modifier = Modifier
-            .width(with(density) { (fontSize * 0.62f).toDp() })
-            .height(cellHeight)
-            .clip(RoundedCornerShape(0.dp)),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            modifier = Modifier.offset {
-                IntOffset(0, -(pos.value * cellHeightPx).roundToInt())
-            },
-        ) {
-            for (d in 0..9) {
-                Text(
-                    text = d.toString(),
-                    fontSize = fontSize,
-                    lineHeight = fontSize * 1.1f,
-                    color = color,
-                    fontWeight = fontWeight,
-                    maxLines = 1,
-                    softWrap = false,
+    // 不用固定格高+整列偏移：Miuix Text 实际测量行高大于 1.1em，
+    // 偏移量对不齐会把数字裁到窗口外（#510 角标只剩「+」）。
+    // 改 AnimatedContent 上下滑动，尺寸由数字文本自然测量，永不裁切；
+    // 首帧直接显示当前数字，只有数值变化时滚。
+    AnimatedContent(
+        targetState = digit,
+        transitionSpec = {
+            (slideInVertically(tween(900, easing = HxEase)) { it } + fadeIn(tween(900, easing = HxEase)))
+                .togetherWith(
+                    slideOutVertically(tween(900, easing = HxEase)) { -it } + fadeOut(tween(900, easing = HxEase)),
                 )
-            }
-        }
+        },
+        label = "rollingDigit",
+    ) { d ->
+        Text(
+            text = d.toString(),
+            fontSize = fontSize,
+            lineHeight = fontSize * 1.1f,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -380,8 +373,8 @@ fun BadgePopHalo(
 /**
  * liquid-toggle：轨道 64×30 全圆角，关 rgba(0,0,0,.12)、开强调色纵向渐变
  * （原 #0A7AEA→#0071E3，这里走主题 primary 提亮→primary），背景 .35s 过渡；
- * 玻璃滑块 46×40、left -4→22、静止 scale .78、.55s --hx-spring 滑动，
- * 按压/切换瞬间 scale(1.12,.9) 拉长压扁 260ms 再弹回。
+ * 玻璃滑块 34×24 完整落在轨道内、left 3→27、垂直居中、.55s --hx-spring 滑动，
+ * 按压/切换瞬间 scale(1.18,.92) 拉长压扁 260ms 再弹回（#510 溢出修复后尺寸）。
  */
 @Composable
 fun LiquidToggle(
@@ -404,8 +397,10 @@ fun LiquidToggle(
         }
         prevChecked = checked
     }
+    // 滑块 34×24 完整落在 64×30 轨道内（左右各留 3dp），
+    // 不再用 46×40 探出轨道再靠 scale .78 收缩对齐（#510 偏上溢出）。
     val knobLeft by animateDpAsState(
-        targetValue = if (checked) 22.dp else (-4).dp,
+        targetValue = if (checked) 27.dp else 3.dp,
         animationSpec = tween(550, easing = HxSpring),
         label = "liquidToggleKnob",
     )
@@ -419,13 +414,14 @@ fun LiquidToggle(
         animationSpec = tween(350),
         label = "liquidToggleOnAlpha",
     )
+    // 静止 scale 1，按压/切换瞬间拉长压扁（原 1.12/.9 相对 .78 的比例）再弹回。
     val knobScaleX by animateFloatAsState(
-        targetValue = if (pressed || squish) 1.12f else 0.78f,
+        targetValue = if (pressed || squish) 1.18f else 1f,
         animationSpec = tween(550, easing = HxSpring),
         label = "liquidToggleKnobScaleX",
     )
     val knobScaleY by animateFloatAsState(
-        targetValue = if (pressed || squish) 0.9f else 0.78f,
+        targetValue = if (pressed || squish) 0.92f else 1f,
         animationSpec = tween(550, easing = HxSpring),
         label = "liquidToggleKnobScaleY",
     )
@@ -463,15 +459,17 @@ fun LiquidToggle(
                     ),
             )
         }
-        // 玻璃滑块：46×40 探出轨道上下（原 top:-5px），白玻璃渐变。
+        // 玻璃滑块：34×24，align CenterStart 保证垂直居中，offset 只管左右滑动。
         Box(
             Modifier
-                .offset(x = knobLeft, y = (-5).dp)
-                .size(width = 46.dp, height = 40.dp)
+                .align(Alignment.CenterStart)
+                .offset(x = knobLeft)
+                .size(width = 34.dp, height = 24.dp)
                 .graphicsLayer {
                     scaleX = knobScaleX
                     scaleY = knobScaleY
-                    shadowElevation = 12f
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    shadowElevation = 6f
                     shape = RoundedCornerShape(50)
                     clip = false
                 }
