@@ -32,6 +32,7 @@ import com.mibo.app.data.VisitorMintGate
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.components.BackIconButton
+import com.mibo.app.ui.components.TopBarTextButton
 import com.mibo.app.ui.components.WeiboWebView
 import com.mibo.app.ui.pageContainerColor
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -68,6 +69,22 @@ fun CaptchaHost() {
                         navigationIcon = {
                             BackIconButton { CaptchaGate.resolve(false) }
                         },
+                        actions = {
+                            // 兜底官方页没有自动完成信号，用户过完验证手动确认，
+                            // 同步登录态后唤醒签到重试一次（COBO 15d0839a）。
+                            if (CaptchaGate.pendingNote?.contains("未返回直达验证链接") == true) {
+                                TopBarTextButton("已完成验证", onClick = {
+                                    val manager = CookieManager.getInstance()
+                                    manager.flush()
+                                    val table = CookieVault.readDomains()
+                                    val header = CookieVault.authHeader(table, "m.weibo.cn")
+                                    if (header.contains("SUB=")) {
+                                        App.repo.onCaptchaSolved(header, table)
+                                    }
+                                    CaptchaGate.resolve(true)
+                                })
+                            }
+                        },
                     )
                     }
                 }
@@ -94,6 +111,9 @@ fun CaptchaHost() {
 
 private fun checkCaptchaSolved(finishedUrl: String) {
     val pending = CaptchaGate.pendingUrl ?: return
+    // 兜底官方超话页本身就在 m.weibo.cn 且带 SUB，自动判定会秒放行；
+    // 这种形态只认用户点「已完成验证」，不自动 resolve。
+    if (CaptchaGate.pendingNote?.contains("未返回直达验证链接") == true) return
     // 账号安全验证（security.weibo.com/verify）的完成落地页尚无样本：全程记下
     // 落地地址，真机一跑就知道过完验证跳回哪，再按实证收紧判定。
     if (pending.contains("security.weibo.com")) {

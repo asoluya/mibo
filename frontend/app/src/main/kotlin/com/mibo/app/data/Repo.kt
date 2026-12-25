@@ -2467,12 +2467,12 @@ class Repo(private val context: Context, private val store: Store) {
             recordSuperTopicCheckedIn(id)
             return desktop
         }
-        var verify = when {
-            result.needsCaptcha -> result
-            proxy?.needsCaptcha == true -> proxy
-            desktop?.needsCaptcha == true -> desktop
-            else -> null
-        }
+        // 多通道都报验证时优先带直达验证链接的（COBO 15d0839a 兜底优先级），
+        // 免得先选了没链接的那个、弹窗无处可去。
+        var verify = listOf(result, proxy, desktop)
+            .filterNotNull()
+            .filter { it.needsCaptcha }
+            .maxByOrNull { if (it.verifyUrl.isNotBlank()) 1 else 0 }
         if (verify != null && !captchaTried) {
             // 预热重试：通道报验证不等于没签上，先探 extend 的已签状态，再重取
             // 新鲜的签到链接重试一次客户端，能在本地消化的就不弹验证页。
@@ -2482,19 +2482,30 @@ class Repo(private val context: Context, private val store: Store) {
                     recordSuperTopicCheckedIn(id)
                     return warmed
                 }
-                if (warmed.needsCaptcha) verify = warmed
+                if (warmed.needsCaptcha &&
+                    (verify?.verifyUrl.isNullOrBlank() || warmed.verifyUrl.isNotBlank())
+                ) verify = warmed
             }
         }
         // 402004 是账号级安全验证（2026-12-06 真机日志实证：五个超话全回 402004、
         // msg「行为异常」+ scheme 指向 security.weibo.com 验证页，不是话题级极验）。
         // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
         // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
-        if (verify != null && !captchaTried && verify.verifyUrl.isNotBlank()) {
+        if (verify != null && !captchaTried) {
+            // 服务端没给直达验证链接时兜底打开对应超话官方页（COBO 15d0839a），
+            // 在页内完成验证后点「已完成验证」，回来自动重试一次，不只报错。
+            val targetUrl = verify.verifyUrl.ifBlank {
+                "https://m.weibo.cn/p/index?containerid=$id"
+            }
             // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
             // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
-            val note = if (App.settings.isCaptchaSolvedToday()) null
-                else "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
-            val solved = CaptchaGate.await(verify.verifyUrl, note)
+            val note = when {
+                verify.verifyUrl.isBlank() ->
+                    "微博未返回直达验证链接，已打开对应超话页面，完成验证后点击「已完成验证」"
+                App.settings.isCaptchaSolvedToday() -> null
+                else -> "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
+            }
+            val solved = CaptchaGate.await(targetUrl, note)
             ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
             if (solved) return superTopicCheckin(containerId, captchaTried = true)
             return verify

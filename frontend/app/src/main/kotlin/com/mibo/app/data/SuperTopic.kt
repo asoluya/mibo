@@ -205,8 +205,55 @@ data class SuperTopicBatchCheckinResult(
  * （网关以 result 或 error_msg 透传）；`result=402004` 需要极验验证；
  * 其余把 `error_msg`/`msg` 原样当失败原因。
  */
+/** 安全验证类错误码：402004 账号级、388000/20034 需完成安全验证（COBO 15d0839a 同口径）。 */
+private val SUPER_TOPIC_VERIFY_CODES = setOf(402004, 388000, 20034)
+
+/**
+ * 规范化验证页地址：解开 `sinaweibo://browser?url=` 包装，只放行 http(s) 的微博域名，
+ * 其余（非 http scheme、外部域名）一律丢弃，避免把任意 scheme 塞进 WebView。
+ */
+fun normalizeSuperTopicVerifyUrl(raw: String?): String {
+    var url = raw?.trim().orEmpty()
+    if (url.isEmpty()) return ""
+    if (url.startsWith("sinaweibo://browser", ignoreCase = true)) {
+        val encoded = url.substringAfter("url=", "")
+        if (encoded.isBlank()) return ""
+        url = try {
+            java.net.URLDecoder.decode(encoded, "UTF-8")
+        } catch (e: Throwable) {
+            return ""
+        }
+    }
+    if (!url.startsWith("https://", ignoreCase = true) &&
+        !url.startsWith("http://", ignoreCase = true)
+    ) return ""
+    val host = url.substringAfter("://").substringBefore("/").substringBefore("?").lowercase()
+    if (!host.endsWith("weibo.com") && !host.endsWith("weibo.cn")) return ""
+    return url
+}
+
+private fun looksLikeVerifyUrl(url: String): Boolean {
+    val lower = url.lowercase()
+    return listOf("verify", "captcha", "security", "passport", "challenge", "validate", "geetest")
+        .any { lower.contains(it) }
+}
+
+/**
+ * 从签到响应里提取直达验证页地址（COBO 15d0839a）：scheme / errurl / error_url /
+ * verify_url 等字段、根与 data 两层都看，优先取长得像验证页的，兜底取 errurl 类字段。
+ */
+fun extractSuperTopicVerifyUrl(root: JSONObject): String {
+    val data = root.optJSONObject("data")
+    val fields = listOf("scheme", "errurl", "error_url", "verify_url", "verifyUrl", "url")
+    val candidates = fields.flatMap { f ->
+        listOf(root.optString(f), data?.optString(f).orEmpty())
+    }.map { normalizeSuperTopicVerifyUrl(it) }.filter { it.isNotBlank() }
+    return candidates.firstOrNull { looksLikeVerifyUrl(it) } ?: candidates.firstOrNull().orEmpty()
+}
+
 fun parseSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
     val resultCode = root.optInt("result", -1)
+        .takeIf { it != -1 } ?: root.optString("errno").trim().toIntOrNull() ?: -1
     val errorMsg = root.str("error_msg").ifBlank { root.str("error") }.trim()
     val msg = root.str("msg").trim()
         .takeIf { it.any { c -> c in '一'..'鿿' } }.orEmpty()
@@ -230,12 +277,14 @@ fun parseSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
                 alreadyChecked = true,
                 message = "今日已签到",
             )
-        resultCode == 402004 -> SuperTopicCheckinResult(
+        resultCode in SUPER_TOPIC_VERIFY_CODES ||
+            ((msg.contains("验证") || msg.contains("滑块")) &&
+                extractSuperTopicVerifyUrl(root).isNotBlank()) -> SuperTopicCheckinResult(
             success = false,
             alreadyChecked = false,
             message = msg.ifBlank { "你最近的行为存在异常，请先验证身份后再进行操作。" },
             needsCaptcha = true,
-            verifyUrl = root.optString("scheme").ifBlank { data?.optString("scheme").orEmpty() },
+            verifyUrl = extractSuperTopicVerifyUrl(root),
         )
         resultCode == -100 -> SuperTopicCheckinResult(
             success = false,
@@ -286,6 +335,8 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
         msg,
     ).firstOrNull { it.isNotBlank() }.orEmpty()
     val scheme = root.str("scheme").ifBlank { data?.str("scheme").orEmpty() }.trim()
+    val errno = root.str("errno").trim()
+    val verifyUrl = extractSuperTopicVerifyUrl(root)
     return when {
         code == "100003" || ok == -100 || msg == "请先登录" -> SuperTopicCheckinResult(
             success = false,
@@ -303,13 +354,15 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
                 alreadyChecked = true,
                 message = detailMsg.ifBlank { "今日已签到" },
             )
-        code == "388000" || msg.contains("验证") || msg.contains("滑块") ||
+        code.toIntOrNull() in SUPER_TOPIC_VERIFY_CODES ||
+            errno.toIntOrNull() in SUPER_TOPIC_VERIFY_CODES ||
+            msg.contains("验证") || msg.contains("滑块") ||
             isSuperTopicVerifyScheme(scheme) -> SuperTopicCheckinResult(
                 success = false,
                 alreadyChecked = false,
                 message = detailMsg.ifBlank { "需要安全验证，请先完成验证后再签到" },
                 needsCaptcha = true,
-                verifyUrl = scheme,
+                verifyUrl = verifyUrl,
             )
         code == "100000" -> SuperTopicCheckinResult(
             success = true,
@@ -326,7 +379,7 @@ fun parseDesktopSuperTopicCheckin(root: JSONObject): SuperTopicCheckinResult {
             alreadyChecked = false,
             message = detailMsg.ifBlank { "需要安全验证，请先完成验证后再签到" },
             needsCaptcha = true,
-            verifyUrl = scheme,
+            verifyUrl = verifyUrl,
         )
         // 382006 权限错误：不是登录失效也不是验证，原文带回供上层挑选失败文案时避开。
         code == "382006" -> SuperTopicCheckinResult(
