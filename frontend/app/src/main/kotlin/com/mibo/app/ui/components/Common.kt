@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -298,7 +299,7 @@ fun LoadingState(modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 18.dp)
-            .androidx.compose.ui.layout.onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         repeat(3) {
