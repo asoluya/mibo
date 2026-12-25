@@ -7,11 +7,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -104,7 +106,12 @@ import com.mibo.app.ui.LocalBackdrop
 import com.mibo.app.ui.LocalImageOrigins
 import com.mibo.app.ui.LocalLiquidBackdrop
 import com.mibo.app.ui.LocalRouteSettled
+import com.mibo.app.ui.BookmarkFillIcon
+import com.mibo.app.ui.HxEase
+import com.mibo.app.ui.HxSpring
+import com.mibo.app.ui.LikeBurstIcon
 import com.mibo.app.ui.MiboIcons
+import com.mibo.app.ui.RollingCountText
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.Route
@@ -560,21 +567,18 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                                         ),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    DetailSectionTabLabel(
-                                        text = "转发 ${fmtCount(status?.reposts ?: 0)}",
-                                        selected = sectionTab == DetailSectionTab.Reposts,
-                                        onClick = {
-                                            sectionTab = DetailSectionTab.Reposts
-                                            if (!repostsLoaded && !loadingReposts) {
+                                    DetailSectionTabs(
+                                        repostsText = "转发 ${fmtCount(status?.reposts ?: 0)}",
+                                        commentsText = "评论 ${fmtCount(status?.comments ?: 0)}",
+                                        selected = sectionTab,
+                                        onSelect = { tab ->
+                                            sectionTab = tab
+                                            if (tab == DetailSectionTab.Reposts &&
+                                                !repostsLoaded && !loadingReposts
+                                            ) {
                                                 scope.launch { loadReposts(true) }
                                             }
                                         },
-                                    )
-                                    Spacer(Modifier.width(18.dp))
-                                    DetailSectionTabLabel(
-                                        text = "评论 ${fmtCount(status?.comments ?: 0)}",
-                                        selected = sectionTab == DetailSectionTab.Comments,
-                                        onClick = { sectionTab = DetailSectionTab.Comments },
                                     )
                                     Spacer(Modifier.weight(1f))
                                     if (sectionTab == DetailSectionTab.Comments) {
@@ -783,7 +787,9 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         enabled = !readOnly,
                     )
                     DetailFloatingToolbarItem(
-                        icon = if (currentFavorited) MiboIcons.StarFill else MiboIcons.Star,
+                        icon = MiboIcons.Star,
+                        bookmarkSaved = currentFavorited,
+                        filledIcon = MiboIcons.StarFill,
                         count = "",
                         contentDescription = if (currentFavorited) "已收藏" else "收藏",
                         onClick = {
@@ -798,7 +804,9 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     )
                     var detailLikeAnchor by remember { mutableStateOf(Rect.Zero) }
                     DetailFloatingToolbarItem(
-                        icon = if (current?.liked == true) MiboIcons.HeartFill else MiboIcons.Heart,
+                        icon = MiboIcons.Heart,
+                        burstLiked = current?.liked == true,
+                        filledIcon = MiboIcons.HeartFill,
                         count = fmtCount(current?.attitudes ?: 0),
                         contentDescription = if (current?.liked == true) "已赞" else "赞",
                         onClick = {
@@ -1742,15 +1750,17 @@ internal fun CommentActionButtons(
             .padding(horizontal = 4.dp, vertical = verticalPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (liked) MiboIcons.HeartFill else MiboIcons.Heart,
-            contentDescription = if (liked) "取消点赞" else "点赞",
-            modifier = Modifier.size(iconSize),
+        LikeBurstIcon(
+            liked = liked,
+            filledIcon = MiboIcons.HeartFill,
+            outlineIcon = MiboIcons.Heart,
             tint = likeTint,
+            size = iconSize,
+            contentDescription = if (liked) "取消点赞" else "点赞",
         )
         if (likes > 0) {
             Spacer(Modifier.width(iconGap))
-            Text(
+            RollingCountText(
                 text = fmtCount(likes),
                 fontSize = fontSize,
                 fontWeight = FontWeight.Medium,
@@ -2011,6 +2021,9 @@ private fun DetailFloatingToolbarItem(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     enabled: Boolean = true,
+    burstLiked: Boolean? = null,
+    bookmarkSaved: Boolean? = null,
+    filledIcon: ImageVector? = null,
 ) {
     val scheme = MiuixTheme.colorScheme
     val tint = when {
@@ -2039,20 +2052,34 @@ private fun DetailFloatingToolbarItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = tint,
-        )
+        when {
+            burstLiked != null && filledIcon != null -> LikeBurstIcon(
+                liked = burstLiked,
+                filledIcon = filledIcon,
+                outlineIcon = icon,
+                tint = tint,
+                size = 20.dp,
+            )
+            bookmarkSaved != null && filledIcon != null -> BookmarkFillIcon(
+                saved = bookmarkSaved,
+                filledIcon = filledIcon,
+                outlineIcon = icon,
+                tint = tint,
+                size = 20.dp,
+            )
+            else -> Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = tint,
+            )
+        }
         if (count.isNotEmpty()) {
-            Text(
+            RollingCountText(
                 text = count,
                 color = tint,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                softWrap = false,
             )
         }
     }
@@ -2061,27 +2088,83 @@ private fun DetailFloatingToolbarItem(
 private enum class DetailSectionTab { Reposts, Comments }
 
 @Composable
-private fun DetailSectionTabLabel(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun DetailSectionTabs(
+    repostsText: String,
+    commentsText: String,
+    selected: DetailSectionTab,
+    onSelect: (DetailSectionTab) -> Unit,
+) {
+    // halfxai sliding-tabs：指示条高 3、圆角 3、宽为标签宽 50% 居中，
+    // transform/width .5s --hx-spring 弹性滑动拉伸；标签色 .3s 过渡。
     val scheme = MiuixTheme.colorScheme
-    Column(
-        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val density = LocalDensity.current
+    var bounds by remember { mutableStateOf(listOf(Rect.Zero, Rect.Zero)) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val selectedIndex = if (selected == DetailSectionTab.Reposts) 0 else 1
+    val target = bounds[selectedIndex]
+    val indicatorWidthPx = target.width * 0.5f
+    val indicatorXPx = (target.left - origin.x) + (target.width - indicatorWidthPx) / 2f
+    val animatedX by animateFloatAsState(
+        targetValue = indicatorXPx,
+        animationSpec = tween(500, easing = HxSpring),
+        label = "detailTabIndicatorX",
+    )
+    val animatedWidth by animateFloatAsState(
+        targetValue = indicatorWidthPx,
+        animationSpec = tween(500, easing = HxSpring),
+        label = "detailTabIndicatorWidth",
+    )
+    Box(
+        Modifier.onGloballyPositioned { origin = it.positionInWindow() },
     ) {
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) scheme.onSurface else scheme.onSurfaceSecondary,
-        )
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .width(22.dp)
-                .height(2.5.dp)
-                .background(
-                    if (selected) scheme.primary else Color.Transparent,
-                    RoundedCornerShape(50),
-                ),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf(
+                DetailSectionTab.Reposts to repostsText,
+                DetailSectionTab.Comments to commentsText,
+            ).forEachIndexed { index, (tab, text) ->
+                if (index > 0) Spacer(Modifier.width(18.dp))
+                val active = tab == selected
+                val color by animateColorAsState(
+                    targetValue = if (active) scheme.onSurface else scheme.onSurfaceSecondary,
+                    animationSpec = tween(300),
+                    label = "detailTabColor",
+                )
+                Column(
+                    modifier = Modifier
+                        .onGloballyPositioned { coordinates ->
+                            val pos = coordinates.positionInWindow()
+                            val rect = Rect(
+                                pos.x, pos.y,
+                                pos.x + coordinates.size.width.toFloat(),
+                                pos.y + coordinates.size.height.toFloat(),
+                            )
+                            if (bounds[index] != rect) {
+                                bounds = bounds.toMutableList().also { it[index] = rect }
+                            }
+                        }
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = text,
+                        fontSize = 14.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = color,
+                    )
+                    Spacer(Modifier.height(5.5.dp))
+                }
+            }
+        }
+        if (target.width > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset { IntOffset(animatedX.roundToInt(), 0) }
+                    .width(with(density) { animatedWidth.toDp() })
+                    .height(3.dp)
+                    .background(scheme.primary, RoundedCornerShape(3.dp)),
+            )
+        }
     }
 }

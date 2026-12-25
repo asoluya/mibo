@@ -273,21 +273,48 @@ val MiboUnreadRed = Color(0xFFFF3B30)
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    // ui-motion-params: shimmer 骨架（1.8s 一扫）替代纯转圈，克制且预告版式。
+    // halfxai skeleton-shimmer：1.4s linear 无限扫，渐变 rgba(0,0,0,.07)→
+    // rgba(255,255,255,.95)@40%→rgba(0,0,0,.07)@80%、background-size 300%，
+    // 头像 52 圆 + 12 高/r6 条、间隔 9、短条 55%。深色模式高光降 alpha 防刺眼。
     val scheme = MiuixTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     val transition = rememberInfiniteTransition(label = "mibo_shimmer")
     val shift by transition.animateFloat(
-        initialValue = -1f, targetValue = 2f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        initialValue = 1f, targetValue = -0.5f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
         label = "mibo_shimmer_shift",
     )
+    var widthPx by remember { mutableStateOf(900f) }
+    val base = scheme.onSurface.copy(alpha = 0.07f)
+    val highlight = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.95f)
+    // background-size 300%：渐变带宽 = 3 倍容器宽，background-position 100%→-50%。
+    val band = widthPx * 3f
+    val startX = shift * (widthPx - band)
     val brush = Brush.horizontalGradient(
-        colors = listOf(scheme.surfaceContainer, scheme.surfaceContainer.copy(alpha = 0.35f), scheme.surfaceContainer),
-        startX = shift * 600f - 600f, endX = shift * 600f,
+        colorStops = arrayOf(0f to base, 0.4f to highlight, 0.8f to base, 1f to base),
+        startX = startX, endX = startX + band,
     )
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        repeat(3) { i ->
-            Box(Modifier.fillMaxWidth(if (i == 2) 0.62f else 1f).height(72.dp).clip(RoundedCornerShape(16.dp)).background(brush))
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .androidx.compose.ui.layout.onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        repeat(3) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(brush))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(brush))
+                    Box(Modifier.fillMaxWidth(0.55f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(brush))
+                }
+            }
         }
     }
 }
@@ -375,6 +402,11 @@ fun ActionIcon(
     /** 只读流里按钮留着给人看计数，但不响应点击。 */
     enabled: Boolean = true,
     contentDescription: String? = null,
+    /** halfxai like-heart：非 null 时图标走点赞迸发动画（filledIcon 为点亮态图标）。 */
+    burstLiked: Boolean? = null,
+    /** halfxai bookmark-save：非 null 时图标走收藏灌满动画。 */
+    bookmarkSaved: Boolean? = null,
+    filledIcon: ImageVector? = null,
 ) {
     val color = if (enabled) tint else tint.copy(alpha = 0.38f)
     val shape = remember { RoundedCornerShape(8.dp) }
@@ -386,9 +418,28 @@ fun ActionIcon(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
-        Icon(icon, contentDescription ?: text.ifBlank { null }, Modifier.size(17.dp), tint = color)
+        when {
+            burstLiked != null && filledIcon != null -> com.mibo.app.ui.LikeBurstIcon(
+                liked = burstLiked,
+                filledIcon = filledIcon,
+                outlineIcon = icon,
+                tint = color,
+                size = 17.dp,
+                contentDescription = contentDescription ?: text.ifBlank { null },
+            )
+            bookmarkSaved != null && filledIcon != null -> com.mibo.app.ui.BookmarkFillIcon(
+                saved = bookmarkSaved,
+                filledIcon = filledIcon,
+                outlineIcon = icon,
+                tint = color,
+                size = 17.dp,
+                contentDescription = contentDescription ?: text.ifBlank { null },
+            )
+            else -> Icon(icon, contentDescription ?: text.ifBlank { null }, Modifier.size(17.dp), tint = color)
+        }
         if (text.isNotBlank()) {
-            Text(text, fontSize = 12.sp, color = color)
+            // halfxai number-flow：计数逐位滚动。
+            com.mibo.app.ui.RollingCountText(text, fontSize = 12.sp, color = color)
         }
     }
 }

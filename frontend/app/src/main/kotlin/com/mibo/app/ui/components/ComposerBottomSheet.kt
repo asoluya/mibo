@@ -341,6 +341,8 @@ fun ComposerBottomSheet(
         // Miuix 没有 showDragHandle / panelPaddingBottom：拖拽柄用透明色隐藏，
         // 底部留白由 insideMargin.height（即 bottomGap）承担，与原 panelPaddingBottom = 0 等价。
         dragHandleColor = Color.Transparent,
+        // halfxai bottom-sheet：面板上圆角 24；滑入弹簧/下滑关闭由 Miuix 面板承担。
+        cornerRadius = 24.dp,
         backgroundColor = ComposerPanel.panelColor(),
         insideMargin = DpSize(ComposerPanel.SideInset, bottomGap),
         allowDismiss = !submitting,

@@ -50,7 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.mibo.app.data.WeiboVisibility
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.mibo.app.ui.MiboSwitchPreference
 import com.mibo.app.data.applyComposerReplacement
 import com.mibo.app.data.detectComposerTrigger
 import com.mibo.app.data.resolveMediaPick
@@ -363,7 +363,7 @@ fun PublishScreen(nav: NavState, draft: String) {
                 }
                 if (hasMotion) {
                     Spacer(Modifier.height(10.dp))
-                    SwitchPreference(
+                    MiboSwitchPreference(
                         checked = livePhoto,
                         onCheckedChange = { livePhoto = it },
                         title = "以实况图发布（实验）",
@@ -388,6 +388,7 @@ fun PublishScreen(nav: NavState, draft: String) {
     OverlayBottomSheet(
         show = emojiOpen,
         title = "表情",
+        cornerRadius = 24.dp,
         onDismissRequest = { emojiOpen = false },
     ) {
         WeiboEmojiPanel(

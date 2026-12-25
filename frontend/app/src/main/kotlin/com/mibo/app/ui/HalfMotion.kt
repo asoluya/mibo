@@ -1,0 +1,534 @@
+package com.mibo.app.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * halfxai UI（ui.halfxai.com，MIT）动效参数的 Compose 复刻层。
+ * 原库 token：--hx-ease cubic-bezier(.16,1,.3,1)，--hx-spring cubic-bezier(.34,1.56,.64,1)，
+ * --hx-accent #0071E3。各组件时长/缩放/位移照 components.json 原文；
+ * 颜色改走 Miuix 主题（强调色随莫奈风格走、深色模式不瞎），形态与参数不改。
+ */
+val HxEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+val HxSpring = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
+
+/** number-flow：每位数字一列 0–9，translateY(-1.1em × digit)，.9s --hx-ease。 */
+@Composable
+fun RollingCountText(
+    text: String,
+    fontSize: TextUnit = 12.sp,
+    color: Color = MiuixTheme.colorScheme.onSurfaceSecondary,
+    fontWeight: FontWeight? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        text.forEach { ch ->
+            if (ch.isDigit()) {
+                RollingDigit(ch.digitToInt(), fontSize, color, fontWeight)
+            } else {
+                Text(
+                    text = ch.toString(),
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.1f,
+                    color = color,
+                    fontWeight = fontWeight,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RollingDigit(
+    digit: Int,
+    fontSize: TextUnit,
+    color: Color,
+    fontWeight: FontWeight?,
+) {
+    val density = LocalDensity.current
+    val cellHeight = with(density) { (fontSize * 1.1f).toDp() }
+    val cellHeightPx = with(density) { cellHeight.toPx() }
+    // 首帧直接落在当前数字上（信息流卡片进场不滚），只有数值变化时滚。
+    val pos = remember { Animatable(digit.toFloat()) }
+    LaunchedEffect(digit) {
+        if (pos.value != digit.toFloat()) {
+            pos.animateTo(digit.toFloat(), tween(900, easing = HxEase))
+        }
+    }
+    Box(
+        modifier = Modifier
+            .width(with(density) { (fontSize * 0.62f).toDp() })
+            .height(cellHeight)
+            .clip(RoundedCornerShape(0.dp)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier.offset {
+                IntOffset(0, -(pos.value * cellHeightPx).roundToInt())
+            },
+        ) {
+            for (d in 0..9) {
+                Text(
+                    text = d.toString(),
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.1f,
+                    color = color,
+                    fontWeight = fontWeight,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * like-heart：点亮时爱心 .6s --hx-spring 弹跳（scale 1→.6@25%→1.25@60%→1），
+ * 外圈光环 .6s --hx-ease 从 scale .3 扩到 1.4 淡出，10 颗小圆点 600ms
+ * --hx-ease 向外迸 22–30px 缩到 0。只做动画层，不碰点赞请求。
+ * 调用方须以微博/评论 id 做 key，防列表复用串触发。
+ */
+@Composable
+fun LikeBurstIcon(
+    liked: Boolean,
+    filledIcon: ImageVector,
+    outlineIcon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 17.dp,
+    contentDescription: String? = null,
+) {
+    val scheme = MiuixTheme.colorScheme
+    var prevLiked by remember { mutableStateOf(liked) }
+    var burst by remember { mutableIntStateOf(0) }
+    LaunchedEffect(liked) {
+        if (liked && !prevLiked) burst++
+        prevLiked = liked
+    }
+    val progress = remember { Animatable(1f) }
+    val popScale = remember { Animatable(1f) }
+    LaunchedEffect(burst) {
+        if (burst == 0) return@LaunchedEffect
+        // 与下方 popScale 同长 600ms 并行：光环/粒子走 ease，爱心走 keyframes 弹跳。
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(600, easing = HxEase))
+    }
+    LaunchedEffect(burst) {
+        if (burst == 0) return@LaunchedEffect
+        popScale.animateTo(
+            1f,
+            keyframes {
+                durationMillis = 600
+                1f at 0
+                0.6f at 150
+                1.25f at 360
+                1f at 600
+            },
+        )
+    }
+    val p = progress.value
+    val particleColors = listOf(
+        scheme.primary,
+        scheme.primary.copy(alpha = 0.55f),
+        scheme.onSurface,
+        scheme.onSurfaceSecondary,
+    )
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        if (p < 1f) {
+            Canvas(modifier = Modifier.size(size + 12.dp)) {
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                // 光环：原组件 inset:-6px、2px 描边、scale .3→1.4、opacity 1→0。
+                val ringRadius = (this.size.minDimension / 2f - 1.dp.toPx()) *
+                    (0.3f + 1.1f * p)
+                drawCircle(
+                    color = scheme.primary.copy(alpha = 1f - p),
+                    radius = ringRadius,
+                    center = center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                )
+                // 粒子：10 颗、6px、距离 22+rand*8、scale 1→0、opacity 1→.2。
+                for (i in 0 until 10) {
+                    val angle = i / 10.0 * Math.PI * 2
+                    val dist = (22f + (i * 37 % 8)) * densityScale(size) * p
+                    val r = 3.dp.toPx() * (1f - p)
+                    if (r <= 0f) continue
+                    drawCircle(
+                        color = particleColors[i % 4].copy(alpha = 1f - 0.8f * p),
+                        radius = r,
+                        center = Offset(
+                            center.x + (cos(angle) * dist).toFloat(),
+                            center.y + (sin(angle) * dist).toFloat(),
+                        ),
+                    )
+                }
+            }
+        }
+        Icon(
+            imageVector = if (liked) filledIcon else outlineIcon,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                },
+            tint = tint,
+        )
+    }
+}
+
+/** 原组件图标 28px，Mibo 操作栏 17dp，粒子距离按图标比例缩放。 */
+private fun densityScale(size: Dp): Float = size.value / 28f * 2.2f
+
+/**
+ * bookmark-save：填充层从顶部 scaleY 0→1 灌满（.55s --hx-ease，
+ * transform-origin 50% 3px），图标 translateY -6px→0 落下（.6s --hx-spring）。
+ * Mibo 收藏图标是星星（定版），灌满动画套在星星上。
+ */
+@Composable
+fun BookmarkFillIcon(
+    saved: Boolean,
+    filledIcon: ImageVector,
+    outlineIcon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 17.dp,
+    contentDescription: String? = null,
+) {
+    val fill by animateFloatAsState(
+        targetValue = if (saved) 1f else 0f,
+        animationSpec = tween(550, easing = HxEase),
+        label = "bookmarkFill",
+    )
+    var prevSaved by remember { mutableStateOf(saved) }
+    var drop by remember { mutableIntStateOf(0) }
+    LaunchedEffect(saved) {
+        if (saved && !prevSaved) drop++
+        prevSaved = saved
+    }
+    val dropY = remember { Animatable(0f) }
+    LaunchedEffect(drop) {
+        if (drop == 0) return@LaunchedEffect
+        dropY.snapTo(-6f)
+        dropY.animateTo(0f, tween(600, easing = HxSpring))
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .offset { IntOffset(0, dropY.value.roundToInt()) },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Icon(
+            imageVector = outlineIcon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(size),
+            tint = tint,
+        )
+        if (fill > 0f) {
+            Box(
+                modifier = Modifier
+                    .width(size)
+                    .height(size * fill)
+                    .clip(RoundedCornerShape(0.dp)),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Icon(
+                    imageVector = filledIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(size),
+                    tint = tint,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * notify-bell 摇摆：.8s --hx-ease，rotate 0→18°→-15°→10°→-6°→3°→0，
+ * transform-origin 50% 8%。trigger 每次递增摇一轮。
+ */
+@Composable
+fun rememberBellRingRotation(trigger: Int): Float {
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger == 0) return@LaunchedEffect
+        rotation.snapTo(0f)
+        rotation.animateTo(
+            0f,
+            keyframes {
+                durationMillis = 800
+                0f at 0
+                18f at 120
+                -15f at 240
+                10f at 360
+                -6f at 480
+                3f at 600
+                0f at 800
+            },
+        )
+    }
+    return rotation.value
+}
+
+/** 铃铛摇摆的旋转轴（原组件 transform-origin: 50% 8%）。 */
+val BellRingOrigin = TransformOrigin(0.5f, 0.08f)
+
+/**
+ * notify-bell 角标：pop .5s --hx-spring（scale .4→1）+ 光环 .8s --hx-ease
+ * （scale 1→1.9、opacity .9→0）。trigger 递增时播一轮。
+ */
+@Composable
+fun BadgePopHalo(
+    trigger: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val pop = remember { Animatable(1f) }
+    val halo = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (trigger == 0) return@LaunchedEffect
+        pop.snapTo(0.4f)
+        pop.animateTo(1f, tween(500, easing = HxSpring))
+    }
+    LaunchedEffect(trigger) {
+        if (trigger == 0) return@LaunchedEffect
+        halo.snapTo(0f)
+        halo.animateTo(1f, tween(800, easing = HxEase))
+    }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (halo.value < 1f) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val s = 1f + 0.9f * halo.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.9f * (1f - halo.value)
+                    }
+                    .border(2.dp, scheme.error, RoundedCornerShape(50)),
+            )
+        }
+        Box(
+            Modifier.graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            },
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * liquid-toggle：轨道 64×30 全圆角，关 rgba(0,0,0,.12)、开强调色纵向渐变
+ * （原 #0A7AEA→#0071E3，这里走主题 primary 提亮→primary），背景 .35s 过渡；
+ * 玻璃滑块 46×40、left -4→22、静止 scale .78、.55s --hx-spring 滑动，
+ * 按压/切换瞬间 scale(1.12,.9) 拉长压扁 260ms 再弹回。
+ */
+@Composable
+fun LiquidToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var squish by remember { mutableStateOf(false) }
+    var prevChecked by remember { mutableStateOf(checked) }
+    LaunchedEffect(checked) {
+        if (checked != prevChecked) {
+            squish = true
+            delay(260)
+            squish = false
+        }
+        prevChecked = checked
+    }
+    val knobLeft by animateDpAsState(
+        targetValue = if (checked) 22.dp else (-4).dp,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidToggleKnob",
+    )
+    val trackOff by animateColorAsState(
+        targetValue = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f),
+        animationSpec = tween(350),
+        label = "liquidToggleTrackOff",
+    )
+    val onAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(350),
+        label = "liquidToggleOnAlpha",
+    )
+    val knobScaleX by animateFloatAsState(
+        targetValue = if (pressed || squish) 1.12f else 0.78f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidToggleKnobScaleX",
+    )
+    val knobScaleY by animateFloatAsState(
+        targetValue = if (pressed || squish) 0.9f else 0.78f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidToggleKnobScaleY",
+    )
+    Box(
+        modifier = modifier
+            .size(width = 64.dp, height = 30.dp)
+            .semantics { contentDescription = if (checked) "已开启" else "已关闭" }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Switch,
+            ) { onCheckedChange(!checked) },
+    ) {
+        // 轨道：关态底色 + 开态渐变淡入（原 background .35s 过渡）。
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(50))
+                .background(trackOff),
+        )
+        if (onAlpha > 0f) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = onAlpha }
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                blendWithWhite(scheme.primary, 0.18f),
+                                scheme.primary,
+                            ),
+                        ),
+                    ),
+            )
+        }
+        // 玻璃滑块：46×40 探出轨道上下（原 top:-5px），白玻璃渐变。
+        Box(
+            Modifier
+                .offset(x = knobLeft, y = (-5).dp)
+                .size(width = 46.dp, height = 40.dp)
+                .graphicsLayer {
+                    scaleX = knobScaleX
+                    scaleY = knobScaleY
+                    shadowElevation = 12f
+                    shape = RoundedCornerShape(50)
+                    clip = false
+                }
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.verticalGradient(
+                        if (pressed || squish) {
+                            listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.2f),
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.95f),
+                                Color.White.copy(alpha = 0.65f),
+                            )
+                        },
+                    ),
+                )
+                .border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(50)),
+        )
+    }
+}
+
+private fun blendWithWhite(color: Color, fraction: Float): Color = Color(
+    red = color.red + (1f - color.red) * fraction,
+    green = color.green + (1f - color.green) * fraction,
+    blue = color.blue + (1f - color.blue) * fraction,
+    alpha = color.alpha,
+)
+
+/**
+ * 设置页开关行：行布局照 Miuix SwitchPreference（BasicComponent + 整行点击切换），
+ * 开关本体换 halfxai liquid-toggle。签名与 SwitchPreference 对齐常用参数。
+ */
+@Composable
+fun MiboSwitchPreference(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    enabled: Boolean = true,
+) {
+    top.yukonga.miuix.kmp.basic.BasicComponent(
+        modifier = modifier,
+        title = title,
+        summary = summary,
+        endActions = {
+            LiquidToggle(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+            )
+        },
+        onClick = { if (enabled) onCheckedChange(!checked) },
+        role = Role.Switch,
+        enabled = enabled,
+    )
+}

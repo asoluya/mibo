@@ -577,6 +577,7 @@ fun ChatScreen(nav: NavState, uid: String, name: String, gid: String = "") {
 
     OverlayBottomSheet(
         show = emojiOpen,
+        cornerRadius = 24.dp,
         // 「表情」从大标题挪到顶栏「关闭」右边，省下的 42dp 全给表情网格，
         // 同样的面板高度能多显示一排。
         startAction = {

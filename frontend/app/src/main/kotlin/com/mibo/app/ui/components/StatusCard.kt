@@ -407,26 +407,34 @@ fun StatusCard(
                         val pos = coordinates.positionInWindow()
                         likeAnchor = Rect(pos.x, pos.y, pos.x + coordinates.size.width.toFloat(), pos.y + coordinates.size.height.toFloat())
                     }) {
-                        ActionIcon(
-                            icon = if (status.liked) MiboIcons.HeartFill else MiboIcons.Heart,
-                            text = fmtCount(status.attitudes),
-                            onClick = { onLike(likeAnchor) },
-                            tint = if (status.liked) scheme.primary else scheme.onSurfaceSecondary,
-                            enabled = actionsEnabled,
-                        )
+                        androidx.compose.runtime.key(status.id) {
+                            ActionIcon(
+                                icon = MiboIcons.Heart,
+                                text = fmtCount(status.attitudes),
+                                onClick = { onLike(likeAnchor) },
+                                tint = if (status.liked) scheme.primary else scheme.onSurfaceSecondary,
+                                enabled = actionsEnabled,
+                                burstLiked = status.liked,
+                                filledIcon = MiboIcons.HeartFill,
+                            )
+                        }
                     }
                     Box(Modifier.onGloballyPositioned { coordinates ->
                         val pos = coordinates.positionInWindow()
                         favAnchor = Rect(pos.x, pos.y, pos.x + coordinates.size.width.toFloat(), pos.y + coordinates.size.height.toFloat())
                     }) {
-                        ActionIcon(
-                            icon = if (cloudFavorited) MiboIcons.StarFill else MiboIcons.Star,
-                            text = "",
-                            onClick = handleCloudFavorite,
-                            tint = if (cloudFavorited) scheme.primary else scheme.onSurfaceSecondary,
-                            enabled = actionsEnabled,
-                            contentDescription = "收藏微博",
-                        )
+                        androidx.compose.runtime.key(status.id) {
+                            ActionIcon(
+                                icon = MiboIcons.Star,
+                                text = "",
+                                onClick = handleCloudFavorite,
+                                tint = if (cloudFavorited) scheme.primary else scheme.onSurfaceSecondary,
+                                enabled = actionsEnabled,
+                                contentDescription = "收藏微博",
+                                bookmarkSaved = cloudFavorited,
+                                filledIcon = MiboIcons.StarFill,
+                            )
+                        }
                     }
                 }
             }

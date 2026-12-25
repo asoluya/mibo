@@ -144,7 +144,7 @@ import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.mibo.app.ui.MiboSwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.CoroutineScope
@@ -367,7 +367,7 @@ private fun LazyListScope.displaySettingsItems(
                 onClick = { state.pickBottomBar = true },
                 modifier = Modifier.testTag("settings_bottom_bar_customize"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.expandAutoClose,
                 onCheckedChange = {
                     state.expandAutoClose = it
@@ -377,7 +377,7 @@ private fun LazyListScope.displaySettingsItems(
                 summary = "底栏按钮展开后，点任意其他地方自动收起",
                 modifier = Modifier.testTag("settings_expand_auto_close"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.hideBarsOnScroll,
                 onCheckedChange = {
                     state.hideBarsOnScroll = it
@@ -387,7 +387,7 @@ private fun LazyListScope.displaySettingsItems(
                 summary = "向下滑动浏览时自动收起顶栏与底栏，向上滑动恢复",
                 modifier = Modifier.testTag("settings_hide_bars_on_scroll"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.predictiveBack,
                 onCheckedChange = {
                     state.predictiveBack = it
@@ -397,7 +397,7 @@ private fun LazyListScope.displaySettingsItems(
                 summary = "关闭后返回不再跟手预览，按普通返回处理",
                 modifier = Modifier.testTag("settings_predictive_back"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.inAppBrowser,
                 onCheckedChange = {
                     state.inAppBrowser = it
@@ -449,7 +449,7 @@ private fun LazyListScope.feedSettingsItems(
                 summary = state.feedFarRightTab.label,
                 onClick = { state.pickFeedFarRight = true },
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.monitorNewPosts,
                 onCheckedChange = { App.settings.applyMonitorNewPosts(it) },
                 title = "监测新帖",
@@ -495,42 +495,42 @@ private fun LazyListScope.feedSettingsItems(
                     minLines = 1,
                 )
             }
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.reverseBrowse,
                 onCheckedChange = { App.settings.applyReverseBrowse(it) },
                 title = "逆序浏览",
                 summary = "刷新后停在上次读到的位置，新微博按时间从旧到新接着读；开启时监测新帖不自动刷新",
                 modifier = Modifier.testTag("settings_reverse_browse"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.livePhotoAutoPlay,
                 onCheckedChange = { App.settings.applyLivePhotoAutoPlay(it) },
                 title = "实况图自动播放",
                 summary = "进入或滑动到实况图时自动播放一次，结束后仅支持长按重播",
                 modifier = Modifier.testTag("settings_live_photo_auto_play"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.livePhotoSound,
                 onCheckedChange = { App.settings.applyLivePhotoSound(it) },
                 title = "实况图播放声音",
                 summary = "播放实况图时同步播放附带的视频声音",
                 modifier = Modifier.testTag("settings_live_photo_sound"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.likeConfirm,
                 onCheckedChange = { App.settings.applyLikeConfirm(it) },
                 title = "点赞前确认",
                 summary = "点赞时先弹柔光玻璃确认框，防误触",
                 modifier = Modifier.testTag("settings_like_confirm"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.favoriteConfirm,
                 onCheckedChange = { App.settings.applyFavoriteConfirm(it) },
                 title = "收藏前确认",
                 summary = "收藏时先弹柔光玻璃确认框，防误触",
                 modifier = Modifier.testTag("settings_favorite_confirm"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = App.settings.searchHideHotSearch,
                 onCheckedChange = { App.settings.applySearchHideHotSearch(it) },
                 title = "搜索隐藏热搜",
@@ -587,7 +587,7 @@ private fun LazyListScope.updateSettingsItems(
                 summary = "点按复制提取码并打开夸克网盘 · 提取码 $UpdateQuarkShareCode",
                 onClick = { openQuarkShareUpdate(context) },
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.autoCheckUpdate,
                 onCheckedChange = {
                     state.autoCheckUpdate = it
@@ -596,7 +596,7 @@ private fun LazyListScope.updateSettingsItems(
                 title = "自动检查更新",
                 modifier = Modifier.testTag("settings_auto_update"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.checkUpdateOnStartup,
                 onCheckedChange = {
                     state.checkUpdateOnStartup = it
@@ -605,7 +605,7 @@ private fun LazyListScope.updateSettingsItems(
                 title = "启动检测更新",
                 modifier = Modifier.testTag("settings_startup_update"),
             )
-            SwitchPreference(
+            MiboSwitchPreference(
                 checked = state.acceptPrerelease,
                 onCheckedChange = {
                     state.acceptPrerelease = it
@@ -1186,7 +1186,7 @@ fun BarPositionScreen(nav: NavState) {
                         valueRange = 0f..1f,
                         modifier = Modifier.testTag("settings_bar_glass_alpha"),
                     )
-                    SwitchPreference(
+                    MiboSwitchPreference(
                         checked = hdrGlassHighlight,
                         onCheckedChange = {
                             hdrGlassHighlight = it
@@ -1198,7 +1198,7 @@ fun BarPositionScreen(nav: NavState) {
                     )
                     // 液态玻璃打开时与高透互斥，高透行直接隐藏，关液态后恢复显示。
                     if (!liquidGlassSwitch) {
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = systemGlassExperimental,
                             onCheckedChange = {
                                 systemGlassExperimental = it
@@ -1209,7 +1209,7 @@ fun BarPositionScreen(nav: NavState) {
                             modifier = Modifier.testTag("settings_system_glass_experimental"),
                         )
                     }
-                    SwitchPreference(
+                    MiboSwitchPreference(
                         checked = liquidGlassSwitch,
                         onCheckedChange = {
                             liquidGlassSwitch = it
@@ -1233,7 +1233,7 @@ fun BarPositionScreen(nav: NavState) {
                             modifier = Modifier.testTag("settings_liquid_glass_refraction"),
                         )
                     }
-                    SwitchPreference(
+                    MiboSwitchPreference(
                         checked = homeStatusBarBlur,
                         onCheckedChange = {
                             homeStatusBarBlur = it
@@ -1622,7 +1622,7 @@ fun NotifySettingsScreen(nav: NavState) {
                         cornerRadius = CardDefaults.CornerRadius,
                         insideMargin = PaddingValues(0.dp),
                     ) {
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = enabled,
                             onCheckedChange = { want ->
                                 if (!want) {
@@ -1639,7 +1639,7 @@ fun NotifySettingsScreen(nav: NavState) {
                             summary = "应用不在前台时，定时检查新的赞、评论和 @，有新的就发系统通知",
                             modifier = Modifier.testTag("notify_enabled"),
                         )
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = newPosts,
                             onCheckedChange = { v ->
                                 newPosts = v
@@ -1649,7 +1649,7 @@ fun NotifySettingsScreen(nav: NavState) {
                             summary = "关注的人发新微博时也发一条通知",
                             modifier = Modifier.testTag("notify_new_posts"),
                         )
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = hotPush,
                             onCheckedChange = { want ->
                                 if (!want) {
@@ -1666,7 +1666,7 @@ fun NotifySettingsScreen(nav: NavState) {
                             title = "微博热点推送",
                             modifier = Modifier.testTag("notify_hot_push"),
                         )
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = specialOnly,
                             onCheckedChange = { v ->
                                 specialOnly = v
@@ -1915,7 +1915,7 @@ fun KeywordBlockScreen(nav: NavState) {
                         cornerRadius = CardDefaults.CornerRadius,
                         insideMargin = PaddingValues(0.dp),
                     ) {
-                        SwitchPreference(
+                        MiboSwitchPreference(
                             checked = App.settings.keywordBlockEnabled,
                             onCheckedChange = { App.settings.applyKeywordBlockEnabled(it) },
                             title = "关键词屏蔽",

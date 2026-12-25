@@ -63,6 +63,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1958,7 +1959,7 @@ private fun SegmentedTabRow(
     LaunchedEffect(selectedIndex) {
         posAnim.animateTo(
             selectedIndex.toFloat(),
-            spring(dampingRatio = 0.65f, stiffness = 320f),
+            tween(500, easing = HxSpring),
         )
     }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -2909,6 +2910,14 @@ private fun FloatingTabItem(
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "tabPressScale",
     )
+    // halfxai notify-bell：未读红点新出现时图标摇摆一轮、红点 pop+光环。
+    var prevShowDot by remember { mutableStateOf(showDot) }
+    var bellTrigger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showDot) {
+        if (showDot && !prevShowDot) bellTrigger++
+        prevShowDot = showDot
+    }
+    val bellRotation = rememberBellRingRotation(bellTrigger)
     Column(
         modifier
             .width(itemWidth)
@@ -2933,17 +2942,27 @@ private fun FloatingTabItem(
             Image(
                 imageVector = if (shownSelected) selectedIcon else icon,
                 contentDescription = label,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier
+                    .size(26.dp)
+                    .graphicsLayer {
+                        rotationZ = bellRotation
+                        transformOrigin = BellRingOrigin
+                    },
                 colorFilter = ColorFilter.tint(tint),
             )
             if (showDot) {
-                Box(
-                    Modifier
+                BadgePopHalo(
+                    trigger = bellTrigger,
+                    modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 3.dp, y = (-3).dp)
-                        .size(8.dp)
-                        .background(colorScheme.error, CircleShape),
-                )
+                        .offset(x = 3.dp, y = (-3).dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .background(colorScheme.error, CircleShape),
+                    )
+                }
             }
             if (badgeCount > 0) {
                 UnreadCountBadge(
@@ -2963,21 +2982,29 @@ private fun FloatingTabItem(
  */
 @Composable
 private fun UnreadCountBadge(count: Int, modifier: Modifier = Modifier) {
-    // SlidingNumber 弹簧 ζ0.98/933：数字滚动而非跳变；11sp 守 apple-design 小字下限。
-    val shown by animateIntAsState(count, spring(dampingRatio = 0.98f, stiffness = 933f), label = "unreadCount")
-    Box(
-        modifier
-            .semantics { contentDescription = "未读 $count 条" }
-            .background(MiuixTheme.colorScheme.error, RoundedCornerShape(50))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (shown > 99) "+99" else "+$shown",
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-        )
+    // halfxai number-flow 逐位滚动 + notify-bell 角标 pop/光环（计数变大时）；
+    // 11sp 守 apple-design 小字下限。
+    var prevCount by remember { mutableIntStateOf(count) }
+    var popTrigger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(count) {
+        if (count > prevCount) popTrigger++
+        prevCount = count
+    }
+    BadgePopHalo(trigger = popTrigger, modifier = modifier) {
+        Box(
+            Modifier
+                .semantics { contentDescription = "未读 $count 条" }
+                .background(MiuixTheme.colorScheme.error, RoundedCornerShape(50))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            RollingCountText(
+                text = if (count > 99) "+99" else "+$count",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
