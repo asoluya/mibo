@@ -2042,7 +2042,7 @@ private fun DetailFloatingToolbar(
                     // 四项各 weight(1f) 四等分、图标计数在格内居中；整行撑满胶囊宽度，
                     // 不再靠内容宽度挤在左侧（#510 后图标挤左、计数被顶到最右）。
                     modifier = Modifier
-                        .fillMaxWidth(0.8f)
+                        .fillMaxWidth(0.92f)
                         .height(DetailToolbarHeight)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2090,7 +2090,7 @@ private fun DetailFloatingToolbarItem(
                 }
             )
             .semantics { this.contentDescription = contentDescription }
-            .padding(horizontal = if (count.isNotEmpty()) 8.dp else 0.dp),
+            .padding(horizontal = if (count.isNotEmpty()) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
