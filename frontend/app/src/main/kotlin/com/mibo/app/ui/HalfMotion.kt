@@ -52,6 +52,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -657,6 +659,228 @@ private fun blendWithWhite(color: Color, fraction: Float): Color = Color(
     blue = color.blue + (1f - color.blue) * fraction,
     alpha = color.alpha,
 )
+
+
+/**
+ * 液态玻璃勾选框（与 LiquidToggle/LiquidSlider 同质感）：24dp 圆角方框，
+ * 未选为半透明高光玻璃 + 中性描边，选中填充强调色纵向渐变（提亮→primary，
+ * 与开关轨道同配方）+ 白色对勾；按压/切换瞬间 scale(1.18,.92) 拉长压扁
+ * .55s --hx-spring 弹回。onCheckedChange 为 null 时只做展示（整行点击由
+ * 调用方承担，如投票/分组行），语义仍挂 Role.Checkbox + selected。
+ * 可点击时触控区 40dp，不小于原 Miuix Checkbox。
+ */
+@Composable
+fun LiquidCheckbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LiquidCheckable(
+        checked = checked,
+        isRadio = false,
+        onClick = onCheckedChange?.let { cb -> { cb(!checked) } },
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+/**
+ * 液态玻璃单选钮：24dp 圆，未选半透明高光玻璃 + 中性描边，
+ * 选中填充强调色渐变 + 白色圆点，其余质感/动效/语义同 [LiquidCheckbox]。
+ */
+@Composable
+fun LiquidRadioButton(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LiquidCheckable(
+        checked = selected,
+        isRadio = true,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+@Composable
+private fun LiquidCheckable(
+    checked: Boolean,
+    isRadio: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var squish by remember { mutableStateOf(false) }
+    var prevChecked by remember { mutableStateOf(checked) }
+    LaunchedEffect(checked) {
+        if (checked != prevChecked) {
+            squish = true
+            delay(260)
+            squish = false
+        }
+        prevChecked = checked
+    }
+    val fill by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(350, easing = HxEase),
+        label = "liquidCheckableFill",
+    )
+    val scaleX by animateFloatAsState(
+        targetValue = if (pressed || squish) 1.18f else 1f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidCheckableScaleX",
+    )
+    val scaleY by animateFloatAsState(
+        targetValue = if (pressed || squish) 0.92f else 1f,
+        animationSpec = tween(550, easing = HxSpring),
+        label = "liquidCheckableScaleY",
+    )
+    val shape = if (isRadio) CircleShape else RoundedCornerShape(7.dp)
+    val role = if (isRadio) Role.RadioButton else Role.Checkbox
+    Box(
+        modifier = modifier
+            .size(if (onClick != null) 40.dp else 24.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .semantics { this.selected = checked }
+                        .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        role = role,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier.semantics {
+                        this.role = role
+                        this.selected = checked
+                    }
+                },
+            )
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    this.scaleX = scaleX
+                    this.scaleY = scaleY
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    shadowElevation = if (fill > 0f) 6f else 2f
+                    this.shape = shape
+                    clip = false
+                }
+                .clip(shape)
+                // 未选玻璃底：浅色下白 .55→.25、深色下白 .22→.08，
+                // 按压时再变透（与玻璃滑块 active 态同一语言）。
+                .background(
+                    Brush.verticalGradient(
+                        when {
+                            pressed || squish -> listOf(
+                                Color.White.copy(alpha = if (isDark) 0.30f else 0.55f),
+                                Color.White.copy(alpha = if (isDark) 0.12f else 0.20f),
+                            )
+                            isDark -> listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                Color.White.copy(alpha = 0.08f),
+                            )
+                            else -> listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.25f),
+                            )
+                        },
+                    ),
+                )
+                .border(
+                    1.dp,
+                    scheme.onSurface.copy(alpha = if (isDark) 0.35f else 0.25f),
+                    shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (fill > 0f) {
+                // 选中填充：强调色渐变淡入，上层叠一道白色高光保玻璃感。
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = fill }
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    blendWithWhite(scheme.primary, 0.18f),
+                                    scheme.primary,
+                                ),
+                            ),
+                        ),
+                )
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = fill }
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.35f),
+                                    Color.White.copy(alpha = 0f),
+                                ),
+                            ),
+                        ),
+                )
+                if (isRadio) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .graphicsLayer {
+                                val s = 0.4f + 0.6f * fill
+                                scaleX = s
+                                scaleY = s
+                                alpha = fill
+                            }
+                            .clip(CircleShape)
+                            .background(Color.White),
+                    )
+                } else {
+                    Canvas(
+                        Modifier
+                            .size(14.dp)
+                            .graphicsLayer {
+                                val s = 0.6f + 0.4f * fill
+                                scaleX = s
+                                scaleY = s
+                                alpha = fill
+                            },
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.08f, h * 0.54f)
+                            lineTo(w * 0.38f, h * 0.84f)
+                            lineTo(w * 0.94f, h * 0.16f)
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color.White,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.4.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * 设置页开关行：行布局照 Miuix SwitchPreference（BasicComponent + 整行点击切换），

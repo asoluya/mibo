@@ -1,6 +1,8 @@
 package com.mibo.app.ui.components
 
 import android.content.ClipData
+import com.mibo.app.ui.LiquidRadioButton
+import com.mibo.app.ui.LiquidCheckbox
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.core.CubicBezierEasing
@@ -56,7 +58,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -96,10 +97,8 @@ import com.mibo.app.ui.components.LocalImageSaver
 import com.mibo.app.ui.components.SaveImageItem
 import com.mibo.app.ui.resolveWeiboLink
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -1896,12 +1895,12 @@ fun StatusVoteCard(
                             )
                             Spacer(Modifier.width(8.dp))
                             if (currentVote.isMultiSelect) {
-                                Checkbox(
-                                    state = ToggleableState(isSelected),
-                                    onClick = null,
+                                LiquidCheckbox(
+                                    checked = isSelected,
+                                    onCheckedChange = null,
                                 )
                             } else {
-                                RadioButton(
+                                LiquidRadioButton(
                                     selected = isSelected,
                                     onClick = null,
                                 )

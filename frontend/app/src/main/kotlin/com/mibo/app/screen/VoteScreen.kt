@@ -1,6 +1,8 @@
 package com.mibo.app.screen
 
 import androidx.compose.animation.core.CubicBezierEasing
+import com.mibo.app.ui.LiquidRadioButton
+import com.mibo.app.ui.LiquidCheckbox
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,9 +72,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -311,12 +310,12 @@ fun VoteScreen(nav: NavState, voteId: String) {
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         if (currentVote.isMultiSelect) {
-                                            Checkbox(
-                                                state = ToggleableState(isSelected),
-                                                onClick = null,
+                                            LiquidCheckbox(
+                                                checked = isSelected,
+                                                onCheckedChange = null,
                                             )
                                         } else {
-                                            RadioButton(
+                                            LiquidRadioButton(
                                                 selected = isSelected,
                                                 onClick = null,
                                             )

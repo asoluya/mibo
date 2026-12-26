@@ -1,6 +1,7 @@
 package com.mibo.app.screen
 
 import android.os.Handler
+import com.mibo.app.ui.LiquidRadioButton
 import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -57,7 +58,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -613,7 +613,7 @@ private fun SafetyVerifyContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (challenge.phones.size > 1) {
-                    RadioButton(
+                    LiquidRadioButton(
                         selected = idx == selectedIdx,
                         onClick = { onSelectPhone(idx) },
                     )

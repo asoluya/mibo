@@ -1,6 +1,7 @@
 package com.mibo.app.ui.components
 
 import android.net.Uri
+import com.mibo.app.ui.LiquidCheckbox
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,7 +60,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +78,6 @@ import com.mibo.app.data.ProfileWebFallbackException
 import com.mibo.app.data.User
 import com.mibo.app.data.computeProfileRenameStatus
 import androidx.compose.ui.platform.testTag
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -670,9 +669,9 @@ private fun GroupRow(
                     scaleY = checkScale
                 },
             ) {
-                Checkbox(
-                    state = if (checked) ToggleableState.On else ToggleableState.Off,
-                    onClick = null,
+                LiquidCheckbox(
+                    checked = checked,
+                    onCheckedChange = null,
                 )
             }
             Row {

@@ -1,11 +1,10 @@
 package com.mibo.app.screen
 
-import android.app.DatePickerDialog
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -323,15 +321,20 @@ fun ProfileFilterSheet(
     filter: ProfileFilterState,
     onDismissRequest: () -> Unit,
 ) {
-    val context = LocalContext.current
     var publish by remember(show) { mutableStateOf(filter.publish) }
     var content by remember(show) { mutableStateOf(filter.content) }
     var start by remember(show) { mutableStateOf(filter.date.start) }
     var end by remember(show) { mutableStateOf(filter.date.end) }
+    // 玻璃日期选择展开态：true 选起始、false 选结束、null 收起。
+    // 在面板内展开，不再弹系统 DatePickerDialog（全仓唯一系统弹窗）。
+    var pickingStart by remember(show) { mutableStateOf<Boolean?>(null) }
+    var draftDate by remember(show) { mutableStateOf(todayDateValue()) }
 
     OverlayBottomSheet(
         show = show,
         title = "筛选",
+        // 与表情/评论面板同款 24dp 上圆角（此前漏写，走库默认）。
+        cornerRadius = 24.dp,
         onDismissRequest = onDismissRequest,
     ) {
         Column(
@@ -363,17 +366,35 @@ fun ProfileFilterSheet(
                 DateRangeRow(
                     label = "起始时间",
                     value = start,
-                    context = context,
-                    onPick = { start = it },
+                    expanded = pickingStart == true,
+                    onClick = {
+                        draftDate = start ?: todayDateValue()
+                        pickingStart = if (pickingStart == true) null else true
+                    },
                     onClear = { start = null },
                 )
                 DateRangeRow(
                     label = "结束时间",
                     value = end,
-                    context = context,
-                    onPick = { end = it },
+                    expanded = pickingStart == false,
+                    onClick = {
+                        draftDate = end ?: todayDateValue()
+                        pickingStart = if (pickingStart == false) null else false
+                    },
                     onClear = { end = null },
                 )
+                pickingStart?.let { isStart ->
+                    GlassDatePicker(
+                        title = if (isStart) "选择起始日期" else "选择结束日期",
+                        value = draftDate,
+                        onValueChange = { draftDate = it },
+                        onCancel = { pickingStart = null },
+                        onConfirm = {
+                            if (isStart) start = draftDate else end = draftDate
+                            pickingStart = null
+                        },
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -386,6 +407,7 @@ fun ProfileFilterSheet(
                         content = ProfileContentFilter.All
                         start = null
                         end = null
+                        pickingStart = null
                     },
                 )
                 Spacer(Modifier.weight(1f))
@@ -451,8 +473,8 @@ private fun FilterOptionPill(
 private fun DateRangeRow(
     label: String,
     value: DateValue?,
-    context: Context,
-    onPick: (DateValue) -> Unit,
+    expanded: Boolean,
+    onClick: () -> Unit,
     onClear: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -460,17 +482,10 @@ private fun DateRangeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(scheme.surfaceContainer)
-            .clickable {
-                val initial = value ?: todayDateValue()
-                DatePickerDialog(
-                    context,
-                    { _, year, month, day -> onPick(DateValue(year, month + 1, day)) },
-                    initial.year,
-                    initial.month - 1,
-                    initial.day,
-                ).show()
-            }
+            .background(
+                if (expanded) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceContainer,
+            )
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -500,4 +515,165 @@ private fun DateRangeRow(
         }
     }
     Spacer(Modifier.height(2.dp))
+}
+
+/**
+ * 玻璃日期选择（替代系统 DatePickerDialog）：面板内展开，
+ * 年份步进 + 月份药丸 + 日期网格，选中态与筛选药丸同语言
+ * （强调色实填/白字），未选为容器色。功能与系统弹窗等价：
+ * 任选年月日，取消不改值，确定才回填；切年月时日自动钳到当月天数。
+ */
+@Composable
+private fun GlassDatePicker(
+    title: String,
+    value: DateValue,
+    onValueChange: (DateValue) -> Unit,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    fun setDate(year: Int, month: Int, day: Int) {
+        val y = year.coerceIn(2000, 2100)
+        val m = month.coerceIn(1, 12)
+        onValueChange(DateValue(y, m, day.coerceIn(1, daysInMonth(y, m))))
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceContainer)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatDateValue(value),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.primary,
+            )
+        }
+        // 年份步进：‹ › 逐年，« » 十年。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            DateStepButton("«") { setDate(value.year - 10, value.month, value.day) }
+            DateStepButton("‹") { setDate(value.year - 1, value.month, value.day) }
+            Text(
+                text = "${value.year} 年",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+            )
+            DateStepButton("›") { setDate(value.year + 1, value.month, value.day) }
+            DateStepButton("»") { setDate(value.year + 10, value.month, value.day) }
+        }
+        // 月份：6×2 药丸网格。
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..12).chunked(6).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { month ->
+                        DateCell(
+                            label = "${month}月",
+                            selected = month == value.month,
+                            modifier = Modifier.weight(1f),
+                        ) { setDate(value.year, month, value.day) }
+                    }
+                }
+            }
+        }
+        // 日期：7 列网格，末行不足补空位保对齐。
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val days = (1..daysInMonth(value.year, value.month)).toList()
+            days.chunked(7).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    row.forEach { day ->
+                        DateCell(
+                            label = day.toString(),
+                            selected = day == value.day,
+                            modifier = Modifier.weight(1f),
+                        ) { setDate(value.year, value.month, day) }
+                    }
+                    repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(text = "取消", onClick = onCancel)
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text("确定")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateStepButton(label: String, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(scheme.surface)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun DateCell(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) scheme.primary else scheme.surface)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) scheme.onPrimary else scheme.onSurface,
+            maxLines = 1,
+        )
+    }
 }

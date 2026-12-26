@@ -1,6 +1,8 @@
 package com.mibo.app.ui.components
 
 import android.content.Context
+import com.mibo.app.ui.LiquidCheckbox
+import com.mibo.app.ui.GlassSegmentedTabs
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -87,7 +89,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -114,10 +115,8 @@ import com.mibo.app.data.WeiboVisibility
 import com.mibo.app.data.applyComposerReplacement
 import com.mibo.app.data.detectComposerTrigger
 import com.mibo.app.ui.MiboIcons
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -430,7 +429,7 @@ fun ComposerBottomSheet(
                                 .testTag("composer_also"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(state = ToggleableState(also), onClick = null)
+                            LiquidCheckbox(checked = also, onCheckedChange = null, enabled = !submitting)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = alsoLabel,
@@ -991,12 +990,17 @@ fun WeiboEmojiPanel(
     val chipCellShape = remember { RoundedCornerShape(10.dp) }
 
     Column(modifier.fillMaxWidth()) {
-        // Miuix 无 ChipTabGroup，改用 TabRow（tabs 为纯文本列表）。
-        TabRow(
+        // 表情分组与全 App 分段选择统一走玻璃胶囊。面板在底部弹层里，
+        // 不采样 backdrop（录制层自采样会崩，见 GlassSegmentedTabs 说明），
+        // 走实色容器胶囊，指示与动效不变。
+        GlassSegmentedTabs(
             tabs = sections.map { it.label },
-            selectedTabIndex = safeIndex,
+            selectedIndex = safeIndex,
             onTabSelected = { selectedSection = it },
             modifier = Modifier.padding(horizontal = 4.dp),
+            height = 40.dp,
+            glassLabel = "emoji_sections",
+            sampleBackdrop = false,
         )
         Spacer(Modifier.height(6.dp))
         Column(
