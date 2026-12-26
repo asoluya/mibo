@@ -2120,7 +2120,7 @@ private fun DetailFloatingToolbarItem(
             RollingCountText(
                 text = count,
                 color = tint,
-                fontSize = 13.sp,
+                fontSize = if (count.length >= 5) 12.sp else 13.sp,
                 fontWeight = FontWeight.Medium,
             )
         }
