@@ -112,6 +112,7 @@ import com.mibo.app.ui.components.RepostComposerHost
 import com.mibo.app.ui.components.SaveHud
 import com.mibo.app.ui.components.SaveImageItem
 import com.mibo.app.ui.components.SaveImagesMenu
+import com.mibo.app.ui.components.DmShareHost
 import com.mibo.app.ui.components.UpdateDialog
 import com.mibo.app.ui.components.rememberImageSaveState
 import kotlinx.coroutines.CancellationException
@@ -559,6 +560,7 @@ fun MiboRoot(nav: NavState) {
                         RepostComposerHost()
                         CommentComposerHost()
                         EditStatusComposerHost()
+                        DmShareHost()
                         SaveImagesMenu(
                             items = saveTargets,
                             index = saveIndex,

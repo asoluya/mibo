@@ -60,6 +60,7 @@ internal data class DialogButtonBarAction(
     val enabled: Boolean = true,
     /** COUI 里表示「推荐动作」；Miuix 约定正按钮恒为主色样式，此标记仅保留调用点兼容。 */
     val recommended: Boolean = false,
+    val loading: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -86,7 +87,21 @@ internal fun DialogButtonBar(
                 modifier = Modifier.weight(1f),
                 enabled = action.enabled,
                 role = GlassDialogButtonRole.Normal,
-            ) { Text(action.text) }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (action.loading) {
+                        MiboRefreshSpinner(
+                            color = MiuixTheme.colorScheme.onSurface,
+                            size = 14.dp,
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    Text(action.text)
+                }
+            }
         }
         positive?.let { action ->
             GlassDialogButton(
@@ -94,7 +109,21 @@ internal fun DialogButtonBar(
                 modifier = Modifier.weight(1f),
                 enabled = action.enabled,
                 role = GlassDialogButtonRole.Primary,
-            ) { Text(action.text) }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (action.loading) {
+                        MiboRefreshSpinner(
+                            color = MiuixTheme.colorScheme.onPrimary,
+                            size = 14.dp,
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    Text(action.text)
+                }
+            }
         }
     }
 }

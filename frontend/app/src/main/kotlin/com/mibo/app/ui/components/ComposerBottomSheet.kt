@@ -534,6 +534,7 @@ fun ComposerBottomSheet(
         ActionCapsule(
             text = if (submitting) "发送中…" else submitText,
             enabled = canSubmit,
+            loading = submitting,
             onClick = {
                 if (submitting) return@ActionCapsule
                 submitting = true
@@ -616,7 +617,7 @@ fun ComposerSuggestPanel(
         when (trigger) {
             is ComposerTrigger.Mention -> {
                 if (loading && users.isEmpty()) {
-                    SuggestHintRow("正在查找好友…")
+                    SuggestHintRow("正在查找好友…", loading = true)
                 } else if (users.isEmpty()) {
                     SuggestHintRow(if (trigger.query.isBlank()) "暂无关注好友，输入昵称搜索" else "没有找到「${trigger.query}」")
                 } else {
@@ -657,7 +658,7 @@ fun ComposerSuggestPanel(
             }
             is ComposerTrigger.Topic -> {
                 if (loading && topics.isEmpty()) {
-                    SuggestHintRow("正在搜索话题…")
+                    SuggestHintRow("正在搜索话题…", loading = true)
                 } else if (topics.isEmpty()) {
                     SuggestHintRow("输入关键词添加 #话题#")
                 } else {
@@ -704,13 +705,22 @@ fun ComposerSuggestPanel(
 }
 
 @Composable
-private fun SuggestHintRow(message: String) {
-    Text(
-        text = message,
-        fontSize = 12.sp,
-        color = MiuixTheme.colorScheme.onSurfaceSecondary,
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-    )
+private fun SuggestHintRow(message: String, loading: Boolean = false) {
+    if (loading) {
+        LoadingText(
+            message,
+            fontSize = 12.sp,
+            spinnerSize = 12.dp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    } else {
+        Text(
+            text = message,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    }
 }
 
 private fun visibilityIcon(visibility: WeiboVisibility): ImageVector = when (visibility) {
@@ -868,10 +878,11 @@ fun VisibilityPickerDialog(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
                 when {
-                    groupsLoading -> Text(
-                        text = "正在加载关注分组…",
+                    groupsLoading -> LoadingText(
+                        "正在加载关注分组…",
                         fontSize = 12.sp,
                         color = scheme.onSurfaceSecondary,
+                        spinnerSize = 12.dp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                     groupsError -> Text(
@@ -1441,6 +1452,7 @@ private fun ActionCapsule(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    loading: Boolean = false,
 ) {
     val capsuleShape = rememberComposerCapsuleShape()
     val scheme = MiuixTheme.colorScheme
@@ -1459,14 +1471,22 @@ private fun ActionCapsule(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = trimmedLineHeight,
-            fontSize = 16.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onPrimary,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (loading) {
+                MiboRefreshSpinner(color = scheme.onPrimary, size = 16.dp, strokeWidth = 2.dp)
+            }
+            Text(
+                text = text,
+                style = trimmedLineHeight,
+                fontSize = 16.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onPrimary,
+            )
+        }
     }
 }
 

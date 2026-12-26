@@ -785,7 +785,7 @@ fun ProfileInfoDialog(
                     InfoRow("标签", detail.labels.joinToString("、"))
                     InfoRow("简介", detail.description.ifBlank { user?.description.orEmpty() })
                 } else if (loading) {
-                    Text(
+                    LoadingText(
                         "正在读取…",
                         fontSize = 14.sp,
                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
@@ -895,11 +895,15 @@ fun ProfileEditDialog(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("头像", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            if (uploadingMedia) "正在处理上传…" else "点击从相册选择并裁剪",
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceSecondary,
-                        )
+                        if (uploadingMedia) {
+                            LoadingText("正在处理上传…", fontSize = 12.sp, spinnerSize = 12.dp)
+                        } else {
+                            Text(
+                                "点击从相册选择并裁剪",
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceSecondary,
+                            )
+                        }
                     }
                     Text("更换", fontSize = 13.sp, color = scheme.primary)
                 }
@@ -987,11 +991,15 @@ fun ProfileEditDialog(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("主页背景图", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            if (uploadingMedia) "正在处理上传…" else "点击从相册选择并裁剪",
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceSecondary,
-                        )
+                        if (uploadingMedia) {
+                            LoadingText("正在处理上传…", fontSize = 12.sp, spinnerSize = 12.dp)
+                        } else {
+                            Text(
+                                "点击从相册选择并裁剪",
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceSecondary,
+                            )
+                        }
                     }
                     Text("更换", fontSize = 13.sp, color = scheme.primary)
                 }
@@ -1018,6 +1026,7 @@ fun ProfileEditDialog(
                 positive = DialogButtonBarAction(
                     text = if (saving) "保存中…" else "保存",
                     recommended = true,
+                    loading = saving,
                     onClick = {
                         if (saving || uploadingMedia) return@DialogButtonBarAction
                         val nextName = nameDraft.trim()

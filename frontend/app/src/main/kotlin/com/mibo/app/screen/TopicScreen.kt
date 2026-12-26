@@ -90,6 +90,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerB
 import com.mibo.app.ui.LocalLiquidBackdrop
 import com.mibo.app.ui.coolBarGlassPanel
 import com.mibo.app.ui.liquidGlassActive
+import com.mibo.app.ui.components.LoadingText
 
 class SuperTopicSearchStore(
     private val loader: suspend (String) -> List<TopicItem> = { query ->
@@ -400,19 +401,25 @@ fun TopicScreen(nav: NavState, initial: String = "") {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("超话签到", fontSize = 15.sp, maxLines = 1)
-                                    Text(
-                                        when {
-                                            checkinBusy -> "签到中…"
-                                            checkinSummary.isNotBlank() -> checkinSummary
-                                            followed.isNotEmpty() ->
-                                                "今日已签 $checkedCount/${followed.size}"
-                                            followedLoading -> "正在加载关注的超话…"
-                                            else -> "一键给全部关注的超话签到"
-                                        },
-                                        fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                        maxLines = 1,
-                                    )
+                                    if (checkinBusy || (followedLoading && followed.isEmpty() && checkinSummary.isBlank())) {
+                                        LoadingText(
+                                            if (checkinBusy) "签到中…" else "正在加载关注的超话…",
+                                            fontSize = 12.sp,
+                                            spinnerSize = 12.dp,
+                                        )
+                                    } else {
+                                        Text(
+                                            when {
+                                                checkinSummary.isNotBlank() -> checkinSummary
+                                                followed.isNotEmpty() ->
+                                                    "今日已签 $checkedCount/${followed.size}"
+                                                else -> "一键给全部关注的超话签到"
+                                            },
+                                            fontSize = 12.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier

@@ -146,6 +146,8 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import com.mibo.app.ui.MiboIcons
+import com.mibo.app.ui.components.LoadingText
+import com.mibo.app.ui.components.MiboRefreshSpinner
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.PullToRefreshState
@@ -1809,8 +1811,15 @@ private fun ProfileHeader(
                             )
                         } else {
                             val canInlineRename = editableProfile && user != null && onRename != null
-                            Text(
-                                text = if (editProgress > 0.01f) nameDraft.text else (user?.name ?: "加载中…"),
+                            if (user == null && editProgress <= 0.01f) {
+                                LoadingText(
+                                    "加载中…",
+                                    fontSize = nameFontSize,
+                                    color = onCoverColor,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            } else Text(
+                                text = if (editProgress > 0.01f) nameDraft.text else (user?.name ?: ""),
                                 color = onCoverColor,
                                 fontSize = nameFontSize,
                                 fontWeight = FontWeight.SemiBold,
@@ -1896,12 +1905,20 @@ private fun ProfileHeader(
                                         .testTag("profile_name_save"),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Ok,
-                                        contentDescription = if (savingName) "保存中" else "保存",
-                                        modifier = Modifier.size(16.dp),
-                                        tint = onCoverColor.copy(alpha = saveAlpha),
-                                    )
+                                    if (savingName) {
+                                        MiboRefreshSpinner(
+                                            color = onCoverColor.copy(alpha = saveAlpha),
+                                            size = 14.dp,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = MiuixIcons.Ok,
+                                            contentDescription = "保存",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = onCoverColor.copy(alpha = saveAlpha),
+                                        )
+                                    }
                                 }
                             }
                         }

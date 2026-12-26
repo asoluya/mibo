@@ -1797,8 +1797,8 @@ fun StatusVoteCard(
         when {
             // 正在解析短链或拉取数据
             resolving || (loading && currentVote == null) -> {
-                Text(
-                    text = if (resolving) "正在识别投票…" else "正在加载投票选项…",
+                LoadingText(
+                    if (resolving) "正在识别投票…" else "正在加载投票选项…",
                     fontSize = 13.sp,
                     color = scheme.onSurfaceSecondary,
                     modifier = Modifier.padding(top = 8.dp),

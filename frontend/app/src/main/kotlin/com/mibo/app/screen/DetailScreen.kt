@@ -143,6 +143,7 @@ import com.mibo.app.ui.observePress
 import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.reportTopBarBottom
+import com.mibo.app.ui.components.LoadingText
 import java.net.URLEncoder
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1511,10 +1512,11 @@ private fun CommentCard(
                             )
                         }
                         when {
-                            loadingReplies -> Text(
+                            loadingReplies -> LoadingText(
                                 "加载中…",
                                 fontSize = 12.sp,
                                 color = scheme.onSurfaceSecondary,
+                                spinnerSize = 12.dp,
                                 modifier = Modifier.padding(vertical = 4.dp),
                             )
                             expanded && !repliesDone && replies.size < total -> Text(

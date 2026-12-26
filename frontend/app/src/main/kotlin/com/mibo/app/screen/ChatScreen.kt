@@ -117,6 +117,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerB
 import com.mibo.app.ui.LocalLiquidBackdrop
 import com.mibo.app.ui.coolBarGlassPanel
 import com.mibo.app.ui.liquidGlassActive
+import com.mibo.app.ui.components.LoadingText
 
 /** 一屏取多少条。和 H5 保持一致，翻页手感接近。 */
 private const val ChatPageSize = 20
@@ -852,10 +853,11 @@ private fun ChatBubble(
                 }
             }
             if (message.pending) {
-                Text(
+                LoadingText(
                     "发送中…",
                     fontSize = 10.sp,
                     color = scheme.onSurfaceSecondary,
+                    spinnerSize = 10.dp,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             } else if (message.failed) {

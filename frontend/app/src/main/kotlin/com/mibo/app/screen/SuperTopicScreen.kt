@@ -3,6 +3,15 @@ package com.mibo.app.screen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -440,7 +449,8 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                                 .padding(horizontal = horizontalPadding),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // 分类标签：药丸 chips（选中填充主题色淡底+同色字与边，未选深底浅边），
+                            // 分类标签：药丸 chips 玻璃胶囊质感（一致性12：背后 AppBarSurface 整幅玻璃，
+                            // 药丸半透+选中指示器样式+无波纹弹簧胀起，横滚形态保留），
                             // 横向可滚，选中项自动滚进视野。不再用 Miuix TabRow 的分段胶囊。
                             val tabRowState = rememberLazyListState()
                             LaunchedEffect(selectedIdx) {
@@ -453,41 +463,13 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 itemsIndexed(tabs, key = { _, tab -> tab.containerId }) { idx, tab ->
-                                    val selected = idx == selectedIdx
-                                    val scheme = MiuixTheme.colorScheme
-                                    Box(
-                                        modifier = Modifier
-                                            .height(34.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                if (selected) {
-                                                    scheme.primary.copy(alpha = 0.25f)
-                                                } else {
-                                                    scheme.surfaceContainerHigh
-                                                },
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (selected) {
-                                                    scheme.primary.copy(alpha = 0.5f)
-                                                } else {
-                                                    scheme.onSurface.copy(alpha = 0.22f)
-                                                },
-                                                RoundedCornerShape(50),
-                                            )
-                                            .clickable {
-                                                scope.launch { pagerState.animateScrollToPage(idx) }
-                                            }
-                                            .padding(horizontal = 16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            tab.label,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            color = if (selected) scheme.primary else scheme.onSurface,
-                                        )
-                                    }
+                                    SuperTopicChip(
+                                        label = tab.label,
+                                        selected = idx == selectedIdx,
+                                        onClick = {
+                                            scope.launch { pagerState.animateScrollToPage(idx) }
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -495,5 +477,64 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                 }
             }
         }
+    }
+}
+
+/** 超话分类药丸：玻璃胶囊质感。逐颗不采样 backdrop（背后顶栏已整幅玻璃，双层采样费性能），
+ * 未选半透盘、选中走 GlassSegmentedTabs 指示器样式，按压与玻璃钮同套弹簧。 */
+@androidx.compose.runtime.Composable
+private fun SuperTopicChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "superTopicChipPress",
+    )
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .graphicsLayer {
+                val scale = 1f + 0.06f * pressProgress
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) {
+                    scheme.primary.copy(alpha = 0.15f)
+                } else {
+                    scheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha)
+                },
+            )
+            .border(
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) {
+                    scheme.primary.copy(alpha = 0.55f)
+                } else {
+                    scheme.onSurface.copy(alpha = 0.18f)
+                },
+                RoundedCornerShape(50),
+            )
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = 14.sp,
+            maxLines = 1,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) scheme.primary else scheme.onSurface,
+        )
     }
 }

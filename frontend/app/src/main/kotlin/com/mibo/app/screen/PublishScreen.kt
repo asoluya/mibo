@@ -213,6 +213,7 @@ fun PublishScreen(nav: NavState, draft: String) {
                         actions = {
                             TopBarTextButton(
                                 text = if (publishing) "发布中…" else "发布",
+                                loading = publishing,
                                 modifier = Modifier.testTag("publish_send"),
                                 enabled = !publishing && (field.text.isNotBlank() || images.isNotEmpty() || video != null),
                                 onClick = {

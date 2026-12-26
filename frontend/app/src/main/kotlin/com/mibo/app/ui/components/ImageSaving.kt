@@ -66,6 +66,31 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import com.mibo.app.ui.GlassToastPill
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.mibo.app.data.ApiException
+import com.mibo.app.data.MessageItem
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val LiveSaveTag = "MiboLiveSave"
 private val SaveSequence = AtomicInteger(0)
@@ -403,6 +428,10 @@ class ImageSaveState internal constructor(
         scope.launch { performShareOne(item) }
     }
 
+    /** 私信快选：下载原图到 cache/share 并返回文件（真实格式扩展名），失败 null。 */
+    suspend fun downloadForDm(item: SaveImageItem): File? =
+        downloadShareFile(item)?.first
+
     /** Every original of the post, in the order the gallery shows them. */
     fun saveAll(items: List<SaveImageItem>) {
         if (items.isEmpty()) return
@@ -722,6 +751,11 @@ fun SaveImagesMenu(
                 },
             )
             add(
+                "私信发送" to {
+                    App.requestDmShare(current)
+                },
+            )
+            add(
                 (if (current.isLive) "保存实况图" else "保存原图") to {
                     state.saveOne(current)
                 },
@@ -769,5 +803,175 @@ fun SaveHud(state: ImageSaveState) {
                 .navigationBarsPadding()
                 .padding(bottom = 30.dp),
         )
+    }
+}
+
+/**
+ * 私信快选宿主（53 第二步）：看图/信息流长按「私信发送」后弹最近联系人面板，
+ * 点选联系人再点底部按钮确认，下载原图到缓存走现有发图通道发送，不跳聊天页。
+ */
+@Composable
+fun DmShareHost() {
+    val target = App.dmShareTarget ?: return
+    val scheme = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val saver = rememberImageSaveState()
+    var contacts by remember(target) { mutableStateOf<List<MessageItem>?>(null) }
+    var loadError by remember(target) { mutableStateOf<String?>(null) }
+    var selected by remember(target) { mutableStateOf<MessageItem?>(null) }
+    var sending by remember(target) { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        try {
+            contacts = App.repo.messages(1, force = true)
+                .filter { it.user != null && (it.gid.isNotBlank() || it.user.id.isNotBlank()) }
+                .distinctBy { if (it.gid.isNotBlank()) "gid:${it.gid}" else it.user!!.id }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            loadError = (error as? ApiException)?.message ?: "联系人加载失败"
+        }
+    }
+    OverlayBottomSheet(
+        show = true,
+        cornerRadius = 24.dp,
+        allowDismiss = !sending,
+        onDismissRequest = { if (!sending) App.dismissDmShare() },
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(
+                "私信发送原图",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onBackground,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "选择最近联系人，确认后发送",
+                fontSize = 12.sp,
+                color = scheme.onSurfaceSecondary,
+            )
+            Spacer(Modifier.height(12.dp))
+            when {
+                loadError != null -> EmptyState(loadError!!)
+                contacts == null -> LoadingText(
+                    "正在加载联系人…",
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+                contacts!!.isEmpty() -> EmptyState("暂无最近联系人")
+                else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(contacts!!, key = { if (it.gid.isNotBlank()) "gid:${it.gid}" else it.user!!.id }) { item ->
+                        val isSelected = selected === item
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) scheme.primary.copy(alpha = 0.15f)
+                                    else Color.Transparent,
+                                )
+                                .clickable(enabled = !sending) { selected = item }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(item.user?.avatar, 42.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item.user?.name.orEmpty().ifBlank { "群聊" },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.text.isNotBlank()) {
+                                    Text(
+                                        item.text,
+                                        fontSize = 12.sp,
+                                        color = scheme.onSurfaceSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (isSelected) {
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("✓", fontSize = 13.sp, color = scheme.onPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            val chosen = selected
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (chosen != null && !sending) scheme.primary
+                        else scheme.primary.copy(alpha = 0.4f),
+                    )
+                    .clickable(enabled = chosen != null && !sending) {
+                        val contact = chosen ?: return@clickable
+                        sending = true
+                        scope.launch {
+                            try {
+                                val file = saver.downloadForDm(target)
+                                    ?: throw IllegalStateException("原图下载失败")
+                                val uri = FileProvider.getUriForFile(
+                                    App.context,
+                                    "${App.context.packageName}.fileprovider",
+                                    file,
+                                )
+                                App.repo.sendChatImageMessage(
+                                    uid = contact.user?.id.orEmpty(),
+                                    uri = uri,
+                                    gid = contact.gid,
+                                )
+                                App.toast("已发送给 ${contact.user?.name.orEmpty().ifBlank { "群聊" }}")
+                                App.dismissDmShare()
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                App.toast(
+                                    (error as? ApiException)?.message ?: error.message ?: "发送失败",
+                                )
+                                sending = false
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (sending) {
+                    LoadingText(
+                        "正在发送…",
+                        fontSize = 15.sp,
+                        color = scheme.onPrimary,
+                        spinnerSize = 16.dp,
+                    )
+                } else {
+                    Text(
+                        if (chosen != null) {
+                            "发送给 ${chosen.user?.name.orEmpty().ifBlank { "群聊" }}"
+                        } else {
+                            "选择联系人"
+                        },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onPrimary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
     }
 }

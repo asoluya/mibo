@@ -31,6 +31,7 @@ import com.mibo.app.data.BlockedAuthor
 import com.mibo.app.data.Store
 import com.mibo.app.data.SuperTopicStore
 import com.mibo.app.screen.hasUnread
+import com.mibo.app.ui.components.SaveImageItem
 import com.mibo.app.data.UpdateInfo
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
@@ -493,6 +494,22 @@ object App {
 
     fun dismissComment() {
         commentTarget = null
+    }
+
+    /** 看图长按「私信发送」快选目标图，宿主在 Root 渲染最近联系人面板（53 第二步）。 */
+    var dmShareTarget by mutableStateOf<SaveImageItem?>(null)
+        private set
+
+    fun requestDmShare(item: SaveImageItem) {
+        if (repo.guest) {
+            toast("请先登录")
+            return
+        }
+        dmShareTarget = item
+    }
+
+    fun dismissDmShare() {
+        dmShareTarget = null
     }
 
     /** 编辑自己微博：卡片菜单点「编辑微博」并通过 Repo.editCheck 后把素材放这里，宿主在 Root 渲染编辑框。 */

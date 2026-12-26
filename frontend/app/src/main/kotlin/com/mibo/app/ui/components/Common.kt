@@ -273,6 +273,26 @@ fun MiboRefreshSpinner(
     }
 }
 
+
+/** 「加载中…」纯文字配小转圈：一处共用，全仓加载文案同语言。 */
+@Composable
+fun LoadingText(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+    color: Color = MiuixTheme.colorScheme.onSurfaceSecondary,
+    spinnerSize: Dp = 14.dp,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MiboRefreshSpinner(color = color, size = spinnerSize, strokeWidth = 2.dp)
+        Text(text, fontSize = fontSize, color = color, maxLines = 1)
+    }
+}
+
 // apple-design 红色 token：未读/危险同色一义，品牌/VIP 红另行（MemberVipRed 等）。
 val MiboUnreadRed = Color(0xFFFF3B30)
 
@@ -415,10 +435,29 @@ fun ActionIcon(
 ) {
     val color = if (enabled) tint else tint.copy(alpha = 0.38f)
     val shape = remember { RoundedCornerShape(8.dp) }
+    // 一致性10：与玻璃钮同套按压——无波纹+弹簧胀起（内容层内不采样 backdrop，只抄动效不抄材质）。
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "actionIconPressProgress",
+    )
     Row(
         modifier = modifier
+            .graphicsLayer {
+                val scale = 1f + 0.10f * pressProgress
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (enabled) Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ) else Modifier
+            )
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -462,6 +501,7 @@ fun TopBarTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
 ) {
     val scheme = MiuixTheme.colorScheme
     val backdrop = LocalBackdrop.current
@@ -502,15 +542,27 @@ fun TopBarTextButton(
             },
             modifier = Modifier.matchParentSize(),
         )
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) scheme.onBackground else scheme.onBackground.copy(alpha = 0.38f),
-            maxLines = 1,
-            softWrap = false,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(horizontal = 16.dp),
-        )
+        ) {
+            if (loading) {
+                MiboRefreshSpinner(
+                    color = scheme.onBackground.copy(alpha = if (enabled) 1f else 0.38f),
+                    size = 14.dp,
+                    strokeWidth = 2.dp,
+                )
+            }
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) scheme.onBackground else scheme.onBackground.copy(alpha = 0.38f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
