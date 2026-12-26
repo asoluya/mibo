@@ -841,8 +841,8 @@ private fun LiquidCheckable(
                             .size(10.dp)
                             .graphicsLayer {
                                 val s = 0.4f + 0.6f * fill
-                                scaleX = s
-                                scaleY = s
+                                this.scaleX = s
+                                this.scaleY = s
                                 alpha = fill
                             }
                             .clip(CircleShape)
@@ -854,8 +854,8 @@ private fun LiquidCheckable(
                             .size(14.dp)
                             .graphicsLayer {
                                 val s = 0.6f + 0.4f * fill
-                                scaleX = s
-                                scaleY = s
+                                this.scaleX = s
+                                this.scaleY = s
                                 alpha = fill
                             },
                     ) {
