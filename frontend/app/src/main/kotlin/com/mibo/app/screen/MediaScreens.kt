@@ -136,6 +136,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -234,7 +235,6 @@ import com.mibo.app.ui.coolBarGlassPanel
 import com.mibo.app.ui.LocalLiquidBackdrop
 import com.mibo.app.ui.LiquidSlider
 import com.mibo.app.ui.liquidGlassActive
-import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -250,7 +250,6 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Recent
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.LocalDismissState
@@ -580,7 +579,7 @@ fun ImageViewerScreen(
     // 加载地址默认走最高画质档，与解码规格无关（见 ZoomableImage 的 targetUrl）。
     val original = true
     var menu by remember { mutableStateOf(false) }
-    var avatarMoreOpen by remember { mutableStateOf(false) }
+    var avatarMoreBounds by remember { mutableStateOf(Rect.Zero) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var avatarFallbackMessage by remember { mutableStateOf<String?>(null) }
@@ -793,12 +792,45 @@ fun ImageViewerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (editableAvatar) {
-                                val menuScheme = MiuixTheme.colorScheme
-                                Box {
+                                Box(
+                                    Modifier.onGloballyPositioned { coordinates ->
+                                        avatarMoreBounds = coordinates.boundsInWindow()
+                                    },
+                                ) {
                                     MediaIconButton(
                                         size = MediaControlHeight,
                                         fixedLight = true,
-                                        onClick = { avatarMoreOpen = true },
+                                        onClick = {
+                                            App.showGlassMenu(
+                                                avatarMoreBounds,
+                                                listOf(
+                                                    App.GlassMenuItem(
+                                                        text = "编辑头像",
+                                                        icon = MiuixIcons.Edit,
+                                                        onClick = {
+                                                            avatarPicker.launch(
+                                                                PickVisualMediaRequest(
+                                                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                                                ),
+                                                            )
+                                                        },
+                                                    ),
+                                                    App.GlassMenuItem(
+                                                        text = "保存原图",
+                                                        icon = MiuixIcons.Download,
+                                                        onClick = {
+                                                            saver.saveOne(
+                                                                SaveImageItem(
+                                                                    url = current,
+                                                                    liveUrl = currentPic?.live.orEmpty(),
+                                                                    preserveUrl = currentPic?.preserveUrl == true,
+                                                                ),
+                                                            )
+                                                        },
+                                                    ),
+                                                ),
+                                            )
+                                        },
                                     ) {
                                         val dotColor = LocalContentColor.current
                                         Column(
@@ -818,61 +850,6 @@ fun ImageViewerScreen(
                                             }
                                         }
                                     }
-                                    OverlayCascadingListPopup(
-                                        show = avatarMoreOpen,
-                                        entries = listOf(
-                                            DropdownEntry(
-                                                items = listOf(
-                                                    DropdownItem(
-                                                        text = "编辑头像",
-                                                        icon = { iconModifier ->
-                                                            Box(iconModifier, contentAlignment = Alignment.Center) {
-                                                                Icon(
-                                                                    imageVector = MiuixIcons.Edit,
-                                                                    contentDescription = "编辑",
-                                                                    modifier = Modifier.size(18.dp),
-                                                                    tint = menuScheme.onSurfaceContainer,
-                                                                )
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            avatarMoreOpen = false
-                                                            avatarPicker.launch(
-                                                                PickVisualMediaRequest(
-                                                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                                ),
-                                                            )
-                                                        },
-                                                    ),
-                                                    DropdownItem(
-                                                        text = "保存原图",
-                                                        icon = { iconModifier ->
-                                                            Box(iconModifier, contentAlignment = Alignment.Center) {
-                                                                Icon(
-                                                                    imageVector = MiuixIcons.Download,
-                                                                    contentDescription = null,
-                                                                    modifier = Modifier.size(18.dp),
-                                                                    tint = menuScheme.onSurfaceContainer,
-                                                                )
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            avatarMoreOpen = false
-                                                            saver.saveOne(
-                                                                SaveImageItem(
-                                                                    url = current,
-                                                                    liveUrl = currentPic?.live.orEmpty(),
-                                                                    preserveUrl = currentPic?.preserveUrl == true,
-                                                                ),
-                                                            )
-                                                        },
-                                                    ),
-                                                ),
-                                            ),
-                                        ),
-                                        popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
-                                        onDismissRequest = { avatarMoreOpen = false },
-                                    )
                                 }
                             }
                         }

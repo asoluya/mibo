@@ -129,7 +129,6 @@ import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -792,10 +791,10 @@ fun VisibilityPickerDialog(
     var groupsError by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    // 开关用与全应用其他 OverlayDialog 一致的自管理式：挂载后自己翻开，
+    // 开关用与全应用其他 MiboGlassDialog 一致的自管理式：挂载后自己翻开，
     // 关闭动画走完（onDismissFinished）再把选择结果递给调用方，并补上其他
     // 对话框都传的 outsideMargin。（此前是全应用唯一由外部 show 直接驱动、
-    // 且常驻组合的 OverlayDialog；改自管理后真机仍闪退，才有了上面的探针定案。）
+    // 且常驻组合的弹窗；改自管理后真机仍闪退，才有了上面的探针定案。）
     var show by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<WeiboVisibility?>(null) }
     var settled by remember { mutableStateOf(false) }
@@ -821,7 +820,7 @@ fun VisibilityPickerDialog(
         }
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "谁可以看",
         outsideMargin = DpSize(16.dp, 8.dp),

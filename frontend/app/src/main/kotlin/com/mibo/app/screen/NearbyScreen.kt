@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,6 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,12 +66,11 @@ import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.LocalBackdrop
 import com.mibo.app.ui.components.DialogButtonBar
 import com.mibo.app.ui.components.DialogButtonBarAction
+import com.mibo.app.ui.components.GlassCircleIconButton
+import com.mibo.app.ui.components.MiboGlassDialog
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -78,9 +79,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Location
 import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.delay
@@ -98,7 +96,7 @@ fun NearbyScreen(nav: NavState) {
     var needPermission by remember { mutableStateOf(false) }
     var customPlace by remember { mutableStateOf(App.settings.nearbyCustom) }
     var placeName by remember { mutableStateOf(App.settings.nearbyPlaceName) }
-    var showPlaceMenu by remember { mutableStateOf(false) }
+    var placeMenuAnchor by remember { mutableStateOf(Rect.Zero) }
     var showPlaceDialog by remember { mutableStateOf(false) }
     var showCityPicker by remember { mutableStateOf(false) }
     var permissionTick by remember { mutableIntStateOf(0) }
@@ -252,47 +250,43 @@ fun NearbyScreen(nav: NavState) {
                         color = Color.Transparent,
                         navigationIcon = { BackIconButton { nav.pop() } },
                         actions = {
-                        IconButton(
-                            onClick = { locate() },
-                            modifier = Modifier.testTag("nearby_relocate"),
-                       ) {
-                            Icon(MiuixIcons.Location, "重新定位", Modifier.size(24.dp))
-                        }
-                        Box {
-                            IconButton(
-                                onClick = { showPlaceMenu = true },
-                                modifier = Modifier.testTag("nearby_more"),
-                           ) {
-                                Icon(MiuixIcons.More, "位置设置", Modifier.size(22.dp))
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Location,
+                                contentDescription = "重新定位",
+                                glassLabel = "nearby_relocate",
+                                onClick = { locate() },
+                                modifier = Modifier.testTag("nearby_relocate"),
+                            )
+                            Box(
+                                Modifier.onGloballyPositioned { coordinates ->
+                                    placeMenuAnchor = coordinates.boundsInWindow()
+                                },
+                            ) {
+                                GlassCircleIconButton(
+                                    icon = MiuixIcons.More,
+                                    contentDescription = "位置设置",
+                                    glassLabel = "nearby_more",
+                                    onClick = {
+                                        App.showGlassMenu(
+                                            placeMenuAnchor,
+                                            listOf(
+                                                App.GlassMenuItem(
+                                                    text = "位置",
+                                                    summary = subtitleText(customPlace, placeName),
+                                                    onClick = {
+                                                        scope.launch {
+                                                            delay(180)
+                                                            showPlaceDialog = true
+                                                        }
+                                                    },
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nearby_more"),
+                                )
                             }
-                            OverlayListPopup(
-                                show = showPlaceMenu,
-                                popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
-                                onDismissRequest = { showPlaceMenu = false },
-                           ) {
-                                val dismiss = LocalDismissState.current
-                                ListPopupColumn {
-                                    DropdownImpl(
-                                        item = DropdownItem(
-                                            text = "位置",
-                                            summary = subtitleText(customPlace, placeName),
-                                       ),
-                                        optionSize = 1,
-                                        isSelected = false,
-                                        index = 0,
-                                        onSelectedIndexChange = {
-                                            dismiss?.invoke()
-                                            showPlaceMenu = false
-                                            scope.launch {
-                                                delay(180)
-                                                showPlaceDialog = true
-                                            }
-                                        },
-                                   )
-                                }
-                            }
-                        }
-                    },
+                        },
                    )
                 }
             }
@@ -355,7 +349,7 @@ private fun NearbyPlaceDialog(
     var result by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { show = true }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "附近的位置",
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -443,7 +437,7 @@ internal fun NearbyCityPickerDialog(
             .onFailure { loadError = it.message ?: "城市列表加载失败" }
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "选择城市",
         outsideMargin = DpSize(16.dp, 8.dp),

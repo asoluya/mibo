@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -241,7 +240,7 @@ private fun ImageCropDialog(
             .onFailure { decodeError = it.message ?: "图片加载失败" }
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = title,
         summary = summary,

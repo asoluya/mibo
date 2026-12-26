@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -150,13 +151,9 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.FloatingToolbar
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
@@ -170,9 +167,7 @@ import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Reply
 import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -1186,7 +1181,7 @@ internal fun CommentMoreButton(
     val scheme = MiuixTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var expanded by remember(comment.id) { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
     val mine = !App.repo.guest &&
         !comment.user?.id.isNullOrBlank() &&
         comment.user?.id == App.repo.session?.uid
@@ -1215,7 +1210,7 @@ internal fun CommentMoreButton(
     val buttonSize = if (compact) 18.dp else 20.dp
     val iconSize = if (compact) 16.dp else 18.dp
 
-    Box {
+    Box(Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() }) {
         Box(
             modifier = Modifier
                 .size(buttonSize)
@@ -1223,7 +1218,21 @@ internal fun CommentMoreButton(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                ) { expanded = true }
+                ) {
+                    // 菜单本体由全局玻璃菜单宿主渲染，锚点是这颗更多钮；
+                    // 只读时转发/回复不可用，给空动作（点按只关菜单）。
+                    App.showGlassMenu(
+                        anchorBounds,
+                        entries.map { entry ->
+                            App.GlassMenuItem(
+                                text = entry.label,
+                                icon = entry.icon,
+                                danger = entry.label == "删除",
+                                onClick = if (entry.enabled) entry.action else ({}),
+                            )
+                        },
+                    )
+                }
                 .semantics { contentDescription = "更多" }
                 .testTag(if (compact) "reply_more_${comment.id}" else "comment_more_${comment.id}"),
             contentAlignment = Alignment.Center,
@@ -1234,41 +1243,6 @@ internal fun CommentMoreButton(
                 tint = scheme.onSurfaceSecondary,
                 modifier = Modifier.size(iconSize),
             )
-        }
-        OverlayListPopup(
-            show = expanded,
-            popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
-            onDismissRequest = { expanded = false },
-        ) {
-            val dismiss = LocalDismissState.current
-            ListPopupColumn {
-                entries.forEachIndexed { index, entry ->
-                    DropdownImpl(
-                        item = DropdownItem(
-                            text = entry.label,
-                            enabled = entry.enabled,
-                            icon = { iconModifier ->
-                                Box(iconModifier, contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = entry.icon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = scheme.onSurfaceContainer,
-                                    )
-                                }
-                            },
-                        ),
-                        optionSize = entries.size,
-                        isSelected = false,
-                        index = index,
-                        onSelectedIndexChange = {
-                            dismiss?.invoke()
-                            expanded = false
-                            if (entry.enabled) entry.action()
-                        },
-                    )
-                }
-            }
         }
     }
     if (confirmDelete) {

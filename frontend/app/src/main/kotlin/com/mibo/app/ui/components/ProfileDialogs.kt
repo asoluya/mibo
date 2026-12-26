@@ -88,7 +88,6 @@ import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.delay
@@ -239,7 +238,7 @@ fun ProfileGroupDialog(
         else -> GroupBar.Select
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         // 标题和副标题自己画，才能跟着状态交叉淡入；内置的那两个只能整段换字符串。
         title = null,
@@ -746,7 +745,7 @@ fun ProfileInfoDialog(
     var settled by remember { mutableStateOf(false) }
     var triggerEditOnFinish by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "基本资料",
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -857,7 +856,7 @@ fun ProfileEditDialog(
         runCatching { App.repo.syncServerRenameHint() }
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "编辑资料",
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -1155,7 +1154,7 @@ fun ProfileQrDialog(user: User?, url: String, onDismiss: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "二维码",
         summary = user?.name?.takeIf { it.isNotBlank() },

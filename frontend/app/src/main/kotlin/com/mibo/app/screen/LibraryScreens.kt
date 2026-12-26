@@ -76,6 +76,7 @@ import com.mibo.app.ui.components.Avatar
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.EmptyState
+import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.TopBarTextButton
 import com.mibo.app.ui.components.WeiboRichText
 import com.mibo.app.ui.components.navBottomPadding
@@ -272,15 +273,16 @@ fun HistoryScreen(nav: NavState) {
                     navigationIcon = { BackIconButton { nav.pop() } },
                     actions = {
                         if (history.isNotEmpty()) {
-                            IconButton(
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Search,
+                                contentDescription = "搜索",
+                                glassLabel = "library_history_search",
                                 onClick = {
                                     filterOpen = !filterOpen
                                     if (!filterOpen) query = ""
                                 },
                                 modifier = Modifier.testTag("history_filter"),
-                           ) {
-                                Icon(MiuixIcons.Search, "搜索", Modifier.size(24.dp))
-                            }
+                            )
                             TopBarTextButton("清空", onClick = { confirm = true })
                         }
                     },
@@ -426,8 +428,12 @@ fun AccountsScreen(nav: NavState) {
                         title = "账号管理",
                         navigationIcon = { BackIconButton { nav.pop() } },
                         actions = {
-                            IconButton(
-                                onClick = {
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Refresh,
+                                contentDescription = "刷新账号状态",
+                                glassLabel = "library_accounts_renew",
+                                onClick = renewClick@{
+                                    if (renewing) return@renewClick
                                     val active = App.repo.session
                                     val hasGsid = active?.loginType == com.mibo.app.data.LOGIN_TYPE_CLIENT &&
                                         active.gsid.isNotBlank()
@@ -455,16 +461,14 @@ fun AccountsScreen(nav: NavState) {
                                         nav.push(Route.SmsLogin(addAccount = true, relogin = currentName))
                                     }
                                 },
-                                enabled = !renewing,
                                 modifier = Modifier.testTag("accounts_renew"),
-                           ) {
-                                Icon(MiuixIcons.Refresh, "刷新账号状态", Modifier.size(24.dp))
-                            }
-                            IconButton(
+                            )
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Add,
+                                contentDescription = "添加账号",
+                                glassLabel = "library_accounts_add",
                                 onClick = { nav.push(Route.SmsLogin(addAccount = true)) },
-                           ) {
-                                Icon(MiuixIcons.Add, "添加账号", Modifier.size(24.dp))
-                            }
+                            )
                         },
                    )
                     }

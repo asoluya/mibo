@@ -95,6 +95,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -115,9 +116,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mibo.app.App
@@ -162,14 +160,10 @@ import com.mibo.app.ui.components.navBottomPadding
 import top.yukonga.miuix.kmp.anim.AccelerateEasing
 import top.yukonga.miuix.kmp.anim.DecelerateEasing
 import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -185,8 +179,6 @@ import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -222,14 +214,6 @@ private val PanelOutEasing = DecelerateEasing()
 
 /** 搜索四宫格筛选钮的边长（原筛选胶囊的行高，钮与菜单锚点共用这个尺寸）。 */
 internal val SearchFilterChipHeight = 40.dp
-
-/** 导航弹窗菜单的尺寸默认值（原 COUI NavigationPopupMenuDefaults；Miuix 无对应常量，取近似值）。 */
-internal object MiboPopupMenuDefaults {
-    val MaxHeight = 480.dp
-    val MinWidth = 200.dp
-    val HorizontalMargin = 16.dp
-    val VerticalMargin = 8.dp
-}
 
 /** 顶栏动作项的固定占位（原 couiTopAppBarActionItem 的近似：48dp 见方触控区）。 */
 internal fun Modifier.topAppBarActionItem(): Modifier = size(48.dp)
@@ -1069,7 +1053,7 @@ fun MainShell(nav: NavState) {
                                             onClick = { onBottomBarItem(item) },
                                             avatarUrl = if (!guest) profileAvatarUrl else null,
                                             overflowMenu = {
-                                                ProfileQuickSwitchMenu(
+                                                profileQuickSwitchItems(
                                                     guest = guest,
                                                     onSwitchAccount = { account ->
                                                         App.repo.switchAccount(account)
@@ -3024,7 +3008,7 @@ private fun ProfileCircleButton(
     selected: Boolean,
     onClick: () -> Unit,
     avatarUrl: String?,
-    overflowMenu: (@Composable () -> Unit)?,
+    overflowMenu: (() -> List<App.GlassMenuItem>)?,
     glassActive: Boolean,
     backdrop: LayerBackdrop?,
     isDark: Boolean,
@@ -3034,19 +3018,15 @@ private fun ProfileCircleButton(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val tint = hdrBoost(if (selected) colorScheme.onSurface else colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.UnselectedAlpha), colorScheme.background.luminance() < 0.5f)
-    var menuExpanded by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val extraRightShiftPx = with(density) { 68.dp.roundToPx() }
-    val popupPositionProvider = remember(extraRightShiftPx) {
-        profilePopupPositionProvider(extraRightShiftPx)
-    }
+    // 长按弹出的账号切换走全局玻璃菜单，锚点是圆钮本体的窗口坐标。
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
     val background = if (glassActive && backdrop != null) {
         Modifier.coolBarGlassPanel(backdrop, isDark, 26.dp)
     } else {
         Modifier.background(colorScheme.surfaceContainer.copy(alpha = App.settings.barGlassAlpha), CircleShape)
     }
     // 外层 Box 不裁剪：未读角标要探出圆钮右上角，裁剪只套在圆钮本体上。
-    Box(modifier = modifier.size(52.dp)) {
+    Box(modifier = modifier.size(52.dp).onGloballyPositioned { anchorBounds = it.boundsInWindow() }) {
     Box(
         modifier = Modifier
             .size(52.dp)
@@ -3055,8 +3035,8 @@ private fun ProfileCircleButton(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Tab,
-                onLongClick = if (overflowMenu == null) null else {
-                    { menuExpanded = true }
+                onLongClick = overflowMenu?.let { menu ->
+                    { App.showGlassMenu(anchorBounds, menu()) }
                 },
                 onClick = onClick,
             )
@@ -3089,20 +3069,6 @@ private fun ProfileCircleButton(
                 contentDescription = "我的",
                 colorFilter = ColorFilter.tint(tint),
             )
-        }
-        if (overflowMenu != null) {
-            OverlayListPopup(
-                show = menuExpanded,
-                popupPositionProvider = popupPositionProvider,
-                alignment = PopupPositionProvider.Align.BottomEnd,
-                maxHeight = MiboPopupMenuDefaults.MaxHeight,
-                minWidth = MiboPopupMenuDefaults.MinWidth,
-                onDismissRequest = { menuExpanded = false },
-            ) {
-                ListPopupColumn {
-                    overflowMenu()
-                }
-            }
         }
     }
     if (badgeCount > 0) {
@@ -3254,125 +3220,48 @@ private fun GlassCircleButton(
     }
 }
 
-private fun profilePopupPositionProvider(extraRightShiftPx: Int): PopupPositionProvider =
-    object : PopupPositionProvider {
-        private val margins = PaddingValues(
-            horizontal = MiboPopupMenuDefaults.HorizontalMargin,
-            vertical = MiboPopupMenuDefaults.VerticalMargin,
-        )
-
-        override fun calculatePosition(
-            anchorBounds: IntRect,
-            windowBounds: IntRect,
-            layoutDirection: LayoutDirection,
-            popupContentSize: IntSize,
-            popupMargin: IntRect,
-            alignment: PopupPositionProvider.Align,
-        ): IntOffset {
-            val minX = windowBounds.left + popupMargin.left
-            val maxX = (windowBounds.right - popupContentSize.width - popupMargin.right)
-                .coerceAtLeast(minX)
-            val desiredX = anchorBounds.right + extraRightShiftPx - popupContentSize.width
-            val minY = windowBounds.top + popupMargin.top
-            val maxY = (windowBounds.bottom - popupContentSize.height - popupMargin.bottom)
-                .coerceAtLeast(minY)
-            val offsetY = (anchorBounds.top - popupContentSize.height - popupMargin.bottom)
-                .coerceIn(minY, maxY)
-            return IntOffset(
-                x = desiredX.coerceIn(minX, maxX),
-                y = offsetY,
-            )
-        }
-
-        override fun getMargins(): PaddingValues = margins
-    }
-
-/** 长按悬浮底栏「我」弹出的快捷切换账号菜单。 */
-@Composable
-private fun ProfileQuickSwitchMenu(
+/** 长按悬浮底栏「我」弹出的快捷切换账号菜单条目（全局玻璃菜单渲染）。 */
+private fun profileQuickSwitchItems(
     guest: Boolean,
     onSwitchAccount: (Account) -> Unit,
     onAddAccount: () -> Unit,
     onAccountRelated: () -> Unit,
-) {
-    val accounts = remember { App.store.accounts() }
-    val currentUid = remember { App.repo.session?.uid }
-    val currentCookie = remember { App.repo.cookie() }
-    val dismiss = LocalDismissState.current
+): List<App.GlassMenuItem> {
+    val accounts = App.store.accounts()
+    val currentUid = App.repo.session?.uid
+    val currentCookie = App.repo.cookie()
     // 「账号相关」只在已登录且当前账号在册时出现。
     val currentAccount = accounts.firstOrNull {
         !guest && (it.uid == currentUid || it.cookie == currentCookie)
     }
-    val totalCount = accounts.size + 1 + (if (currentAccount != null) 1 else 0)
-    val actionIconTint = MiuixTheme.colorScheme.onSurfaceContainer
-
-    // Miuix 的 DropdownImpl 没有 COUI 的 groupKey 与 modifier 参数：
-    // 分组语义去掉（行间分隔由 isFirst/isLast 推导），testTag 移到外层 Box 上。
-    accounts.forEachIndexed { index, account ->
-        val isCurrent = !guest && (account.uid == currentUid || account.cookie == currentCookie)
-        Box(Modifier.testTag("quick_switch_account_$index")) {
-            DropdownImpl(
-                item = DropdownItem(
+    return buildList {
+        // 账号头像放不进 GlassMenuItem 的 ImageVector 图标位，省略，只留名字 + UID。
+        accounts.forEach { account ->
+            val isCurrent = !guest && (account.uid == currentUid || account.cookie == currentCookie)
+            add(
+                App.GlassMenuItem(
                     text = account.name.ifBlank { "微博账号" },
                     summary = "UID ${account.uid}",
-                    icon = { iconModifier ->
-                        Box(iconModifier, contentAlignment = Alignment.Center) {
-                            Avatar(account.avatar, 28.dp)
-                        }
-                    },
-                ),
-                optionSize = totalCount,
-                isSelected = isCurrent,
-                index = index,
-                onSelectedIndexChange = {
-                    dismiss?.invoke()
-                    if (!isCurrent) onSwitchAccount(account)
-                },
+                    selected = isCurrent,
+                    onClick = { if (!isCurrent) onSwitchAccount(account) },
+                )
             )
         }
-    }
-
-    val addIndex = accounts.size
-    Box(Modifier.testTag("quick_switch_add_account")) {
-        DropdownImpl(
-            item = DropdownItem(
+        add(
+            App.GlassMenuItem(
                 text = if (guest) "登录 / 添加账号" else "添加账号",
-                icon = { iconModifier ->
-                    Box(iconModifier, contentAlignment = Alignment.Center) {
-                        Icon(MiuixIcons.Add, null, Modifier.size(20.dp), tint = actionIconTint)
-                    }
-                },
-            ),
-            optionSize = totalCount,
-            isSelected = false,
-            index = addIndex,
-            onSelectedIndexChange = {
-                dismiss?.invoke()
-                onAddAccount()
-            },
+                icon = MiuixIcons.Add,
+                onClick = onAddAccount,
+            )
         )
-    }
-
-    if (currentAccount != null) {
-        Box(Modifier.testTag("quick_switch_account_related")) {
-            DropdownImpl(
-                item = DropdownItem(
+        if (currentAccount != null) {
+            add(
+                App.GlassMenuItem(
                     text = "账号相关",
-                    icon = { iconModifier ->
-                        Box(iconModifier, contentAlignment = Alignment.Center) {
-                            Icon(MiboIcons.AdminShield, null, Modifier.size(20.dp), tint = actionIconTint)
-                        }
-                    },
-                ),
-                optionSize = totalCount,
-                isSelected = false,
-                index = addIndex + 1,
-                onSelectedIndexChange = {
-                    dismiss?.invoke()
-                    onAccountRelated()
-                },
+                    icon = MiboIcons.AdminShield,
+                    onClick = onAccountRelated,
+                )
             )
         }
-
     }
 }

@@ -1,8 +1,10 @@
 package com.mibo.app.ui.components
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import coil3.imageLoader
 import com.mibo.app.App
 import com.mibo.app.data.MotionPhotoExporter
@@ -51,6 +54,7 @@ import com.mibo.app.data.MotionPhotoRemuxer
 import com.mibo.app.data.ProbeLog
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -189,6 +193,45 @@ private fun mimeFor(ext: String): String = when (ext) {
     "heic", "heif" -> "image/heic"
     else -> "image/jpeg"
 }
+
+/** 分享文件的真实格式：扩展名与 MIME 一起按文件头魔数判定，不信 URL 后缀。 */
+private data class ImageFormat(val ext: String, val mime: String)
+
+private fun sniffImageFormat(file: File): ImageFormat = runCatching {
+    val header = ByteArray(16)
+    var read = 0
+    file.inputStream().use { input ->
+        while (read < header.size) {
+            val n = input.read(header, read, header.size - read)
+            if (n <= 0) break
+            read += n
+        }
+    }
+    fun ascii(start: Int, length: Int): String =
+        if (read >= start + length) String(header, start, length, Charsets.US_ASCII) else ""
+    val brand = ascii(8, 4)
+    when {
+        read >= 3 &&
+            header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() && header[2] == 0xFF.toByte() ->
+            ImageFormat("jpg", "image/jpeg")
+        read >= 8 &&
+            header[0] == 0x89.toByte() && ascii(1, 3) == "PNG" &&
+            header[4] == 0x0D.toByte() && header[5] == 0x0A.toByte() &&
+            header[6] == 0x1A.toByte() && header[7] == 0x0A.toByte() ->
+            ImageFormat("png", "image/png")
+        ascii(0, 6) == "GIF87a" || ascii(0, 6) == "GIF89a" ->
+            ImageFormat("gif", "image/gif")
+        ascii(0, 4) == "RIFF" && ascii(8, 4) == "WEBP" ->
+            ImageFormat("webp", "image/webp")
+        ascii(4, 4) == "ftyp" && brand in setOf("avif", "avis") ->
+            ImageFormat("avif", "image/avif")
+        ascii(4, 4) == "ftyp" && brand in setOf(
+            "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs",
+            "heif", "mif1", "mif2", "msf1",
+        ) -> ImageFormat("heic", "image/heic")
+        else -> ImageFormat("jpg", "image/jpeg")
+    }
+}.getOrDefault(ImageFormat("jpg", "image/jpeg"))
 
 private fun uniqueSaveName(prefix: String, ext: String): String {
     val seq = SaveSequence.incrementAndGet() and 0xfff
@@ -351,6 +394,15 @@ class ImageSaveState internal constructor(
         saveOne(SaveImageItem(url = url, preserveUrl = preserveUrl))
     }
 
+    /**
+     * 分享原图（53 第一步）：下载静态原图字节到 cache/share 后走系统分享面板；
+     * 实况图也只分享静态原图，不合成 Motion Photo。分享不写相册，不需要存储权限。
+     */
+    fun shareOne(item: SaveImageItem) {
+        if (item.url.isBlank()) return
+        scope.launch { performShareOne(item) }
+    }
+
     /** Every original of the post, in the order the gallery shows them. */
     fun saveAll(items: List<SaveImageItem>) {
         if (items.isEmpty()) return
@@ -395,6 +447,82 @@ class ImageSaveState internal constructor(
             },
         )
     }
+
+    private suspend fun performShareOne(item: SaveImageItem) {
+        if (saving) {
+            App.toast("正在处理，请稍候")
+            return
+        }
+        saving = true
+        flash("正在准备分享原图…")
+        try {
+            val (file, format) = downloadShareFile(item)
+                ?: throw IllegalStateException("原图下载失败")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = format.mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(send, "分享原图")
+            if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            flash("")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.w(LiveSaveTag, "分享原图失败: ${item.url}", error)
+            flash("")
+            App.toast("分享失败")
+        } finally {
+            saving = false
+        }
+    }
+
+    /** 按保存候选链下载原字节到 cache/share，落盘后再按魔数定扩展名改名。 */
+    private suspend fun downloadShareFile(item: SaveImageItem): Pair<File, ImageFormat>? =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "share").apply { mkdirs() }
+            for (target in imageSaveCandidates(item.url, item.preserveUrl)) {
+                val tmp = File(dir, uniqueSaveName("mibo_share", "part"))
+                val downloaded = if (
+                    target.startsWith("http://") || target.startsWith("https://")
+                ) {
+                    downloadMediaToFile(target, tmp)
+                } else {
+                    runCatching {
+                        File(target).takeIf { it.isFile && it.length() > 0L }
+                            ?.copyTo(tmp, overwrite = true)
+                        tmp.takeIf { it.isFile && it.length() > 0L }
+                    }.getOrNull()
+                }
+                if (downloaded == null) {
+                    tmp.delete()
+                    continue
+                }
+                val format = sniffImageFormat(downloaded)
+                val dest = File(dir, uniqueSaveName("mibo_share", format.ext))
+                val finalFile = if (downloaded.renameTo(dest)) {
+                    dest
+                } else {
+                    runCatching {
+                        downloaded.copyTo(dest, overwrite = true)
+                        downloaded.delete()
+                        dest
+                    }.getOrNull()
+                }
+                if (finalFile != null && finalFile.isFile && finalFile.length() > 0L) {
+                    return@withContext finalFile to format
+                }
+                tmp.delete()
+                dest.delete()
+            }
+            null
+        }
 
     private suspend fun performSaveAll(items: List<SaveImageItem>) {
         if (saving) return
@@ -588,6 +716,11 @@ fun SaveImagesMenu(
         val current = targets[effectiveIndex]
         val hasLive = targets.any { it.isLive }
         buildList {
+            add(
+                "分享原图" to {
+                    state.shareOne(current)
+                },
+            )
             add(
                 (if (current.isLive) "保存实况图" else "保存原图") to {
                     state.saveOne(current)

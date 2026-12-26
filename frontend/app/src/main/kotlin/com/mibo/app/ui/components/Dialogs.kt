@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -36,11 +37,15 @@ import com.mibo.app.data.UpdateQuarkShareCode
 import com.mibo.app.data.openQuarkShareUpdate
 import com.mibo.app.data.Updater
 import com.mibo.app.data.User
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.mibo.app.ui.LocalBackdrop
+import com.mibo.app.ui.blurEffectsEnabled
+import com.mibo.app.ui.hyperGlassMaterial
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.layout.DialogDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlinx.coroutines.CancellationException
@@ -59,9 +64,8 @@ internal data class DialogButtonBarAction(
 )
 
 /**
- * 弹窗底部按钮栏（替代 COUI layout 的 DialogButtonBar，Miuix 无此组件）：
- * 按 Miuix 示例的排布——一行两颗等宽 [TextButton]、间隔 20dp，正按钮用主色样式。
- * COUI 那种浮在面板上的半透明胶囊按钮栏不再保留。
+ * 弹窗底部按钮栏（替代 COUI layout 的 DialogButtonBar）：一行两颗等宽玻璃按钮、
+ * 间隔 12dp，负按钮 Normal、正按钮 Primary，与玻璃弹窗面板同一套材质语言。
  */
 @Composable
 internal fun DialogButtonBar(
@@ -73,27 +77,57 @@ internal fun DialogButtonBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         negative?.let { action ->
-            TextButton(
-                text = action.text,
+            GlassDialogButton(
                 onClick = action.onClick,
-                enabled = action.enabled,
                 modifier = Modifier.weight(1f),
-            )
+                enabled = action.enabled,
+                role = GlassDialogButtonRole.Normal,
+            ) { Text(action.text) }
         }
         positive?.let { action ->
-            TextButton(
-                text = action.text,
+            GlassDialogButton(
                 onClick = action.onClick,
-                enabled = action.enabled,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+                enabled = action.enabled,
+                role = GlassDialogButtonRole.Primary,
+            ) { Text(action.text) }
         }
     }
+}
+
+/**
+ * 全应用弹窗统一走柔光玻璃（miuix-glass 的 GlassDialog）：材质与顶/底栏、玻璃菜单
+ * 同一份 hyperGlassMaterial；backdrop 为 null（模糊关或无采样源）时玻璃件自己实色
+ * 回退，即高透口径，不另加分支。
+ */
+@Composable
+fun MiboGlassDialog(
+    show: Boolean,
+    title: String? = null,
+    summary: String? = null,
+    largeScreen: Boolean? = null,
+    outsideMargin: DpSize = DpSize(16.dp, 8.dp),
+    onDismissRequest: () -> Unit,
+    onDismissFinished: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    GlassDialog(
+        show = show,
+        title = title,
+        summary = summary,
+        largeScreen = largeScreen,
+        outsideMargin = outsideMargin,
+        backdrop = if (blurEffectsEnabled()) LocalBackdrop.current else null,
+        material = hyperGlassMaterial(isDark),
+        onDismissRequest = onDismissRequest,
+        onDismissFinished = onDismissFinished,
+        content = content,
+    )
 }
 
 @Composable
@@ -110,7 +144,7 @@ fun ConfirmDialog(
     var confirmed by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = title,
         summary = message,
@@ -227,7 +261,7 @@ fun UpdateDialog(
         }
     }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = when {
             downloading -> "正在下载新版本"

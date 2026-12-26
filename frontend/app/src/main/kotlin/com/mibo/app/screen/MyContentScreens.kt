@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -41,7 +40,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -66,6 +68,7 @@ import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.FullPageRefreshTexts
+import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.LoadingState
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.navBottomPadding
@@ -76,12 +79,7 @@ import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.reportTopBarBottom
 import com.mibo.app.ui.LocalBackdrop
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
@@ -93,7 +91,6 @@ import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -141,7 +138,7 @@ fun FavoritesScreen(nav: NavState) {
     val topBarBounds = remember { TopBarBounds() }
     val topBarHeight = pinnedHeight(TopAppBarDefaults.SmallTopAppBarCenterHeight)
 
-    var menuExpanded by remember { mutableStateOf(false) }
+    var favoritesMoreBounds by remember { mutableStateOf(Rect.Zero) }
     var sortOrder by remember { mutableStateOf(FavoritesSortOrder.NewestFirst) }
     var hideExpired by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
@@ -245,37 +242,29 @@ fun FavoritesScreen(nav: NavState) {
                                     glassLabel = "favorites_tabs",
                                )
                                 Box(Modifier.padding(end = TopAppBarDefaults.ActionIconPadding)) {
-                                    Box {
-                                        IconButton(
-                                            onClick = { menuExpanded = true },
-                                            modifier = Modifier.testTag("favorites_more"),
-                                       ) {
-                                            Icon(MiuixIcons.More, "更多", Modifier.size(22.dp))
-                                        }
-                                        OverlayCascadingListPopup(
-                                            show = menuExpanded,
-                                            entries = listOf(
-                                                DropdownEntry(
-                                                    items = listOf(
-                                                        DropdownItem(
+                                    Box(
+                                        Modifier.onGloballyPositioned { coordinates ->
+                                            favoritesMoreBounds = coordinates.boundsInWindow()
+                                        },
+                                    ) {
+                                        GlassCircleIconButton(
+                                            icon = MiuixIcons.More,
+                                            contentDescription = "更多",
+                                            glassLabel = "favorites_more",
+                                            onClick = {
+                                                App.showGlassMenu(
+                                                    favoritesMoreBounds,
+                                                    listOf(
+                                                        App.GlassMenuItem(
                                                             text = "排序",
                                                             summary = if (sortOrder == FavoritesSortOrder.NewestFirst) {
                                                                 "最新优先"
                                                             } else {
                                                                 "最早优先"
                                                             },
-                                                            icon = { iconModifier ->
-                                                                Box(iconModifier, contentAlignment = Alignment.Center) {
-                                                                    Icon(
-                                                                        imageVector = MiuixIcons.Sort,
-                                                                        contentDescription = null,
-                                                                        modifier = Modifier.size(18.dp),
-                                                                        tint = menuScheme.onSurfaceContainer,
-                                                                   )
-                                                                }
-                                                            },
+                                                            icon = MiuixIcons.Sort,
                                                             children = listOf(
-                                                                DropdownItem(
+                                                                App.GlassMenuItem(
                                                                     text = "最新优先",
                                                                     selected = sortOrder == FavoritesSortOrder.NewestFirst,
                                                                     onClick = {
@@ -284,8 +273,8 @@ fun FavoritesScreen(nav: NavState) {
                                                                             scope.launch { listStates[selectedIdx].scrollToItem(0) }
                                                                         }
                                                                     },
-                                                               ),
-                                                                DropdownItem(
+                                                                ),
+                                                                App.GlassMenuItem(
                                                                     text = "最早优先",
                                                                     selected = sortOrder == FavoritesSortOrder.OldestFirst,
                                                                     onClick = {
@@ -294,49 +283,30 @@ fun FavoritesScreen(nav: NavState) {
                                                                             scope.launch { listStates[selectedIdx].scrollToItem(0) }
                                                                         }
                                                                     },
-                                                               ),
-                                                           ),
-                                                       ),
-                                                        DropdownItem(
+                                                                ),
+                                                            ),
+                                                        ),
+                                                        App.GlassMenuItem(
                                                             text = "过滤失效的微博",
                                                             selected = hideExpired,
-                                                            icon = { iconModifier ->
-                                                                Box(iconModifier, contentAlignment = Alignment.Center) {
-                                                                    Icon(
-                                                                        imageVector = MiuixIcons.Hide,
-                                                                        contentDescription = null,
-                                                                        modifier = Modifier.size(18.dp),
-                                                                        tint = menuScheme.onSurfaceContainer,
-                                                                   )
-                                                                }
-                                                            },
+                                                            icon = MiuixIcons.Hide,
                                                             onClick = { hideExpired = !hideExpired },
-                                                       ),
-                                                        DropdownItem(
+                                                        ),
+                                                        App.GlassMenuItem(
                                                             text = "搜索",
                                                             summary = query.trim().takeIf { it.isNotEmpty() },
                                                             selected = filterOpen,
-                                                            icon = { iconModifier ->
-                                                                Box(iconModifier, contentAlignment = Alignment.Center) {
-                                                                    Icon(
-                                                                        imageVector = MiuixIcons.Search,
-                                                                        contentDescription = null,
-                                                                        modifier = Modifier.size(18.dp),
-                                                                        tint = menuScheme.onSurfaceContainer,
-                                                                   )
-                                                                }
-                                                            },
+                                                            icon = MiuixIcons.Search,
                                                             onClick = {
                                                                 filterOpen = !filterOpen
                                                                 if (!filterOpen) query = ""
                                                             },
-                                                       ),
-                                                   ),
-                                               ),
-                                           ),
-                                            popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
-                                            onDismissRequest = { menuExpanded = false },
-                                       )
+                                                        ),
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("favorites_more"),
+                                        )
                                     }
                                 }
                             }

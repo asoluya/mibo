@@ -110,6 +110,7 @@ import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ConfirmDialog
+import com.mibo.app.ui.components.MiboGlassDialog
 import com.mibo.app.ui.components.SectionTitle
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.glassBarContentTop
@@ -137,7 +138,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ExpandLess
 import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.layout.DialogDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import com.mibo.app.ui.MiboSliderPreference
 import com.mibo.app.ui.MiboSwitchPreference
@@ -774,7 +774,7 @@ private fun BottomBarCustomizeDialog(onDismiss: () -> Unit) {
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "底栏自定义",
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -1346,7 +1346,7 @@ fun BarPositionScreen(nav: NavState) {
 internal fun RewardCodeDialog(onDismiss: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = null,
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -1373,7 +1373,7 @@ private fun LocalFollowPicker(
     var result by remember { mutableStateOf<String?>(null) }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = "本地关注使用账号",
         outsideMargin = DpSize(16.dp, 8.dp),
@@ -1473,7 +1473,7 @@ private fun OptionPicker(
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = true }
 
-    OverlayDialog(
+    MiboGlassDialog(
         show = show,
         title = title,
         outsideMargin = DpSize(16.dp, 8.dp),

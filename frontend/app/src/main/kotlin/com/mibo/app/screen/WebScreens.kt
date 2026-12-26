@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +37,7 @@ import com.mibo.app.ui.NavState
 import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.components.BackIconButton
+import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.WeiboWebView
 import com.mibo.app.ui.components.cleanMobileChromeUserAgent
 import com.mibo.app.ui.openExternalUrl
@@ -49,8 +49,6 @@ import com.mibo.app.ui.SHOP_GOODS_AUTO_JUMP_JS
 import com.mibo.app.ui.isShopGoodsPage
 import com.mibo.app.ui.openExternalUrl
 import com.mibo.app.ui.pageContainerColor
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
@@ -100,22 +98,24 @@ fun WebScreen(nav: NavState, url: String, title: String) {
                             }
                         },
                         actions = {
-                            IconButton(
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Copy,
+                                contentDescription = "复制链接",
+                                glassLabel = "web_copy_url",
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     clipboard?.setPrimaryClip(ClipData.newPlainText("url", currentPageUrl()))
                                     App.toast("已复制链接")
                                 },
                                 modifier = Modifier.testTag("web_copy_url"),
-                            ) {
-                                Icon(MiuixIcons.Copy, "复制链接", Modifier.size(22.dp))
-                            }
-                            IconButton(
+                            )
+                            GlassCircleIconButton(
+                                icon = MiboIcons.Globe,
+                                contentDescription = "在浏览器中打开",
+                                glassLabel = "web_open_external",
                                 onClick = { openExternalUrl(context, currentPageUrl()) },
                                 modifier = Modifier.testTag("web_open_external"),
-                            ) {
-                                Icon(MiboIcons.Globe, "在浏览器中打开", Modifier.size(24.dp))
-                            }
+                            )
                         },
                     )
                     }
@@ -242,15 +242,16 @@ fun LoginScreen(nav: NavState, addAccount: Boolean, fresh: Boolean = false, relo
                             }
                         },
                         actions = {
-                            IconButton(
+                            GlassCircleIconButton(
+                                icon = MiuixIcons.Refresh,
+                                contentDescription = "刷新页面",
+                                glassLabel = "login_web_refresh",
                                 onClick = {
                                     hint = if (relogin != null) "请重新登录「$relogin」" else ""
                                     webView?.reload()
                                 },
                                 modifier = Modifier.testTag("login_web_reload"),
-                            ) {
-                                Icon(MiuixIcons.Refresh, "刷新页面", Modifier.size(22.dp))
-                            }
+                            )
                         },
                     )
                     }

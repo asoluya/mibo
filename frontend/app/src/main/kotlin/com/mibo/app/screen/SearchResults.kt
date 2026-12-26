@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,8 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -68,11 +72,6 @@ import com.mibo.app.ui.resolveWeiboLink
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -594,10 +593,11 @@ fun openTopicDestination(
 }
 
 /**
- * 分类胶囊左侧四宫格圆钮弹出的级联菜单：分类与排序方式。
+ * 四宫格圆钮弹出的玻璃菜单：排序方式（二级钻入）与分类。
  *
- * 胶囊由顶栏组件画、菜单由调用方挂，所以锚点由调用方给：把这块放在那颗
- * 见方（48dp）的圆钮所在的位置即可。
+ * 圆钮由顶栏组件画、菜单由调用方挂，所以锚点由调用方给：把这块放在那颗
+ * 见方（48dp）的圆钮所在的位置即可。展开标记置真时把条目和锚点交给全局
+ * 玻璃菜单宿主，宿主关闭回调 onDismissed 复位标记。
  */
 @Composable
 fun SearchFilterMenu(
@@ -608,51 +608,46 @@ fun SearchFilterMenu(
     modifier: Modifier = Modifier,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    // Miuix 只有固定的 DropdownPositionProvider，没有 horizontalMargin 工厂，
-    // horizontalPadding 参数保留（调用方仍传）但不再影响菜单位置。
-    val dropdownPositionProvider = ListPopupDefaults.DropdownPositionProvider
-    val menuEntries = remember(state.tab, state.sort, hapticFeedback) {
-        val categoryItems = SearchTab.entries.map { tabItem ->
-            DropdownItem(
-                text = tabItem.label,
-                selected = state.tab == tabItem,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    state.selectTab(tabItem)
-                },
-           )
+    // horizontalPadding 参数保留（调用方仍传），玻璃菜单定位只看锚点、不再用它。
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            val sortChildren = SearchSort.entries.map { sortItem ->
+                App.GlassMenuItem(
+                    text = sortItem.label,
+                    selected = sortItem == state.sort,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                        state.selectSort(sortItem)
+                    },
+                )
+            }
+            val items = buildList {
+                add(
+                    App.GlassMenuItem(
+                        text = "排序方式",
+                        summary = if (state.tab == SearchTab.Weibo) null else "仅微博分类可用",
+                        children = if (state.tab == SearchTab.Weibo) sortChildren else null,
+                        onClick = null,
+                    )
+                )
+                SearchTab.entries.forEach { tabItem ->
+                    add(
+                        App.GlassMenuItem(
+                            text = tabItem.label,
+                            selected = state.tab == tabItem,
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                state.selectTab(tabItem)
+                            },
+                        )
+                    )
+                }
+            }
+            App.showGlassMenu(anchorBounds, items, onDismissed = { onExpandedChange(false) })
         }
-        val sortChildren = SearchSort.entries.map { sortItem ->
-            DropdownItem(
-                text = sortItem.label,
-                selected = sortItem == state.sort,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    state.selectSort(sortItem)
-                },
-           )
-        }
-        val sortEntry = DropdownItem(
-            text = "排序方式",
-            enabled = state.tab == SearchTab.Weibo,
-            children = sortChildren,
-       )
-        listOf(
-            DropdownEntry(items = listOf(sortEntry)),
-            DropdownEntry(items = categoryItems),
-       )
     }
-
-    Box(modifier) {
-        OverlayCascadingListPopup(
-            show = expanded,
-            entries = menuEntries,
-            onDismissRequest = { onExpandedChange(false) },
-            popupPositionProvider = dropdownPositionProvider,
-            alignment = PopupPositionProvider.Align.Start,
-            collapseOnSelection = true,
-       )
-    }
+    Box(modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() })
 }
 
 /**

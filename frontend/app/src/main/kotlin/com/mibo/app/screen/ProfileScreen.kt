@@ -50,10 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -139,13 +142,9 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import com.mibo.app.ui.MiboIcons
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.PullToRefreshState
 import top.yukonga.miuix.kmp.basic.RefreshState
@@ -427,13 +426,9 @@ fun ProfileScreen(nav: NavState, uid: String?) {
 }
 
 /**
- * 主页右上角的三点菜单：给这个人挂一个关注标记，三种互斥，再点一次已选中的那项就取消。
- * 用 COUI 的 ListPopup 而不是 Material 的 DropdownMenu，和首页筛选菜单同一套观感。
- */
-/**
- * 主页右上角的三点菜单。
+ * 主页右上角的三点菜单（全局玻璃菜单渲染，锚点是三点圆钮）。
  *
- * 第一段是三种互斥的关注标记（再点一次取消）；后面依次是关注分组、只读资料、举报与拉黑。
+ * 先是三种互斥的关注标记（再点一次取消）；后面依次是私信、关注分组、只读资料、举报与拉黑。
  * 自己的主页上不出现分组 / 举报 / 拉黑这三项，纯本地模式也藏起来（没有账号可写）。
  */
 private val ProfileRefreshTexts = listOf("下拉刷新", "松开刷新", "刷新中…", "刷新完成")
@@ -446,7 +441,7 @@ private fun ProfileMoreAction(
     nav: NavState,
     onSelect: (FollowTag?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
     var groupSelection by remember(uid) { mutableStateOf<ProfileGroupSelection?>(null) }
     var loadingGroups by remember(uid) { mutableStateOf(false) }
     var infoOpen by remember(uid) { mutableStateOf(false) }
@@ -476,10 +471,86 @@ private fun ProfileMoreAction(
         infoLoading = false
     }
 
-    Box {
+    Box(Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() }) {
         GlassCircleButton(
             glassLabel = "profile_more_circle",
-            onClick = { expanded = true },
+            onClick = {
+                App.showGlassMenu(
+                    anchorBounds,
+                    buildList {
+                        FollowTag.entries.forEach { item ->
+                            add(
+                                App.GlassMenuItem(
+                                    text = item.menuLabel,
+                                    selected = item == tag,
+                                    onClick = { onSelect(if (item == tag) null else item) },
+                                )
+                            )
+                        }
+                        if (canManage) {
+                            add(
+                                App.GlassMenuItem(
+                                    text = "私信",
+                                    onClick = {
+                                        nav.push(Route.Chat(uid = uid, name = user?.name.orEmpty()))
+                                    },
+                                )
+                            )
+                            add(
+                                App.GlassMenuItem(
+                                    text = "编辑关注分组",
+                                    summary = if (loadingGroups) "加载中…" else null,
+                                    onClick = {
+                                        if (!loadingGroups) {
+                                            if (user?.following == false) {
+                                                // 服务端对未关注的人只会静默吞掉，先在本地拦下来。
+                                                App.toast("先关注对方才能设置关注分组")
+                                            } else {
+                                                scope.launch {
+                                                    loadingGroups = true
+                                                    runCatching { App.repo.profileGroups(uid) }
+                                                        .onSuccess { groupSelection = it }
+                                                        .onFailure { App.toast(it.message ?: "分组加载失败") }
+                                                    loadingGroups = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            )
+                        }
+                        if (self) {
+                            add(App.GlassMenuItem(text = "设置", onClick = { nav.push(Route.Settings) }))
+                            add(App.GlassMenuItem(text = "编辑资料", onClick = { editOpen = true }))
+                            add(
+                                App.GlassMenuItem(
+                                    text = "网页端编辑资料",
+                                    onClick = { nav.push(Route.Web(WEIBO_PROFILE_EDIT_URL, "编辑资料")) },
+                                )
+                            )
+                        }
+                        add(App.GlassMenuItem(text = "基本资料", onClick = { infoOpen = true }))
+                        add(App.GlassMenuItem(text = "复制链接", onClick = { copyLink() }))
+                        add(App.GlassMenuItem(text = "二维码", onClick = { qrOpen = true }))
+                        if (canManage) {
+                            add(
+                                App.GlassMenuItem(
+                                    text = "举报",
+                                    danger = true,
+                                    onClick = { nav.push(Route.Web(reportUrl(uid), "举报")) },
+                                )
+                            )
+                            add(
+                                App.GlassMenuItem(
+                                    text = "加入黑名单",
+                                    danger = true,
+                                    onClick = { blockOpen = true },
+                                )
+                            )
+                        }
+                    },
+                )
+            },
             modifier = Modifier.testTag("profile_more"),
         ) {
             Column(
@@ -497,97 +568,6 @@ private fun ProfileMoreAction(
                 }
             }
         }
-        OverlayCascadingListPopup(
-            show = expanded,
-            entries = buildList {
-                add(
-                    DropdownEntry(
-                        items = buildList {
-                            FollowTag.entries.forEach { item ->
-                                add(
-                                    DropdownItem(
-                                        text = item.menuLabel,
-                                        selected = item == tag,
-                                        onClick = { onSelect(if (item == tag) null else item) },
-                                    )
-                                )
-                            }
-                            if (canManage) {
-                                add(
-                                    DropdownItem(
-                                        text = "私信",
-                                        onClick = {
-                                            nav.push(Route.Chat(uid = uid, name = user?.name.orEmpty()))
-                                        },
-                                    )
-                                )
-                                add(
-                                    DropdownItem(
-                                        text = "编辑关注分组",
-                                        enabled = !loadingGroups,
-                                        onClick = {
-                                            if (!loadingGroups) {
-                                                if (user?.following == false) {
-                                                    // 服务端对未关注的人只会静默吞掉，先在本地拦下来。
-                                                    App.toast("先关注对方才能设置关注分组")
-                                                } else {
-                                                    scope.launch {
-                                                        loadingGroups = true
-                                                        runCatching { App.repo.profileGroups(uid) }
-                                                            .onSuccess { groupSelection = it }
-                                                            .onFailure { App.toast(it.message ?: "分组加载失败") }
-                                                        loadingGroups = false
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    )
-                                )
-                            }
-                        },
-                    )
-                )
-                add(
-                    DropdownEntry(
-                        items = buildList {
-                            if (self) {
-                                add(DropdownItem(text = "设置", onClick = { nav.push(Route.Settings) }))
-                                add(DropdownItem(text = "编辑资料", onClick = { editOpen = true }))
-                                add(
-                                    DropdownItem(
-                                        text = "网页端编辑资料",
-                                        onClick = { nav.push(Route.Web(WEIBO_PROFILE_EDIT_URL, "编辑资料")) },
-                                    ),
-                                )
-                            }
-                            add(DropdownItem(text = "基本资料", onClick = { infoOpen = true }))
-                            add(DropdownItem(text = "复制链接", onClick = { copyLink() }))
-                            add(DropdownItem(text = "二维码", onClick = { qrOpen = true }))
-                        },
-                    )
-                )
-                if (canManage) {
-                    add(
-                        DropdownEntry(
-                            items = listOf(
-                                DropdownItem(
-                                    text = "举报",
-                                    onClick = {
-                                        nav.push(Route.Web(reportUrl(uid), "举报"))
-                                    },
-                                ),
-                                DropdownItem(
-                                    text = "加入黑名单",
-                                    onClick = { blockOpen = true },
-                                ),
-                            ),
-                        )
-                    )
-                }
-            },
-            popupPositionProvider = ListPopupDefaults.DropdownPositionProvider,
-            onDismissRequest = { expanded = false },
-        )
     }
 
     var deletedGroupIds by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }

@@ -63,6 +63,7 @@ import com.mibo.app.ui.components.ActionIcon
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.ComposerSuggestPanel
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.TopBarTextButton
 import com.mibo.app.ui.components.VisibilityPickerDialog
 import com.mibo.app.ui.components.VisibilityPill
 import com.mibo.app.ui.components.WeiboEmojiPanel
@@ -71,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -209,7 +209,7 @@ fun PublishScreen(nav: NavState, draft: String) {
                         title = "发微博",
                         navigationIcon = { BackIconButton { leave() } },
                         actions = {
-                            TextButton(
+                            TopBarTextButton(
                                 text = if (publishing) "发布中…" else "发布",
                                 modifier = Modifier.testTag("publish_send"),
                                 enabled = !publishing && (field.text.isNotBlank() || images.isNotEmpty() || video != null),

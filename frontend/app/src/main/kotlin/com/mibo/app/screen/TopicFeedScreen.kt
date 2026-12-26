@@ -35,18 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -77,12 +78,7 @@ import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.GlassSegmentedTabs
 import com.mibo.app.ui.LocalBackdrop
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
@@ -97,7 +93,6 @@ import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Promotions
 import top.yukonga.miuix.kmp.icon.extended.Recent
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -309,7 +304,6 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                                     currentChannel = channels[pagerState.currentPage],
                                     expanded = filterMenuOpen,
                                     onExpandedChange = { filterMenuOpen = it },
-                                    horizontalPadding = horizontalPadding,
                                     onSelectChannel = { idx ->
                                         scope.launch { pagerState.animateScrollToPage(idx) }
                                     },
@@ -356,80 +350,56 @@ private fun TopicFilterMenu(
     currentChannel: TopicChannel,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    horizontalPadding: Dp,
     onSelectChannel: (Int) -> Unit,
     onRefresh: () -> Unit,
     onOpenWeb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    val iconTint = MiuixTheme.colorScheme.onSurfaceContainer
-    val selectedTint = MiuixTheme.colorScheme.primary
-    val dropdownPositionProvider = remember(horizontalPadding) {
-        ListPopupDefaults.dropdownPositionProvider(horizontalMargin = horizontalPadding)
-    }
-    val menuEntries = remember(channels, currentChannel, hapticFeedback, iconTint, selectedTint) {
-        val categoryItems = channels.mapIndexed { index, channel ->
-            val selected = channel == currentChannel
-            val tint = if (selected) selectedTint else iconTint
-            DropdownItem(
-                text = channel.label,
-                selected = selected,
-                icon = filterMenuItemIcon(channel.icon(), tint),
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onSelectChannel(index)
-                },
-            )
+    // 菜单本体由全局玻璃菜单宿主渲染，这里只记录触发钮锚点、展开标记置真时交出去；
+    // 宿主关闭（点外部/返回/选中叶子）回调 onDismissed 复位标记。
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            val items = buildList {
+                channels.forEachIndexed { index, channel ->
+                    add(
+                        App.GlassMenuItem(
+                            text = channel.label,
+                            selected = channel == currentChannel,
+                            icon = channel.icon(),
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onSelectChannel(index)
+                            },
+                        )
+                    )
+                }
+                add(
+                    App.GlassMenuItem(
+                        text = "刷新当前分类",
+                        icon = MiuixIcons.Refresh,
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onRefresh()
+                        },
+                    )
+                )
+                add(
+                    App.GlassMenuItem(
+                        text = "在网页中打开",
+                        icon = MiboIcons.Globe,
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onOpenWeb()
+                        },
+                    )
+                )
+            }
+            App.showGlassMenu(anchorBounds, items, onDismissed = { onExpandedChange(false) })
         }
-        val actionItems = listOf(
-            DropdownItem(
-                text = "刷新当前分类",
-                icon = filterMenuItemIcon(MiuixIcons.Refresh, iconTint),
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onRefresh()
-                },
-            ),
-            DropdownItem(
-                text = "在网页中打开",
-                icon = filterMenuItemIcon(MiboIcons.Globe, iconTint),
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onOpenWeb()
-                },
-            ),
-        )
-        listOf(
-            DropdownEntry(items = categoryItems),
-            DropdownEntry(items = actionItems),
-        )
     }
-
-    Box(modifier) {
-        OverlayCascadingListPopup(
-            show = expanded,
-            entries = menuEntries,
-            onDismissRequest = { onExpandedChange(false) },
-            popupPositionProvider = dropdownPositionProvider,
-            alignment = PopupPositionProvider.Align.Start,
-            collapseOnSelection = true,
-        )
-    }
-}
-
-internal fun filterMenuItemIcon(
-    imageVector: ImageVector,
-    tint: Color,
-): @Composable (Modifier) -> Unit = { iconModifier ->
-    Box(iconModifier, contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = imageVector,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = tint,
-        )
-    }
+    Box(modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() })
 }
 
 private fun TopicChannel.icon(): ImageVector = when (this) {
