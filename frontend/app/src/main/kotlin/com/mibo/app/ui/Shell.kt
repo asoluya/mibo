@@ -50,6 +50,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -1768,6 +1770,14 @@ private fun FeedTitleRow(
     onTitleClick: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
+    val searchFocusRequester = remember { FocusRequester() }
+    // 搜索展开即自动聚焦弹键盘（COBO 45 同款）；结果态不抢焦点。
+    LaunchedEffect(searchExpanded, showingResults) {
+        if (searchExpanded && !showingResults) {
+            kotlinx.coroutines.delay(120)
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
     // 提交后这里同样不再做收键盘/清焦点的善后（理由见 submitHomeSearch 处的注释）：
     // 结果态换上时 InputField 卸载，焦点与输入法由系统自动收尾。
 
@@ -1847,6 +1857,7 @@ private fun FeedTitleRow(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(searchFocusRequester)
                                 .onPreviewKeyEvent { event ->
                                     val enter = event.key == Key.Enter ||
                                         event.key == Key.NumPadEnter ||

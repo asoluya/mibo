@@ -211,7 +211,7 @@ fun TopicFeedScreen(nav: NavState, topic: String) {
                         if (store.items.isEmpty()) {
                             item(key = "state") {
                                 when {
-                                    store.refreshing || (!store.loaded && store.loading) -> LoadingState()
+                                    store.refreshing || (!store.loaded && store.error == null) -> LoadingState()
                                     store.error != null -> ErrorState(store.error!!) {
                                         scope.launch { store.refresh() }
                                     }

@@ -1036,7 +1036,8 @@ fun ProfileContent(
             if (tabState.items.isEmpty()) {
                 item {
                     when {
-                        tabState.loading || tabState.refreshing -> LoadingState()
+                        tabState.loading || tabState.refreshing ||
+                            (tabState.loadedUid == null && tabState.error == null) -> LoadingState()
                         tabState.error != null -> ErrorState(tabState.error!!) {
                             scope.launch { loadStatuses(true, force = true, showRefresh = true) }
                         }

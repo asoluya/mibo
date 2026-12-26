@@ -172,7 +172,7 @@ fun MessagesScreen(
             if (items.isEmpty()) {
                 item {
                     when {
-                        state.loading || state.refreshing -> LoadingState()
+                        state.loading || state.refreshing || (!state.loaded && state.error == null) -> LoadingState()
                         state.error != null -> ErrorState(state.error!!) {
                             scope.launch { state.load(true, force = true, showRefresh = true) }
                         }

@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -176,7 +177,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
-fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = false) {
+fun DetailScreen(
+    nav: NavState,
+    id: String,
+    mid: String,
+    readOnly: Boolean = false,
+    highlightCommentId: String? = null,
+) {
     val scope = rememberCoroutineScope()
     val routeSettled = LocalRouteSettled.current
     // 列表里点进来的那条先顶上：正文、图片、互动数都已经有了，先画出来，接口回来再换。
@@ -185,7 +192,14 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
     val comments = remember(id) { mutableStateListOf<Comment>() }
     var maxId by remember(id) { mutableStateOf<String?>(null) }
     var maxIdType by remember(id) { mutableStateOf(0) }
-    var sort by remember(id) { mutableStateOf(CommentSort.Hot) }
+    // 从通知定位评论进来：按时间排序（新评论在前）更容易在前几页找到目标，
+    // 热门排序下目标可能沉在几十页后。普通进详情保持热门默认。
+    val initialCommentSort = if (highlightCommentId.isNullOrBlank()) {
+        CommentSort.Hot
+    } else {
+        CommentSort.Time
+    }
+    var sort by remember(id) { mutableStateOf(initialCommentSort) }
     var nextCommentPage by remember(id) { mutableStateOf(1) }
     var loadingComments by remember(id) { mutableStateOf(false) }
     var commentsEnd by remember(id) { mutableStateOf(false) }
@@ -241,7 +255,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
         try {
             // 首屏优先吃进场时并行预取的结果（仅热门首屏、非强制刷新）；预取失败
             // 不吞错，直接抛给下面的统一错误态，与现拉一致。
-            val prefetched = if (reset && !force && requestedSort == CommentSort.Hot) {
+            val prefetched = if (reset && !force && requestedSort == initialCommentSort) {
                 prefetchedComments.also { prefetchedComments = null }
             } else {
                 null
@@ -363,7 +377,7 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                         App.repo.comments(
                             id = targetId,
                             mid = targetMid,
-                            sort = CommentSort.Hot,
+                            sort = initialCommentSort,
                             maxId = null,
                             maxIdType = 0,
                             page = 1,
@@ -440,6 +454,47 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
                     loadComments(false, force = false)
                 }
             }
+    }
+
+    // 通知直达定位：目标评论可能在顶层、也可能在某条的楼中楼预览里，
+    // 命中哪条就滚到哪条并高亮闪烁；首屏没有就自动翻页找（上限 10 页），
+    // 翻完/到顶还没有就提示可能已删除，不无限翻。
+    var locateDone by remember(id) { mutableStateOf(highlightCommentId.isNullOrBlank()) }
+    var locatePages by remember(id) { mutableIntStateOf(0) }
+    var highlightedCommentId by remember(id) { mutableStateOf<String?>(null) }
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (highlightedCommentId != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 600),
+        label = "commentHighlight",
+    )
+    LaunchedEffect(comments.size, loadingComments, commentsEnd, routeSettled) {
+        val target = highlightCommentId
+        if (locateDone || target.isNullOrBlank() || !routeSettled) return@LaunchedEffect
+        if (sectionTab != DetailSectionTab.Comments) sectionTab = DetailSectionTab.Comments
+        val index = comments.indexOfFirst { comment ->
+            comment.id == target ||
+                comment.reply?.id == target ||
+                comment.replies.any { it.id == target }
+        }
+        if (index >= 0) {
+            locateDone = true
+            highlightedCommentId = comments[index].id
+            // 列表头：正文 1 项 +（编辑记录 1 项）+ tab 行 1 项。
+            val headerItems = 2 + if ((status?.editCount ?: 0) > 0) 1 else 0
+            listState.animateScrollToItem(headerItems + index)
+            delay(2600)
+            highlightedCommentId = null
+            return@LaunchedEffect
+        }
+        if (loadingComments || switchingSort) return@LaunchedEffect
+        if (!initialCommentsTriggered) return@LaunchedEffect
+        if (commentsEnd || locatePages >= 10) {
+            locateDone = true
+            App.toast("未找到该评论，可能已删除")
+            return@LaunchedEffect
+        }
+        locatePages++
+        loadComments(false, force = false)
     }
 
     LaunchedEffect(listState, reposts.size, sectionTab, routeSettled) {
@@ -608,7 +663,15 @@ fun DetailScreen(nav: NavState, id: String, mid: String, readOnly: Boolean = fal
 
                         if (sectionTab == DetailSectionTab.Comments) {
                             itemsIndexed(comments, key = { index, comment -> "${comment.id}#$index" }) { index, comment ->
-                                Column {
+                                Column(
+                                    Modifier.background(
+                                        if (comment.id == highlightedCommentId) {
+                                            scheme.primary.copy(alpha = 0.16f * highlightAlpha)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ),
+                                ) {
                                     CommentCard(
                                         comment = comment,
                                         statusId = id,

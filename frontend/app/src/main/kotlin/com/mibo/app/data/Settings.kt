@@ -477,6 +477,10 @@ class Settings(context: Context) {
     var reverseBrowse by mutableStateOf(sp.getBoolean("reverse_browse", false))
         private set
 
+    /** 打开媒体默认隐藏顶栏：开启后看图/视频进来不显示顶栏与控制条，点按唤出。默认关。 */
+    var mediaChromeHiddenDefault by mutableStateOf(sp.getBoolean("media_chrome_hidden_default", false))
+        private set
+
     var likeConfirm by mutableStateOf(sp.getBoolean("like_confirm", true))
         private set
 
@@ -875,6 +879,11 @@ class Settings(context: Context) {
     fun applyReverseBrowse(value: Boolean) {
         reverseBrowse = value
         sp.edit().putBoolean("reverse_browse", value).apply()
+    }
+
+    fun applyMediaChromeHiddenDefault(value: Boolean) {
+        mediaChromeHiddenDefault = value
+        sp.edit().putBoolean("media_chrome_hidden_default", value).apply()
     }
 
     /** 监测新帖的检测间隔（秒）：前台时每隔该秒数轻查一次关注流，默认 20。 */

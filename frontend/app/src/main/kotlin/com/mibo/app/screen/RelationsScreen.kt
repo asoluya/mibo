@@ -74,6 +74,7 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
     var loading by remember(uid, kind) { mutableStateOf(false) }
     var refreshing by remember(uid, kind) { mutableStateOf(false) }
     var end by remember(uid, kind) { mutableStateOf(false) }
+    var loaded by remember(uid, kind) { mutableStateOf(false) }
     var error by remember(uid, kind) { mutableStateOf<String?>(null) }
     var moreError by remember(uid, kind) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -99,6 +100,7 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
             val known = items.mapTo(HashSet()) { it.id }
             list.forEach { if (known.add(it.id)) items.add(it) }
             page = nextPage + 1
+            loaded = true
             if (list.isEmpty()) end = true
         } catch (t: Throwable) {
             val message = t.message ?: "加载失败"
@@ -149,7 +151,7 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
                     if (items.isEmpty()) {
                         item {
                             when {
-                                loading || refreshing -> LoadingState()
+                                loading || refreshing || (!loaded && error == null) -> LoadingState()
                                 error != null -> ErrorState(error!!) {
                                     scope.launch { load(true, force = true, showRefresh = true) }
                                 }

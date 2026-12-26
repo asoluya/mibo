@@ -380,7 +380,13 @@ fun NotificationsScreen(
                                         onUser = { uid -> if (uid.isNotBlank()) nav.push(Route.Profile(uid)) },
                                         onOpenStatus = { status ->
                                             if (status.id.isNotBlank() && status.id != "0") {
-                                                nav.push(Route.Detail(status.id, status.mid.ifBlank { status.id }))
+                                                nav.push(
+                                                    Route.Detail(
+                                                        status.id,
+                                                        status.mid.ifBlank { status.id },
+                                                        commentId = item.commentId.ifBlank { null },
+                                                    ),
+                                                )
                                             } else {
                                                 App.toast("原微博不可查看")
                                             }

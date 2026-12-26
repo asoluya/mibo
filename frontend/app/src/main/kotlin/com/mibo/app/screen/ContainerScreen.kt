@@ -115,7 +115,7 @@ fun ContainerScreen(nav: NavState, cid: String, title: String) {
                     if (store.items.isEmpty()) {
                         item {
                             when {
-                                store.refreshing -> LoadingState()
+                                store.refreshing || (!store.loaded && store.error == null) -> LoadingState()
                                 store.error != null -> ErrorState(store.error!!) {
                                     scope.launch { store.refresh() }
                                 }

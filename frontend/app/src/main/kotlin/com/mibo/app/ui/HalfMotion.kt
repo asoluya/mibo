@@ -660,6 +660,24 @@ private fun blendWithWhite(color: Color, fraction: Float): Color = Color(
     alpha = color.alpha,
 )
 
+/**
+ * 把颜色饱和度拉满：莫奈取色给的 primary 是浅蓝灰，开关轨道面积大还撑得住，
+ * 勾选框 24dp 小面积填它就发灰、与页面风格脱节（用户真机点名）。保持明度峰值、
+ * 把各通道离峰值的距离按倍数拉开，再整体压暗一点，得到同色相的实填强调色。
+ */
+private fun saturate(color: Color, factor: Float): Color {
+    val peak = maxOf(color.red, color.green, color.blue)
+    if (peak <= 0f) return color
+    fun channel(c: Float): Float =
+        ((peak - (peak - c) * factor) * 0.92f).coerceIn(0f, 1f)
+    return Color(
+        red = channel(color.red),
+        green = channel(color.green),
+        blue = channel(color.blue),
+        alpha = color.alpha,
+    )
+}
+
 
 /**
  * 液态玻璃勾选框（与 LiquidToggle/LiquidSlider 同质感）：24dp 圆角方框，
@@ -780,35 +798,41 @@ private fun LiquidCheckable(
                     clip = false
                 }
                 .clip(shape)
-                // 未选玻璃底：浅色下白 .55→.25、深色下白 .22→.08，
-                // 按压时再变透（与玻璃滑块 active 态同一语言）。
+                // 未选内里：浅色纯白实填（用户点名：没勾时里边应该是白色，
+                // 半透明灰底压在白面板上发灰），只留一道极淡的底部渐变保玻璃感；
+                // 深色用深灰实填 + 白描边，与深色面板可辨。按压时浅色略透。
                 .background(
                     Brush.verticalGradient(
                         when {
-                            pressed || squish -> listOf(
-                                Color.White.copy(alpha = if (isDark) 0.30f else 0.55f),
-                                Color.White.copy(alpha = if (isDark) 0.12f else 0.20f),
-                            )
                             isDark -> listOf(
-                                Color.White.copy(alpha = 0.22f),
-                                Color.White.copy(alpha = 0.08f),
+                                Color(0xFF333338),
+                                Color(0xFF26262B),
+                            )
+                            pressed || squish -> listOf(
+                                Color.White.copy(alpha = 0.92f),
+                                Color.White.copy(alpha = 0.85f),
                             )
                             else -> listOf(
-                                Color.White.copy(alpha = 0.55f),
-                                Color.White.copy(alpha = 0.25f),
+                                Color.White,
+                                Color(0xFFF4F4F6),
                             )
                         },
                     ),
                 )
                 .border(
                     1.dp,
-                    scheme.onSurface.copy(alpha = if (isDark) 0.35f else 0.25f),
+                    when {
+                        fill > 0.5f -> saturate(scheme.primary, 1.9f)
+                        isDark -> Color.White.copy(alpha = 0.45f)
+                        else -> scheme.onSurface.copy(alpha = 0.28f)
+                    },
                     shape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             if (fill > 0f) {
-                // 选中填充：强调色渐变淡入，上层叠一道白色高光保玻璃感。
+                // 选中填充：强调色饱和拉满实填（莫奈 primary 太淡，小面积发灰），
+                // 上层只叠一道淡高光，白对勾保持清晰。
                 Box(
                     Modifier
                         .matchParentSize()
@@ -816,8 +840,8 @@ private fun LiquidCheckable(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    blendWithWhite(scheme.primary, 0.18f),
-                                    scheme.primary,
+                                    blendWithWhite(saturate(scheme.primary, 1.9f), 0.10f),
+                                    saturate(scheme.primary, 1.9f),
                                 ),
                             ),
                         ),
@@ -829,7 +853,7 @@ private fun LiquidCheckable(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.35f),
+                                    Color.White.copy(alpha = 0.18f),
                                     Color.White.copy(alpha = 0f),
                                 ),
                             ),

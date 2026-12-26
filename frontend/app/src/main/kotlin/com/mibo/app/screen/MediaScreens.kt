@@ -575,7 +575,7 @@ fun ImageViewerScreen(
     val progress: () -> Float = remember(transition) { transition?.progress ?: { 1f } }
     val transitionOffset: () -> Offset = remember(transition) { transition?.offset ?: { Offset.Zero } }
 
-    var chrome by remember { mutableStateOf(true) }
+    var chrome by remember { mutableStateOf(!App.settings.mediaChromeHiddenDefault) }
     // 解码固定按原图规格（全尺寸解码、长图切片），不再提供画质切换；
     // 加载地址默认走最高画质档，与解码规格无关（见 ZoomableImage 的 targetUrl）。
     val original = true
@@ -3316,7 +3316,7 @@ private fun DirectVideoPlayer(
     // 本页 PlayerView 的引用：页面销毁时先把托管播放器从它身上摘下来，再谈去留。
     var boundPlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
-    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsVisible by remember { mutableStateOf(!App.settings.mediaChromeHiddenDefault) }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerIsLive by remember(activeStreamUrl) { mutableStateOf(false) }

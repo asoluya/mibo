@@ -2687,10 +2687,15 @@ enum class HotBoard(val label: String, val filterType: String, val ajaxPath: Str
     // ajaxPath 是 weibo.com/ajax/statuses/ 下的同名榜单（INF 的 hotBoard* 端点表）：
     // mineBand 要登录态，访客读不到时由调用方回落容器源。
     Mine("实时", "mineband", "mineBand"),
-    Realtime("全部热搜", "realtimehot", "hot_band"),
+    Realtime("全部", "realtimehot", "hot_band"), // 标签栏 8 榜等宽，4 字会挤；singleTitle 自动补「热搜」。
     Fun("文娱", "fun", "entertainment"),
     Social("社会", "social", "social"),
     Life("生活", "lifenav", "life"),
+    // 垂类完整榜（COBO 1.4.8 同款）：ajaxPath 与 filter_type 同名，
+    // ajax 源回空时回落容器源同名 filter_type，两路都空走既有错误态重试。
+    Sports("体育", "sports", "sports"),
+    Tech("科技", "tech", "tech"),
+    Acg("ACG", "acg", "acg"),
     ;
 
     /** 只勾选这一个榜时在标签栏位置显示的小标题。 */

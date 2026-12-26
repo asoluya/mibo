@@ -296,7 +296,7 @@ fun LazyListScope.searchDiscoverItems(
             val horizontalPadding = searchHorizontalPadding()
             Box(Modifier.padding(horizontal = horizontalPadding)) {
                 when {
-                    state.hotLoading -> LoadingState()
+                    state.hotLoading || state.hotError == null -> LoadingState()
                     state.hotError != null -> ErrorState(state.hotError!!, onRetry = onRetryHot)
                     else -> EmptyState("这个榜单暂时没有内容")
                 }

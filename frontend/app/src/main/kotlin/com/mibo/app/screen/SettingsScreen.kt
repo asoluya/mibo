@@ -499,6 +499,13 @@ private fun LazyListScope.feedSettingsItems(
                 modifier = Modifier.testTag("settings_reverse_browse"),
             )
             MiboSwitchPreference(
+                checked = App.settings.mediaChromeHiddenDefault,
+                onCheckedChange = { App.settings.applyMediaChromeHiddenDefault(it) },
+                title = "打开媒体默认隐藏顶栏",
+                summary = "看图和视频进来时不显示顶栏与控制条，点按画面唤出",
+                modifier = Modifier.testTag("settings_media_chrome_hidden_default"),
+            )
+            MiboSwitchPreference(
                 checked = App.settings.livePhotoAutoPlay,
                 onCheckedChange = { App.settings.applyLivePhotoAutoPlay(it) },
                 title = "实况图自动播放",

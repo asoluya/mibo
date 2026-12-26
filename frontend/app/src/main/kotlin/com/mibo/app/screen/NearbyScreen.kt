@@ -205,7 +205,7 @@ fun NearbyScreen(nav: NavState) {
                     if (feed.items.isEmpty()) {
                         item {
                             when {
-                                feed.refreshing || feed.loading -> LoadingState()
+                                feed.refreshing || feed.loading || (!feed.loaded && feed.error == null) -> LoadingState()
                                 feed.error != null -> ErrorState(feed.error!!) {
                                     scope.launch { feed.refresh() }
                                 }

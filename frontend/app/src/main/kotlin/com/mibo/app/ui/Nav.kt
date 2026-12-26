@@ -145,7 +145,13 @@ sealed interface Route {
     data class Login(val addAccount: Boolean = false, val fresh: Boolean = false, val relogin: String? = null) : Route
     /** 手机号 + 短信验证码登录（Share 方案）：拿到 gsid 后可长期自动换取新 Cookie。 */
     data class SmsLogin(val addAccount: Boolean = false, val relogin: String? = null) : Route
-    data class Detail(val id: String, val mid: String, val readOnly: Boolean = false) : Route
+    data class Detail(
+        val id: String,
+        val mid: String,
+        val readOnly: Boolean = false,
+        /** 从通知点进来要定位高亮的评论 id；普通进详情为 null。 */
+        val commentId: String? = null,
+    ) : Route
     data class EditHistory(val mid: String) : Route
     data class Profile(val uid: String?) : Route
     data class ProfileSearch(val uid: String) : Route
