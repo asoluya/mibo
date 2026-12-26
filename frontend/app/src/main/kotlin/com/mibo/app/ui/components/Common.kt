@@ -703,33 +703,28 @@ fun navBottomPadding(): Dp =
         .calculateBottomPadding()
 
 /**
- * 下拉刷新玻璃胶囊：自家 ColorOS 圆弧转圈 + 文案，材质与顶栏文字钮/Toast 胶囊同份
- * （系统玻璃 > 液态折射 > 实色盘），深浅双主题、高透/液态两套都走同一入口。
+ * 下拉刷新玻璃胶囊：自家 ColorOS 圆弧转圈 + 文案。
+ * 胶囊叠在页面内容之上、处于 backdrop 录制层内，采样自身会自采样闪退
+ * （与热搜分段同坑），故不走系统玻璃/液态折射，改实色玻璃胶囊：
+ * toolbarMaterialFill alpha 0.88（完全不透时 1）+ 0.5dp 描边 + HDR 高光边，
+ * 深浅双主题、高透/液态两套同入口。覆盖 9 页下拉与主页封面下拉。
  */
 @Composable
 fun MiboRefreshPill(text: String, modifier: Modifier = Modifier) {
     val scheme = MiuixTheme.colorScheme
-    val backdrop = LocalBackdrop.current
     val isDark = scheme.background.luminance() < 0.5f
-    Box(modifier, contentAlignment = Alignment.Center) {
-        SystemGlassBackground(
-            cornerRadius = 50.dp,
-            isDark = isDark,
-            label = "refresh_pill",
-            fallback = if (liquidGlassActive(LocalLiquidBackdrop.current) && backdrop != null) {
-                Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
-            } else {
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        toolbarMaterialFill().copy(
-                            alpha = if (App.settings.barGlassOpaque) 1f else 0.88f,
-                        ),
-                    )
-                    .border(0.5.dp, scheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50))
-            },
-            modifier = Modifier.matchParentSize(),
-        )
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                toolbarMaterialFill().copy(
+                    alpha = if (App.settings.barGlassOpaque) 1f else 0.88f,
+                ),
+            )
+            .border(0.5.dp, scheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .hdrGlassEdge(50.dp, isDark),
+        contentAlignment = Alignment.Center,
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
