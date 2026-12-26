@@ -129,6 +129,8 @@ import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.FollowTagBadge
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
+import com.mibo.app.ui.components.MiboRefreshPill
 import com.mibo.app.ui.components.MemberBadge
 import com.mibo.app.ui.components.ProfileEditDialog
 import com.mibo.app.ui.components.ProfileGroupDialog
@@ -1026,7 +1028,7 @@ fun ProfileContent(
                 }
             } else if (profileRows.isEmpty()) {
                 item {
-                    if (tabState.loading) LoadingState()
+                    if (tabState.loading) LoadMoreState()
                     else EmptyState("没有符合条件的微博")
                 }
             }
@@ -1059,7 +1061,7 @@ fun ProfileContent(
             }
             if (tabState.items.isNotEmpty()) {
                 item {
-                    if (tabState.loading) LoadingState()
+                    if (tabState.loading) LoadMoreState()
                     else if (tabState.end) Text(
                         "没有更多了",
                         fontSize = 12.sp,
@@ -1630,14 +1632,21 @@ private fun ProfileHeader(
                 else -> ""
             }
             if (hint.isNotEmpty()) {
-                Text(
-                    hint,
-                    fontSize = 12.sp,
-                    color = onCoverColor.copy(alpha = 0.85f),
+                // 与其余页同款玻璃胶囊（转圈+文案），不再是封面上的裸文字。
+                MiboRefreshPill(
+                    text = hint,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = topInset + 12.dp)
-                        .graphicsLayer { alpha = pullState.pullProgress },
+                        .padding(top = topInset + 10.dp)
+                        .graphicsLayer {
+                            alpha = if (pullState.refreshState == RefreshState.Refreshing ||
+                                pullState.refreshState == RefreshState.RefreshComplete
+                            ) {
+                                1f
+                            } else {
+                                pullState.pullProgress.coerceIn(0f, 1f)
+                            }
+                        },
                 )
             }
             // 头像一行贴着封面底部：不拉时上下各留 17dp 正好居中，拉长时停在原位，上方露出封面。

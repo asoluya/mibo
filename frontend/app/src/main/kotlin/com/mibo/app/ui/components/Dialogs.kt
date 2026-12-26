@@ -296,18 +296,25 @@ fun UpdateDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = textMargin, vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MiboRefreshSpinner(
-                            size = 44.dp,
-                            strokeWidth = 3.dp,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            progressText,
-                            fontSize = 14.sp,
-                            color = MiuixTheme.colorScheme.onBackground,
-                        )
+                        // 更新下载进度条+百分比，与发布上传/视频进度条同语言，不再大转圈。
+                        MiboProgressBar(progress = if (progress > 0f) progress else null)
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                progressText,
+                                fontSize = 14.sp,
+                                color = MiuixTheme.colorScheme.onBackground,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (progress > 0f) {
+                                Text(
+                                    "${(progress * 100).toInt()}%",
+                                    fontSize = 14.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                )
+                            }
+                        }
                     }
                     DialogButtonBar(
                         negative = DialogButtonBarAction(

@@ -71,7 +71,7 @@ import com.mibo.app.ui.components.LoadingState
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.layerBackdropIf
 import com.mibo.app.ui.listScrollAlpha
-import com.mibo.app.ui.components.MiboRefreshSpinner
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.GlassCircleButton
 import com.mibo.app.ui.pageContainerColor
@@ -587,12 +587,8 @@ private fun CommentDetailSheetContent(
                             }
                             if (loading) {
                                 item(key = "sub_loading_more") {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        MiboRefreshSpinner(size = 18.dp, strokeWidth = 2.dp)
-                                    }
+                                    // 加载更多与信息流尾部统一三行骨架，不再转圈。
+                                    LoadMoreState()
                                 }
                             }
                         }

@@ -61,6 +61,7 @@ import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.LocalBackdrop
@@ -228,7 +229,7 @@ fun NearbyScreen(nav: NavState) {
                        )
                     }
                     if (feed.items.isNotEmpty()) {
-                        item { if (feed.loading) LoadingState() }
+                        item { if (feed.loading) LoadMoreState() }
                     }
                 }
             }

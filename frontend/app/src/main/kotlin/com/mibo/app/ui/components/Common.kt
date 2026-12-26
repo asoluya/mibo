@@ -12,7 +12,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.calculateTopPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +73,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import com.mibo.app.data.VerifiedKind
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.PullToRefreshState
+import top.yukonga.miuix.kmp.basic.RefreshState
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -645,3 +650,176 @@ fun navBottomPadding(): Dp =
     androidx.compose.foundation.layout.WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
+
+/**
+ * 下拉刷新玻璃胶囊：自家 ColorOS 圆弧转圈 + 文案，材质与顶栏文字钮/Toast 胶囊同份
+ * （系统玻璃 > 液态折射 > 实色盘），深浅双主题、高透/液态两套都走同一入口。
+ */
+@Composable
+fun MiboRefreshPill(text: String, modifier: Modifier = Modifier) {
+    val scheme = MiuixTheme.colorScheme
+    val backdrop = LocalBackdrop.current
+    val isDark = scheme.background.luminance() < 0.5f
+    Box(modifier, contentAlignment = Alignment.Center) {
+        SystemGlassBackground(
+            cornerRadius = 50.dp,
+            isDark = isDark,
+            label = "refresh_pill",
+            fallback = if (liquidGlassActive(LocalLiquidBackdrop.current) && backdrop != null) {
+                Modifier.coolBarGlassPanel(backdrop, isDark, 50.dp)
+            } else {
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        toolbarMaterialFill().copy(
+                            alpha = if (App.settings.barGlassOpaque) 1f else 0.88f,
+                        ),
+                    )
+                    .border(0.5.dp, scheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50))
+            },
+            modifier = Modifier.matchParentSize(),
+        )
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MiboRefreshSpinner(size = 16.dp, strokeWidth = 2.dp)
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * 全 App 统一下拉刷新：手势/回弹仍是 Miuix PullToRefresh，默认刷新头透明化，
+ * 上层叠 [MiboRefreshPill]（自家转圈+玻璃胶囊+文案），与骨架屏同一加载语言。
+ * 主页封面拉长型下拉不走这里（封面自己显示同款胶囊）。
+ */
+@Composable
+fun MiboPullToRefresh(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    pullToRefreshState: PullToRefreshState,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable () -> Unit,
+) {
+    Box(modifier) {
+        PullToRefresh(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            pullToRefreshState = pullToRefreshState,
+            contentPadding = contentPadding,
+            color = Color.Transparent,
+            refreshTexts = listOf("", "", "", ""),
+            content = content,
+        )
+        val hint = when (pullToRefreshState.refreshState) {
+            RefreshState.Pulling -> FullPageRefreshTexts[0]
+            RefreshState.ThresholdReached -> FullPageRefreshTexts[1]
+            RefreshState.Refreshing -> FullPageRefreshTexts[2]
+            RefreshState.RefreshComplete -> FullPageRefreshTexts[3]
+            else -> ""
+        }
+        if (hint.isNotEmpty()) {
+            MiboRefreshPill(
+                text = hint,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = contentPadding.calculateTopPadding() + 10.dp)
+                    .graphicsLayer {
+                        alpha = if (pullToRefreshState.refreshState == RefreshState.Refreshing ||
+                            pullToRefreshState.refreshState == RefreshState.RefreshComplete
+                        ) {
+                            1f
+                        } else {
+                            pullToRefreshState.pullProgress.coerceIn(0f, 1f)
+                        }
+                    },
+            )
+        }
+    }
+}
+
+/** 加载更多统一尾部：与信息流一致的三行骨架（评论展开/时间线补齐同款，不再转圈）。 */
+@Composable
+fun LoadMoreState(modifier: Modifier = Modifier) {
+    LoadingState(modifier)
+}
+
+/**
+ * 长任务进度条：与视频进度条（LiquidSlider）同轨道语言——圆角轨道 + 强调色填充 +
+ * 顶部高光。progress 为 null 时不定进度（填充段往返滑动），有值时平滑动画到该比例。
+ */
+@Composable
+fun MiboProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val target = progress?.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = target ?: 0f,
+        animationSpec = tween(300, easing = LinearEasing),
+        label = "mibo_progress_fraction",
+    )
+    val transition = rememberInfiniteTransition(label = "mibo_progress_indeterminate")
+    val slide by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "mibo_progress_slide",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .clip(RoundedCornerShape(50))
+            .background(scheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.10f))
+            .border(0.5.dp, scheme.outline.copy(alpha = 0.25f), RoundedCornerShape(50)),
+    ) {
+        val fillBrush = Brush.verticalGradient(
+            listOf(
+                scheme.primary.copy(alpha = 0.82f),
+                scheme.primary,
+            ),
+        )
+        if (target != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth(animated)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(fillBrush),
+            ) {
+                // 顶部高光，与玻璃滑块同一质感。
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color.White.copy(alpha = if (isDark) 0.22f else 0.35f)),
+                )
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val segWidth = maxWidth * 0.35f
+                Box(
+                    Modifier
+                        .width(segWidth)
+                        .height(10.dp)
+                        .graphicsLayer { translationX = slide * (maxWidth.toPx()) }
+                        .clip(RoundedCornerShape(50))
+                        .background(fillBrush),
+                )
+            }
+        }
+    }
+}

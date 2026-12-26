@@ -56,16 +56,16 @@ import com.mibo.app.ui.NavState
 import com.mibo.app.ui.FeedTitleRowHeight
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.components.EmptyState
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.MiboRefreshSpinner
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.navBottomPadding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -1166,13 +1166,12 @@ private fun TimelinePage(
         }
     }
 
-    PullToRefresh(
+    MiboPullToRefresh(
         isRefreshing = store.refreshing,
         onRefresh = { scope.launch { store.refresh() } },
         modifier = Modifier.fillMaxSize().testTag("feed_page_$page"),
         pullToRefreshState = pullState,
         contentPadding = PaddingValues(top = topInset),
-        refreshTexts = FullPageRefreshTexts,
     ) {
         LazyColumn(
             state = listState,
@@ -1247,7 +1246,7 @@ private fun TimelinePage(
             if (store.items.isNotEmpty()) {
                 item {
                     if (store.loading) {
-                        LoadingState()
+                        LoadMoreState()
                     } else if (store.end) {
                         Text(
                             text = "没有更多了",
@@ -1319,13 +1318,15 @@ private fun FeedGapCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
             if (gap.loading) {
-                MiboRefreshSpinner(size = 16.dp, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "正在加载中间未读微博…",
-                    color = scheme.onSurfaceSecondary,
-                    fontSize = 13.sp,
-                )
+                // 时间线补齐与信息流尾部加载更多统一三行骨架，不再转圈。
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "正在加载中间未读微博…",
+                        color = scheme.onSurfaceSecondary,
+                        fontSize = 13.sp,
+                    )
+                    LoadMoreState()
+                }
             } else if (gap.error != null) {
                 Text(
                     text = "加载失败（${gap.error}），点击重试",

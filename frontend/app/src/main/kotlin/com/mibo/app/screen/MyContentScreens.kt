@@ -65,11 +65,12 @@ import com.mibo.app.ui.Route
 import com.mibo.app.ui.TopBarBounds
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.components.BackIconButton
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.glassBarContentTop
@@ -80,7 +81,6 @@ import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.reportTopBarBottom
 import com.mibo.app.ui.LocalBackdrop
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
@@ -467,13 +467,12 @@ private fun StatusFeedList(
             }
     }
 
-    PullToRefresh(
+    MiboPullToRefresh(
         isRefreshing = store.refreshing,
         onRefresh = { scope.launch { store.refresh() } },
         modifier = Modifier.fillMaxSize(),
         pullToRefreshState = pullState,
         contentPadding = PaddingValues(top = topInset + extraTopInset),
-        refreshTexts = FullPageRefreshTexts,
    ) {
         LazyColumn(
             state = listState,
@@ -522,7 +521,7 @@ private fun StatusFeedList(
             if (shownItems.isNotEmpty()) {
                 item {
                     if (store.loading) {
-                        LoadingState()
+                        LoadMoreState()
                     } else if (store.end) {
                         Text(
                             text = "没有更多了",

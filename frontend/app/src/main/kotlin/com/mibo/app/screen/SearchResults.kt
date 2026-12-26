@@ -60,10 +60,12 @@ import com.mibo.app.ui.LocalLinkHandler
 import com.mibo.app.ui.NavState
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.components.Avatar
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.FollowTagBadge
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.MemberBadge
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.UserRow
@@ -824,7 +826,7 @@ fun LazyListScope.searchResultsItems(
         val tabState = state.stateFor(state.tab)
         val scheme = MiuixTheme.colorScheme
         when {
-            state.loadingMore -> LoadingState()
+            state.loadingMore -> LoadMoreState()
             tabState.end && (tabState.count > 0 || (state.tab == SearchTab.Weibo && state.featuredUsers.isNotEmpty())) -> Text(
                 "没有更多了",
                 fontSize = 12.sp,

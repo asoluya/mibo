@@ -62,7 +62,7 @@ import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.components.ActionIcon
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.ComposerSuggestPanel
-import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.MiboProgressBar
 import com.mibo.app.ui.components.TopBarTextButton
 import com.mibo.app.ui.components.VisibilityPickerDialog
 import com.mibo.app.ui.components.VisibilityPill
@@ -98,6 +98,8 @@ fun PublishScreen(nav: NavState, draft: String) {
     var videoDurationMs by remember { mutableStateOf(0L) }
     var publishing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
+    // 上传进度比例：视频/图片有确定值，正在发布为 null（不定进度滑动）。
+    var progressFraction by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var emojiOpen by remember { mutableStateOf(false) }
     var visibility by remember { mutableStateOf<WeiboVisibility>(WeiboVisibility.Public) }
@@ -222,18 +224,22 @@ fun PublishScreen(nav: NavState, draft: String) {
                                             val selectedVideo = video
                                             if (selectedVideo != null) {
                                                 progress = "上传视频 0%"
+                                                progressFraction = 0f
                                                 ids.add(
                                                     App.repo.uploadVideo(selectedVideo) { pct ->
                                                         progress = "上传视频 $pct%"
+                                                        progressFraction = pct / 100f
                                                     },
                                                 )
                                             } else {
                                                 images.forEachIndexed { index, uri ->
                                                     progress = "上传图片 ${index + 1}/${images.size}"
+                                                    progressFraction = index.toFloat() / images.size
                                                     ids.add(App.repo.uploadImage(uri, livephoto = livePhoto))
                                                 }
                                             }
                                             progress = "正在发布…"
+                                            progressFraction = null
                                             App.repo.publish(
                                                 text = field.text.trim(),
                                                 picIds = ids,
@@ -246,6 +252,7 @@ fun PublishScreen(nav: NavState, draft: String) {
                                             error = t.message ?: "发布失败"
                                         } finally {
                                             progress = ""
+                                            progressFraction = null
                                             publishing = false
                                         }
                                     }
@@ -370,12 +377,26 @@ fun PublishScreen(nav: NavState, draft: String) {
                         summary = "静图与视频段分开上传后关联发布；试发时建议可见范围选「仅自己可见」",
                     )
                 }
-                if (progress.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(progress, fontSize = 13.sp, color = MiuixTheme.colorScheme.primary)
-                }
-                if (publishing) {
-                    LoadingState()
+                if (publishing || progress.isNotBlank()) {
+                    // 发布中去微博骨架：进度条+百分比，与更新下载同语言。
+                    Spacer(Modifier.height(14.dp))
+                    MiboProgressBar(progress = progressFraction)
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            progress.ifBlank { "正在发布…" },
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        progressFraction?.let { fraction ->
+                            Text(
+                                "${(fraction * 100).toInt()}%",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                    }
                 }
                 if (error != null) {
                     Spacer(Modifier.height(10.dp))

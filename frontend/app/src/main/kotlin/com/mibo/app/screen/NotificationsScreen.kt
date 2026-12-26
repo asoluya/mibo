@@ -62,14 +62,15 @@ import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.components.Avatar
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.GlassCircleIconButton
 import com.mibo.app.ui.components.GlassCircleButton
 import com.mibo.app.ui.components.ComposerBottomSheet
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.MemberBadge
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.WeiboText
@@ -84,7 +85,6 @@ import com.mibo.app.ui.LocalBackdrop
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
@@ -302,13 +302,12 @@ fun NotificationsScreen(
                             }
                     }
 
-                    PullToRefresh(
+                    MiboPullToRefresh(
                         isRefreshing = state.refreshing,
                         onRefresh = { scope.launch { state.refresh() } },
                         modifier = Modifier.fillMaxSize().testTag("notifications_tab_${tab.name}"),
                         pullToRefreshState = pullState,
                         contentPadding = PaddingValues(top = topBarHeight),
-                        refreshTexts = FullPageRefreshTexts,
                     ) {
                         LazyColumn(
                             state = listState,
@@ -398,7 +397,7 @@ fun NotificationsScreen(
                             if (!isEmpty) {
                                 item(key = "footer") {
                                     when {
-                                        state.loading && !state.refreshing -> LoadingState()
+                                        state.loading && !state.refreshing -> LoadMoreState()
                                         state.moreError != null -> TextButton(
                                             text = "加载失败，点此重试",
                                             onClick = { scope.launch { state.loadMore() } },

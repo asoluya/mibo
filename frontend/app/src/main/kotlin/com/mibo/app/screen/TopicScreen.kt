@@ -60,16 +60,15 @@ import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.rememberListScrollFraction
 import com.mibo.app.ui.resolveWeiboLink
 import com.mibo.app.ui.components.BackIconButton
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.LoadingState
 import com.mibo.app.ui.components.navBottomPadding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -351,7 +350,7 @@ fun TopicScreen(nav: NavState, initial: String = "") {
                 .layerBackdropIf(blur, backdrop)
                 .then(if (liquidGlass) Modifier.kyantLayerBackdrop(liquidBackdrop) else Modifier),
         ) {
-          PullToRefresh(
+          MiboPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = {
                 scope.launch {
@@ -371,7 +370,6 @@ fun TopicScreen(nav: NavState, initial: String = "") {
             contentPadding = PaddingValues(
                 top = glassBarContentTop(topBarHeight + searchRowHeight + 16.dp, 8.dp),
             ),
-            refreshTexts = FullPageRefreshTexts,
           ) {
             LazyColumn(
                 state = listState,

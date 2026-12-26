@@ -49,14 +49,15 @@ import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.MiboIcons
 import com.mibo.app.ui.components.Avatar
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.ConfirmDialog
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.MiboUnreadRed
 import com.mibo.app.ui.components.navBottomPadding
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -147,13 +148,12 @@ fun MessagesScreen(
             }
     }
 
-    PullToRefresh(
+    MiboPullToRefresh(
         isRefreshing = state.refreshing,
         onRefresh = { scope.launch { state.load(true, force = true, showRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
         pullToRefreshState = pullState,
         contentPadding = PaddingValues(top = topInset),
-        refreshTexts = listOf("下拉刷新", "松开刷新", "刷新中…", "刷新完成"),
     ) {
         LazyColumn(
             state = listState,
@@ -206,7 +206,7 @@ fun MessagesScreen(
             }
             if (items.isNotEmpty()) {
                 item {
-                    if (state.loading) LoadingState()
+                    if (state.loading) LoadMoreState()
                     else if (state.end) Text(
                         "没有更多了",
                         fontSize = 12.sp,

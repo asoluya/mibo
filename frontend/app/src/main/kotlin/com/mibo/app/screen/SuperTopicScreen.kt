@@ -60,11 +60,12 @@ import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.blurEffectsEnabled
 import com.mibo.app.ui.components.Avatar
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.BackIconButton
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.StatusCard
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.layerBackdropIf
@@ -73,7 +74,6 @@ import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.AppBarSurface
 import com.mibo.app.ui.LocalBackdrop
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
@@ -218,13 +218,12 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                         if (feed.loaded) listState.scrollToItem(0)
                     }
 
-                    PullToRefresh(
+                    MiboPullToRefresh(
                         isRefreshing = feed.refreshing,
                         onRefresh = { scope.launch { feed.refresh() } },
                         modifier = Modifier.fillMaxSize().testTag("supertopic_tab_${tab.id}"),
                         pullToRefreshState = pullState,
                         contentPadding = PaddingValues(top = topBarHeight),
-                        refreshTexts = FullPageRefreshTexts,
                     ) {
                         LazyColumn(
                             state = listState,
@@ -370,7 +369,7 @@ fun SuperTopicScreen(nav: NavState, containerId: String, fallbackUrl: String) {
                             if (feed.items.isNotEmpty()) {
                                 item(key = "pagination") {
                                     when {
-                                        feed.loading || feed.refreshing -> LoadingState()
+                                        feed.loading || feed.refreshing -> LoadMoreState()
                                         feed.error != null -> ErrorState(feed.error!!) {
                                             scope.launch {
                                                 if (store.lastRequestWasRefresh) feed.refresh() else feed.loadMore()

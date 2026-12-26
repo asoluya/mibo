@@ -38,17 +38,17 @@ import com.mibo.app.ui.PinnedBarDensity
 import com.mibo.app.ui.Route
 import com.mibo.app.ui.rememberListScrollFraction
 import com.mibo.app.ui.components.BackIconButton
+import com.mibo.app.ui.components.MiboPullToRefresh
 import com.mibo.app.ui.components.EmptyState
 import com.mibo.app.ui.components.ErrorState
-import com.mibo.app.ui.components.FullPageRefreshTexts
 import com.mibo.app.ui.components.LoadingState
+import com.mibo.app.ui.components.LoadMoreState
 import com.mibo.app.ui.components.UserRow
 import com.mibo.app.ui.components.navBottomPadding
 import com.mibo.app.ui.glassBarContentTop
 import com.mibo.app.ui.pageContainerColor
 import com.mibo.app.ui.pinnedHeight
 import com.mibo.app.ui.LocalBackdrop
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -131,13 +131,12 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
                 // 顶栏底下那段录制区是透明的，玻璃采样会把附近头像文字的颜色糊成大团。
                 .background(pageContainerColor())
         ) {
-            PullToRefresh(
+            MiboPullToRefresh(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { load(true, force = true, showRefresh = true) } },
                 modifier = Modifier.fillMaxSize(),
                 pullToRefreshState = pullState,
                 contentPadding = PaddingValues(top = topBarHeight),
-                refreshTexts = FullPageRefreshTexts,
             ) {
                 LazyColumn(
                     state = listState,
@@ -171,7 +170,7 @@ fun RelationsScreen(nav: NavState, uid: String, kind: RelationKind) {
                     if (items.isNotEmpty()) {
                         item {
                             when {
-                                loading -> LoadingState()
+                                loading -> LoadMoreState()
                                 moreError != null -> TextButton(
                                     text = "加载失败，点此重试",
                                     onClick = { scope.launch { load(false) } },
