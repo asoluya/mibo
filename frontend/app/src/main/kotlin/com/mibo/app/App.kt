@@ -322,6 +322,8 @@ object App {
      * 红点先熄灭，等新账号第一次拉取后按其自己的已看记录重算，不串号。
      */
     fun onAccountSwitched() {
+        // 评论/转发草稿是账号作用域的，切号/登出整批清空不串号。
+        com.mibo.app.ui.components.ComposerDraftStore.clearAll()
         badgeNotifTops.clear()
         badgeDmUnreadCount = 0
         publishMessageBadge()

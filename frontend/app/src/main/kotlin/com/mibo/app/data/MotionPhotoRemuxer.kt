@@ -39,6 +39,8 @@ internal object MotionPhotoRemuxer {
         MediaFormat.MIMETYPE_VIDEO_MPEG4,
         "video/av01",
         MediaFormat.MIMETYPE_VIDEO_VP9,
+        // 杜比视界轨的 mime 是 video/dolby-vision，不认它会把主视频轨误判为不支持。
+        "video/dolby-vision",
     )
     private val mp4PassthroughAudioMimes = setOf(
         MediaFormat.MIMETYPE_AUDIO_AAC,
@@ -100,7 +102,15 @@ internal object MotionPhotoRemuxer {
             (audioMime == null || audioMime in mp4PassthroughAudioMimes)
         if (alreadyCleanMp4) return input
 
-        remuxToMp4(input, output, choice)
+        try {
+            remuxToMp4(input, output, choice)
+        } catch (error: Throwable) {
+            // 带音轨重封装中途失败（如音频样本写入被 muxer 拒）时降级纯视频轨重试，
+            // 无声实况也好过整单保存失败；纯视频仍失败才把原错误抛出去。
+            if (choice.audioIndex == null) throw error
+            Log.w(TAG, "带音轨重封装失败，降级纯视频轨重试", error)
+            remuxToMp4(input, output, choice.copy(audioIndex = null, audioFormat = null))
+        }
         check(output.isFile && output.length() > 0L && MotionPhotoParser.isIsoBmff(output)) {
             "重封装后的实况 MP4 不可用"
         }

@@ -282,20 +282,68 @@ internal fun livePlayUrl(raw: String): String {
 private fun unwrapLivePhoto(raw: String): String = livePlayUrl(raw)
 
 /**
+ * 实况视频下载候选链：原地址优先；原地址是已签名直链（签名会过期，过期后 403）或播放页时，
+ * 再补一条把裸 mov 重新送进播放页重签的地址兜底。裸 mov 从签名直链去 query、或从播放页的
+ * `livephoto=` 参数解码得到；拿不到裸地址时只有原地址一条。
+ */
+internal fun livePlayCandidates(raw: String): List<String> {
+    val primary = livePlayUrl(raw)
+    if (primary.isBlank()) return emptyList()
+    val bare = when {
+        primary.contains("livephoto=") -> runCatching {
+            java.net.URLDecoder.decode(
+                primary.substringAfter("livephoto=").substringBefore('&'),
+                "UTF-8",
+            )
+        }.getOrNull().orEmpty()
+        primary.substringBefore('?').endsWith(".mov", ignoreCase = true) ->
+            primary.substringBefore('?')
+        else -> ""
+    }
+    if (bare.isBlank() || !bare.contains("sinaimg.cn")) return listOf(primary)
+    val resigned = "https://video.weibo.com/media/play?livephoto=" +
+        java.net.URLEncoder.encode(bare, "UTF-8")
+    return listOf(primary, resigned).distinct()
+}
+
+/**
  * 一条微博的配图。优先走 `pics[]`（m.weibo.cn 的卡片和详情都有），没有时退回
  * `pic_ids` + `pic_infos`（weibo.com 的 ajax 接口）。实况视频跟在对应那张静图上。
  */
 internal fun picsOf(o: JSONObject): List<Pic> {
     val arr = o.optJSONArray("pics")
     if (arr != null && arr.length() > 0) {
-        val parsed = buildList {
+        val parsedWithPid = buildList {
             for (i in 0 until arr.length()) {
                 val p = arr.optJSONObject(i) ?: continue
-                picOf(p)?.let(::add)
+                picOf(p)?.let { add(it to p.str("pid")) }
             }
         }
+        val parsed = parsedWithPid.map { it.first }
         // `pics` 可能整组都是占位项（图片评论的客户端通道就是这样），此时继续看 `pic_ids` / `pic_infos`。
-        if (parsed.isNotEmpty()) return parsed
+        if (parsed.isNotEmpty()) {
+            // `pics` 有图但实况地址只挂在 `pic_infos` 时（weibo.com 通道常见），按 pid 对位补齐，
+            // 否则实况会被当静图。pid 对不上且两边张数一致时按顺序对位。
+            val infos = o.optJSONObject("pic_infos") ?: return parsed
+            val infoPics = buildMap {
+                val keys = infos.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    infos.optJSONObject(id)?.let { put(id, it) }
+                }
+            }
+            if (infoPics.isEmpty()) return parsed
+            val orderedInfos = infoPics.values.toList()
+            return parsed.mapIndexed { index, pic ->
+                if (pic.live.isNotBlank()) return@mapIndexed pic
+                val pid = parsedWithPid[index].second
+                    .ifBlank { pic.large.substringBefore('?').substringAfterLast('/').substringBefore('.') }
+                val info = infoPics[pid]
+                    ?: orderedInfos.getOrNull(index)?.takeIf { orderedInfos.size == parsed.size }
+                val live = info?.let { liveVideoUrl(it) }.orEmpty()
+                if (live.isBlank()) pic else pic.copy(live = live)
+            }
+        }
     }
     val ids = o.optJSONArray("pic_ids")
     val infos = o.optJSONObject("pic_infos")

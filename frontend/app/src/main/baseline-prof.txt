@@ -1,0 +1,9 @@
+# Baseline profile（手写通配，按 Mibo 包结构收窄）：冷启动与首页首滚走到的类先行 AOT。
+# HSPL = hot/startup/post-startup/likely-dexed。只影响编译范围，不改运行逻辑。
+HSPLcom/mibo/app/MainActivity;
+HSPLcom/mibo/app/App;
+HSPLcom/mibo/app/App$*;
+HSPLcom/mibo/app/data/**;
+HSPLcom/mibo/app/ui/**;
+HSPLcom/mibo/app/screen/**;
+HSPLcom/mibo/app/notify/**;

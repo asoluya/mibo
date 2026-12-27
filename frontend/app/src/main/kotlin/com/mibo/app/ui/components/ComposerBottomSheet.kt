@@ -215,24 +215,92 @@ fun rememberComposerInputState(
     remember { ComposerInputState(initialText, initialCursor) }
 
 /**
- * 编辑层草稿暂存（仅内存、按目标 key）：输入状态只活在编辑层的 remember 里，层一旦离开组合就没了，
- * 所以误触关闭后同一目标重开要靠这里恢复。发送成功或点 ✕ 明确放弃时清除；key 由调用点按目标 id
- * 给出，不同目标互不串草稿。
+ * 编辑层草稿暂存（落盘、按目标 key）：输入状态只活在编辑层的 remember 里，层一旦离开组合就没了，
+ * 所以误触关闭后同一目标重开要靠这里恢复；落盘后杀进程重开也在。发送成功或点 ✕ 明确放弃时
+ * 清除；key 由调用点按目标 id 给出（comment:/repost:/reply:），不同目标互不串草稿。
+ * 上限 60 条按最近写入淘汰最旧；切账号/退出登录整批清空（草稿是账号作用域的）。
+ * 存储走与 Settings 相同的 SharedPreferences「app」，key 带前缀与其它设置隔离；
+ * 单元测试里 App.context 未装配时退化为仅内存。
  */
 internal object ComposerDraftStore {
-    private val drafts = HashMap<String, String>()
+    private const val PREF_PREFIX = "composer_draft:"
+    private const val ORDER_KEY = "composer_draft_order"
+    private const val MAX_DRAFTS = 60
+
+    private val drafts = LinkedHashMap<String, String>()
+    private var loaded = false
+
+    private fun prefs() = runCatching {
+        App.context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    }.getOrNull()
 
     @Synchronized
-    fun get(key: String): String? = drafts[key]
+    private fun ensureLoaded() {
+        if (loaded) return
+        // context 未装配时先不标记已加载，等真正可用时再读盘。
+        val sp = prefs() ?: return
+        loaded = true
+        val order = sp.getString(ORDER_KEY, "").orEmpty()
+            .split('\n').filter { it.isNotBlank() }
+        for (key in order) {
+            sp.getString(PREF_PREFIX + key, null)?.takeIf { it.isNotEmpty() }
+                ?.let { drafts[key] = it }
+        }
+    }
+
+    @Synchronized
+    private fun persist() {
+        val sp = prefs() ?: return
+        val editor = sp.edit()
+        // 先清掉已淘汰/已删除的旧 key，再写现存草稿与顺序。
+        for (name in sp.all.keys) {
+            if (name.startsWith(PREF_PREFIX) &&
+                name.removePrefix(PREF_PREFIX) !in drafts
+            ) {
+                editor.remove(name)
+            }
+        }
+        for ((key, text) in drafts) editor.putString(PREF_PREFIX + key, text)
+        editor.putString(ORDER_KEY, drafts.keys.joinToString("\n"))
+        editor.apply()
+    }
+
+    @Synchronized
+    fun get(key: String): String? {
+        ensureLoaded()
+        return drafts[key]
+    }
 
     @Synchronized
     fun put(key: String, text: String) {
-        if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
+        ensureLoaded()
+        if (text.isEmpty()) {
+            if (drafts.remove(key) != null) persist()
+            return
+        }
+        if (drafts[key] == text) return
+        // 重新插入到队尾表示最近写入，超上限淘汰最旧。
+        drafts.remove(key)
+        drafts[key] = text
+        while (drafts.size > MAX_DRAFTS) {
+            drafts.remove(drafts.keys.first())
+        }
+        persist()
     }
 
     @Synchronized
     fun clear(key: String) {
-        drafts.remove(key)
+        ensureLoaded()
+        if (drafts.remove(key) != null) persist()
+    }
+
+    /** 切账号/退出登录时整批清空，不让上一个账号的草稿串到下一个。 */
+    @Synchronized
+    fun clearAll() {
+        ensureLoaded()
+        if (drafts.isEmpty()) return
+        drafts.clear()
+        persist()
     }
 }
 

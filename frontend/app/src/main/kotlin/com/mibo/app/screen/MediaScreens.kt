@@ -227,6 +227,7 @@ import com.mibo.app.ui.components.SaveImagesMenu
 import com.mibo.app.ui.components.downloadMediaToFile
 import com.mibo.app.ui.components.extractIntentFallbackUrl
 import com.mibo.app.ui.components.liveMediaCacheFile
+import com.mibo.app.ui.components.downloadLiveMediaToFile
 import com.mibo.app.ui.components.originalSize
 import com.mibo.app.ui.components.rememberImageSaveState
 import com.mibo.app.ui.hyperGlassMaterial
@@ -1113,7 +1114,7 @@ private fun ZoomableImage(
             localImageFile = cacheImageFile(context, targetUrl)
         }
         if (live.isNotBlank()) {
-            liveFile = cacheMedia(context, live, mediaCacheFile(context, live, "mov"))
+            liveFile = downloadLiveMediaToFile(live, mediaCacheFile(context, live, "mov"))
         }
     }
     val canLivePlay = liveFile != null &&

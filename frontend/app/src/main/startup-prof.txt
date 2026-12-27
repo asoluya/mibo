@@ -1,0 +1,12 @@
+# Startup profile：启动路径上最先加载的类，收窄到入口与首屏骨架。
+HSPLcom/mibo/app/MainActivity;
+HSPLcom/mibo/app/App;
+HSPLcom/mibo/app/App$*;
+HSPLcom/mibo/app/ui/Root*;
+HSPLcom/mibo/app/ui/Shell*;
+HSPLcom/mibo/app/ui/Nav*;
+HSPLcom/mibo/app/screen/TimelineScreen*;
+HSPLcom/mibo/app/data/Settings*;
+HSPLcom/mibo/app/data/Store*;
+HSPLcom/mibo/app/data/Repo*;
+HSPLcom/mibo/app/data/Models*;

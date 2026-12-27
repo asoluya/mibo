@@ -16,8 +16,8 @@ android {
         applicationId = "com.mibo.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 143
-        versionName = "2.53"
+        versionCode = 144
+        versionName = "2.54"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -63,6 +63,8 @@ dependencies {
     implementation("io.github.kyant0:backdrop:2.0.2")
 
     implementation("androidx.activity:activity-compose:1.13.0")
+    // baseline profile 安装器：把 src/main/baseline-prof.txt 编译进包供 ART 先行 AOT，冷启动/首滚收益。
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
     implementation("org.jetbrains.compose.ui:ui:1.13.0-rc01")
 

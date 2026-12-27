@@ -88,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.mibo.app.data.ApiException
 import com.mibo.app.data.MessageItem
+import com.mibo.app.data.livePlayCandidates
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -173,6 +174,18 @@ internal suspend fun downloadMediaToFile(url: String, dest: File): File? = withC
             }
         }
     }.getOrNull()
+}
+
+/**
+ * 实况视频下载：按候选链逐个试（原地址 → 播放页重签），签名过期不再整单失败。
+ * 缓存文件始终按原始 [url] 命名，与看图页预缓存共用同一份。
+ */
+internal suspend fun downloadLiveMediaToFile(url: String, dest: File): File? {
+    if (dest.isFile && dest.length() > 0L) return dest
+    for (candidate in livePlayCandidates(url)) {
+        downloadMediaToFile(candidate, dest)?.let { return it }
+    }
+    return null
 }
 
 private suspend fun resolveImageFile(context: Context, url: String): File? = withContext(Dispatchers.IO) {
@@ -356,7 +369,7 @@ suspend fun saveLivePhotoToGallery(context: Context, item: SaveImageItem): Boole
                 null
             } else {
                 val movCache = liveMediaCacheFile(context, item.liveUrl, "mov")
-                val movFile = downloadMediaToFile(item.liveUrl, movCache)
+                val movFile = downloadLiveMediaToFile(item.liveUrl, movCache)
                 if (movFile == null) {
                     Log.w(LiveSaveTag, "实况视频下载失败: ${item.liveUrl}")
                     return@withContext false
