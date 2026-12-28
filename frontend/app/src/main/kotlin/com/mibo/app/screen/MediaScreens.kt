@@ -3600,7 +3600,13 @@ private fun DirectVideoPlayer(
         }
     }
 
-    DisposableEffect(activity) {
+    // 禁用自动旋转开启时，进播放页先锁定竖屏（躺着看不自动转横）；
+    // 手动横竖钮仍可切换，离开播放页恢复不锁定。
+    val disableAutoRotate = App.settings.videoDisableAutoRotate
+    DisposableEffect(activity, disableAutoRotate) {
+        if (disableAutoRotate) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }

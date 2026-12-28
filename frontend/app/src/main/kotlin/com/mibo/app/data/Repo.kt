@@ -2187,7 +2187,8 @@ class Repo(private val context: Context, private val store: Store) {
         val arr = data?.optJSONArray("suggestion") ?: return SearchSuggestResult(emptyList())
         val out = ArrayList<String>(arr.length())
         for (i in 0 until arr.length()) {
-            val text = arr.optJSONObject(i)?.str("suggestion").orEmpty()
+            // 联想词可能带 <em> 高亮标签或 HTML 实体，先清洗再去重，避免标签原样露出。
+            val text = stripHtml(arr.optJSONObject(i)?.str("suggestion"))
             if (text.isNotBlank() && text !in out) out.add(text)
         }
         return SearchSuggestResult(out)

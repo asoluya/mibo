@@ -231,15 +231,23 @@ class NavEntry(
 
 @Stable
 class NavState {
-    val stack = mutableStateListOf<NavEntry>(
-        NavEntry(
-            when {
-                App.startRoute == "main" -> Route.Main
-                App.repo.hasSession() || App.settings.localMode -> Route.Main
-                else -> Route.SmsLogin()
-            }
-        )
-    )
+    val stack = mutableStateListOf<NavEntry>().apply {
+        // 桌面长按「设置」快捷方式（mibo.route=settings）：主页之上直接压设置页。
+        if (App.startRoute == "settings") {
+            add(NavEntry(Route.Main))
+            add(NavEntry(Route.Settings))
+        } else {
+            add(
+                NavEntry(
+                    when {
+                        App.startRoute == "main" -> Route.Main
+                        App.repo.hasSession() || App.settings.localMode -> Route.Main
+                        else -> Route.SmsLogin()
+                    }
+                )
+            )
+        }
+    }
 
     private var host: CoroutineScope? = null
 

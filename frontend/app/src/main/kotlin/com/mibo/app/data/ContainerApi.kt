@@ -1008,7 +1008,8 @@ object ContainerApi {
                 }
             }
             if (embeddedUser == null) {
-                val word = card.str("desc_dark").ifBlank { card.str("desc") }.trim()
+                // desc_dark 可能带 <em> 高亮标签，先清洗再去重，避免标签原样露出。
+                val word = stripHtml(card.str("desc_dark").ifBlank { card.str("desc") })
                 if (word.isNotBlank() && word !in keywords) keywords.add(word)
             }
         }

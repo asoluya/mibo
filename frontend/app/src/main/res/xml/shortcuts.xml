@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="设置"
+        android:shortcutLongLabel="打开设置">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.mibo.app"
+            android:targetClass="com.mibo.app.MainActivity">
+            <extra
+                android:name="mibo.route"
+                android:value="settings" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

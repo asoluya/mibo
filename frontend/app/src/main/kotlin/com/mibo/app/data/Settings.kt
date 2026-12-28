@@ -198,6 +198,29 @@ enum class BottomBarItem(
         fun encodeVertical(items: List<BottomBarItem>): String =
             normalizeVertical(items).joinToString(",") { it.key }
 
+        /**
+         * 防锁死：横竖两栏合计必须至少保留「我」或「设置」之一，
+         * 否则设置入口只在「我」页内、两边全藏就只能清数据。
+         * 缺失时把「设置」补进竖栏（满了换掉竖栏最后一项）。
+         */
+        fun ensureSettingsReachable(
+            horizontal: List<BottomBarItem>,
+            vertical: List<BottomBarItem>,
+        ): Pair<List<BottomBarItem>, List<BottomBarItem>> {
+            if (Profile in horizontal || Settings in horizontal ||
+                Profile in vertical || Settings in vertical
+            ) {
+                return horizontal to vertical
+            }
+            val repaired = when {
+                vertical.size < VerticalMaxCount -> vertical + Settings
+                vertical.isNotEmpty() -> vertical.dropLast(1) + Settings
+                horizontal.size < HorizontalMaxCount -> return (horizontal + Settings) to vertical
+                else -> return (horizontal.dropLast(1) + Settings) to vertical
+            }
+            return horizontal to repaired
+        }
+
         fun summary(items: List<BottomBarItem>): String =
             if (items.isEmpty()) "无" else items.joinToString(" · ") { it.label }
     }
@@ -409,8 +432,23 @@ class Settings(context: Context) {
         val rawHorizontal = sp.getString("bottom_bar_horizontal", null)
         val rawVertical = sp.getString("bottom_bar_vertical", null)
         if (rawHorizontal != null || rawVertical != null) {
-            BottomBarItem.parseHorizontal(rawHorizontal) to
+            val parsed = BottomBarItem.parseHorizontal(rawHorizontal) to
                 BottomBarItem.parseVertical(rawVertical)
+            // 存量配置若已把「我/设置」全藏，加载时自动补回并写回，避免锁死。
+            val repaired = BottomBarItem.ensureSettingsReachable(parsed.first, parsed.second)
+            if (repaired != parsed) {
+                sp.edit()
+                    .putString(
+                        "bottom_bar_horizontal",
+                        BottomBarItem.encodeHorizontal(repaired.first),
+                    )
+                    .putString(
+                        "bottom_bar_vertical",
+                        BottomBarItem.encodeVertical(repaired.second),
+                    )
+                    .apply()
+            }
+            repaired
         } else {
             val legacy = sp.getString("bottom_bar_order", null)
             if (legacy == null) {
@@ -432,7 +470,7 @@ class Settings(context: Context) {
                     )
                     .remove("bottom_bar_order")
                     .apply()
-                horizontal to vertical
+                BottomBarItem.ensureSettingsReachable(horizontal, vertical)
             }
         }
     }
@@ -479,6 +517,10 @@ class Settings(context: Context) {
 
     /** 打开媒体默认隐藏顶栏：开启后看图/视频进来不显示顶栏与控制条，点按唤出。默认关。 */
     var mediaChromeHiddenDefault by mutableStateOf(sp.getBoolean("media_chrome_hidden_default", false))
+        private set
+
+    /** 禁用视频自动旋转：开启后进视频播放页锁定竖屏，不跟随传感器自动转横；手动横竖钮仍可切。默认关。 */
+    var videoDisableAutoRotate by mutableStateOf(sp.getBoolean("video_disable_auto_rotate", false))
         private set
 
     var likeConfirm by mutableStateOf(sp.getBoolean("like_confirm", true))
@@ -820,17 +862,39 @@ class Settings(context: Context) {
 
     fun applyBottomBarHorizontal(items: List<BottomBarItem>) {
         val normalized = BottomBarItem.normalizeHorizontal(items)
-        bottomBarHorizontal = normalized
+        // 防锁死：与竖栏合计至少保留「我」或「设置」之一，缺失自动补回竖栏。
+        val guarded = BottomBarItem.ensureSettingsReachable(normalized, bottomBarVertical)
+        bottomBarHorizontal = guarded.first
+        if (guarded.second != bottomBarVertical) {
+            bottomBarVertical = guarded.second
+            sp.edit()
+                .putString(
+                    "bottom_bar_vertical",
+                    BottomBarItem.encodeVertical(guarded.second),
+                )
+                .apply()
+        }
         sp.edit()
-            .putString("bottom_bar_horizontal", BottomBarItem.encodeHorizontal(normalized))
+            .putString("bottom_bar_horizontal", BottomBarItem.encodeHorizontal(guarded.first))
             .apply()
     }
 
     fun applyBottomBarVertical(items: List<BottomBarItem>) {
         val normalized = BottomBarItem.normalizeVertical(items)
-        bottomBarVertical = normalized
+        // 防锁死：与横栏合计至少保留「我」或「设置」之一，缺失自动补回竖栏。
+        val guarded = BottomBarItem.ensureSettingsReachable(bottomBarHorizontal, normalized)
+        bottomBarVertical = guarded.second
+        if (guarded.first != bottomBarHorizontal) {
+            bottomBarHorizontal = guarded.first
+            sp.edit()
+                .putString(
+                    "bottom_bar_horizontal",
+                    BottomBarItem.encodeHorizontal(guarded.first),
+                )
+                .apply()
+        }
         sp.edit()
-            .putString("bottom_bar_vertical", BottomBarItem.encodeVertical(normalized))
+            .putString("bottom_bar_vertical", BottomBarItem.encodeVertical(guarded.second))
             .apply()
     }
 
@@ -884,6 +948,11 @@ class Settings(context: Context) {
     fun applyMediaChromeHiddenDefault(value: Boolean) {
         mediaChromeHiddenDefault = value
         sp.edit().putBoolean("media_chrome_hidden_default", value).apply()
+    }
+
+    fun applyVideoDisableAutoRotate(value: Boolean) {
+        videoDisableAutoRotate = value
+        sp.edit().putBoolean("video_disable_auto_rotate", value).apply()
     }
 
     /** 监测新帖的检测间隔（秒）：前台时每隔该秒数轻查一次关注流，默认 20。 */

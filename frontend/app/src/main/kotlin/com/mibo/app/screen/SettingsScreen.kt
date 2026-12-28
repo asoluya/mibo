@@ -506,6 +506,13 @@ private fun LazyListScope.feedSettingsItems(
                 modifier = Modifier.testTag("settings_media_chrome_hidden_default"),
             )
             MiboSwitchPreference(
+                checked = App.settings.videoDisableAutoRotate,
+                onCheckedChange = { App.settings.applyVideoDisableAutoRotate(it) },
+                title = "禁用视频自动旋转",
+                summary = "看视频时锁定竖屏，不跟随传感器自动转横；手动横竖按钮仍可切换",
+                modifier = Modifier.testTag("settings_video_disable_auto_rotate"),
+            )
+            MiboSwitchPreference(
                 checked = App.settings.livePhotoAutoPlay,
                 onCheckedChange = { App.settings.applyLivePhotoAutoPlay(it) },
                 title = "实况图自动播放",
