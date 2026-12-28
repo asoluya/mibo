@@ -2437,6 +2437,7 @@ class Repo(private val context: Context, private val store: Store) {
     private suspend fun superTopicCheckin(
         containerId: String,
         captchaTried: Boolean,
+        allowVerifyPrompt: Boolean = true,
     ): SuperTopicCheckinResult {
         val id = superTopicId(containerId) ?: throw ApiException("无效的超话地址")
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
@@ -2452,6 +2453,21 @@ class Repo(private val context: Context, private val store: Store) {
         if (result.success || result.alreadyChecked) {
             recordSuperTopicCheckedIn(id)
             return result
+        }
+        // 过验后只重试客户端一次（调用方已延迟数秒）：不再打 proxy/legacy/预热，
+        // 撞墙请求量本身会加重账号标记（2026-12-28 双弹窗审计）。
+        if (captchaTried) {
+            ProbeLog.appendText(
+                "super_checkin_client",
+                "id=$id post_captcha_retry needsCaptcha=${result.needsCaptcha} msg=${result.message}",
+            )
+            return result
+        }
+        // 客户端已明确报安全验证（402004 等）时跳过 proxy/legacy/预热直接走验证
+        // 流程：那几条兜底历史上基本不通（组合 cookie 非完整 SSO），多打只是撞墙。
+        if (result.needsCaptcha) {
+            if (!allowVerifyPrompt) return result
+            return promptSuperTopicVerify(containerId, id, result)
         }
         // 中间层：桌面新版 ajax_proxy 通道（COBO 8ad48b52/7d02b4da），带同源
         // Referer 与官网表单字段，排在客户端之后、旧版 legacy 之前。
@@ -2474,7 +2490,7 @@ class Repo(private val context: Context, private val store: Store) {
             .filterNotNull()
             .filter { it.needsCaptcha }
             .maxByOrNull { if (it.verifyUrl.isNotBlank()) 1 else 0 }
-        if (verify != null && !captchaTried) {
+        if (verify != null && !captchaTried && allowVerifyPrompt) {
             // 预热重试：通道报验证不等于没签上，先探 extend 的已签状态，再重取
             // 新鲜的签到链接重试一次客户端，能在本地消化的就不弹验证页。
             val warmed = warmupSuperTopicCheckin(id)
@@ -2488,28 +2504,12 @@ class Repo(private val context: Context, private val store: Store) {
                 ) verify = warmed
             }
         }
-        // 402004 是账号级安全验证（2026-12-06 真机日志实证：五个超话全回 402004、
-        // msg「行为异常」+ scheme 指向 security.weibo.com 验证页，不是话题级极验）。
-        // 就地弹官方验证页（CaptchaGate，与读接口验证码同一套宿主），过完会话已被
-        // UI 层回写，拿新会话重试一次；用户取消或重试仍被拦就把结果交回调用方。
+        // 402004 是账号级安全验证（2026-12-06 真机日志实证）。单超话手动签到
+        // 就地弹一次；批量签到 allowVerifyPrompt=false，只把 verify 结果交回批量层
+        // 收集，整批结束后统一弹一次（COBO 调度，根治双弹窗）。
         if (verify != null && !captchaTried) {
-            // 服务端没给直达验证链接时兜底打开对应超话官方页（COBO 15d0839a），
-            // 在页内完成验证后点「已完成验证」，回来自动重试一次，不只报错。
-            val targetUrl = verify.verifyUrl.ifBlank {
-                "https://m.weibo.cn/p/index?containerid=$id"
-            }
-            // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
-            // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
-            val note = when {
-                verify.verifyUrl.isBlank() ->
-                    "微博未返回直达验证链接，已打开对应超话页面，完成验证后点击「已完成验证」"
-                App.settings.isCaptchaSolvedToday() -> null
-                else -> "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
-            }
-            val solved = CaptchaGate.await(targetUrl, note)
-            ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
-            if (solved) return superTopicCheckin(containerId, captchaTried = true)
-            return verify
+            if (!allowVerifyPrompt) return verify
+            return promptSuperTopicVerify(containerId, id, verify)
         }
         if (verify != null) return verify
         // 两条通道都没成且不涉及验证：桌面端结果只用于成功路径，
@@ -2518,6 +2518,38 @@ class Repo(private val context: Context, private val store: Store) {
         if (proxy != null && proxy.authExpired) return proxy
         if (desktop != null && desktop.authExpired) return desktop
         return result
+    }
+
+
+    /**
+     * 弹一次官方验证页并在过验后延迟重试客户端签到。弹窗次数、过验结果与
+     * 重试结果都记探针，真机可实证落地页与重试码。
+     */
+    private suspend fun promptSuperTopicVerify(
+        containerId: String,
+        id: String,
+        verify: SuperTopicCheckinResult,
+    ): SuperTopicCheckinResult {
+        // 服务端没给直达验证链接时兜底打开对应超话官方页（COBO 15d0839a），
+        // 在页内完成验证后点「已完成验证」，回来自动重试一次，不只报错。
+        val targetUrl = verify.verifyUrl.ifBlank {
+            "https://m.weibo.cn/p/index?containerid=$id"
+        }
+        // 每日首签撞 402004 是账号日风控的例行验证：本地还没记下今日已过验时，
+        // 弹窗顶部先把话说清，免得被当成故障；今日已过验还撞验证则用默认文案。
+        val note = when {
+            verify.verifyUrl.isBlank() ->
+                "微博未返回直达验证链接，已打开对应超话页面，完成验证后点击「已完成验证」"
+            App.settings.isCaptchaSolvedToday() -> null
+            else -> "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
+        }
+        ProbeLog.appendText("super_checkin_client", "id=$id captcha_prompt url=$targetUrl")
+        val solved = CaptchaGate.await(targetUrl, note)
+        ProbeLog.appendText("super_checkin_client", "id=$id captcha_gate=$solved")
+        if (!solved) return verify
+        // 过验后等服务端标记落定再重试，立刻撞回去容易再吃 402004。
+        delay(2_000)
+        return superTopicCheckin(containerId, captchaTried = true)
     }
 
     /** 客户端通道签到一次：网关 `page/button` 转发移动端签到，errno=402003 最多重试 2 次。 */
@@ -2670,14 +2702,19 @@ class Repo(private val context: Context, private val store: Store) {
     }
 
     /**
-     * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个调
-     * [superTopicCheckin]，个间停顿 600ms 防 418 限频。402004 安全验证在单个签到
-     * 内部就地弹页处理：过完验证该话题自动重试、后续话题一般随之放行。停手规则：
-     * 登录失效立即停；验证没过（取消或重试仍被拦）先给后面的超话一次机会，
-     * 连续两次仍被拦说明账号级风控未解，停下整批，避免连环弹页、加重风控；
-     * 「太频繁」同理立即停。结果汇总交调用方播报。
+     * 给「我关注的超话」批量签到：本地记录今日已签的跳过、不打接口；其余逐个签，
+     * 个间随机停顿 900~1500ms 防限频与批量节奏识别。调度照 COBO：循环内绝不弹窗，
+     * 只收集第一个验证目标，连续两次撞验证停批，整批结束后只弹一次验证页，
+     * 过验后延迟重跑整批且不再弹（[allowVerifyPrompt]=false 的重跑轮）。
+     * 旧调度在循环内逐个弹窗，过验重试仍被拦时必然双弹窗整批失败
+     * （2026-12-28 用户实测）。登录失效/太频繁立即停批。
      */
-    suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult {
+    suspend fun checkinAllFollowedSuperTopics(): SuperTopicBatchCheckinResult =
+        checkinAllFollowedSuperTopics(allowVerifyPrompt = true)
+
+    private suspend fun checkinAllFollowedSuperTopics(
+        allowVerifyPrompt: Boolean,
+    ): SuperTopicBatchCheckinResult {
         if (!hasSession()) throw ApiException("超话签到需要登录", "-100")
         val topics = followedSuperTopics()
         var done = 0
@@ -2685,6 +2722,8 @@ class Repo(private val context: Context, private val store: Store) {
         var failed = 0
         var stopped = ""
         var consecutiveVerifies = 0
+        var verifyTarget: SuperTopicCheckinResult? = null
+        var verifyContainerId = ""
         for (topic in topics) {
             val cid = topic.containerId ?: continue
             if (superTopicCheckedInToday(cid)) {
@@ -2693,7 +2732,7 @@ class Repo(private val context: Context, private val store: Store) {
             }
             var halt = false
             try {
-                val r = superTopicCheckin(cid)
+                val r = superTopicCheckin(cid, captchaTried = false, allowVerifyPrompt = false)
                 when {
                     r.success -> {
                         done++
@@ -2705,19 +2744,21 @@ class Repo(private val context: Context, private val store: Store) {
                         consecutiveVerifies = 0
                     }
                     r.authExpired -> {
-                        // 登录失效，后面的签到必然同样失败，立即停下整批。
                         stopped = "登录已失效，其余签到已暂停"
                         halt = true
                     }
                     r.needsCaptcha -> {
-                        // 验证在单个签到内部弹页处理过了，回到这里说明没过。
-                        // 偶发一次先继续给后面的超话机会；连续两次仍被拦
-                        // 说明账号级风控未解，停下整批。
-                        consecutiveVerifies++
-                        if (consecutiveVerifies >= 2) {
-                            stopped = "连续签到需要安全验证，其余签到已暂停"
-                            halt = true
+                        // 只收集第一个验证目标，循环内不弹窗；连续两次停批。
+                        if (verifyTarget == null) {
+                            verifyTarget = r
+                            verifyContainerId = cid
+                            ProbeLog.appendText(
+                                "super_checkin_batch",
+                                "verify_target cid=$cid url=${r.verifyUrl} msg=${r.message}",
+                            )
                         }
+                        consecutiveVerifies++
+                        if (consecutiveVerifies >= 2) halt = true
                     }
                     else -> {
                         failed++
@@ -2739,7 +2780,41 @@ class Repo(private val context: Context, private val store: Store) {
                 }
             }
             if (halt) break
-            delay(600)
+            delay((900..1500).random().toLong())
+        }
+        val target = verifyTarget
+        if (target != null && stopped.isBlank()) {
+            if (!allowVerifyPrompt) {
+                // 重跑轮仍撞验证：不再弹，播报停批（账号级标记未清）。
+                ProbeLog.appendText("super_checkin_batch", "rerun_still_verify cid=$verifyContainerId")
+                stopped = "连续签到需要安全验证，其余签到已暂停"
+            } else {
+                // 整批只弹这一次。过验后延迟重跑整批（已签的本地跳过），不再弹。
+                val targetUrl = target.verifyUrl.ifBlank {
+                    "https://m.weibo.cn/p/index?containerid=${superTopicId(verifyContainerId).orEmpty()}"
+                }
+                val note = when {
+                    target.verifyUrl.isBlank() ->
+                        "微博未返回直达验证链接，已打开对应超话页面，完成验证后点击「已完成验证」"
+                    App.settings.isCaptchaSolvedToday() -> null
+                    else -> "今日首次签到需验证一次，属正常现象；验证后今日其余超话将自动签到"
+                }
+                ProbeLog.appendText("super_checkin_batch", "captcha_prompt url=$targetUrl")
+                val solved = CaptchaGate.await(targetUrl, note)
+                ProbeLog.appendText("super_checkin_batch", "captcha_gate=$solved")
+                if (solved) {
+                    delay(2_000)
+                    val rerun = checkinAllFollowedSuperTopics(allowVerifyPrompt = false)
+                    return SuperTopicBatchCheckinResult(
+                        total = topics.size,
+                        done = rerun.done,
+                        fresh = fresh + rerun.fresh,
+                        failed = rerun.failed,
+                        stoppedReason = rerun.stoppedReason,
+                    )
+                }
+                stopped = "连续签到需要安全验证，其余签到已暂停"
+            }
         }
         return SuperTopicBatchCheckinResult(
             total = topics.size,
