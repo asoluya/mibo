@@ -4,8 +4,8 @@
         android:shortcutId="settings"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="设置"
-        android:shortcutLongLabel="打开设置">
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.mibo.app"
