@@ -1557,6 +1557,7 @@ class Repo(private val context: Context, private val store: Store) {
         force: Boolean = false,
         cookie: String? = this.cookie(),
         allowClientChannel: Boolean = true,
+        onRawRoot: ((JSONObject) -> Unit)? = null,
     ): FeedPage {
         if (allowClientChannel && isClientChannel() && (cookie == null || cookie == this.cookie())) {
             if (cid == "102803" && extra.isEmpty()) {
@@ -1600,6 +1601,7 @@ class Repo(private val context: Context, private val store: Store) {
                 null
             }
             if (root != null) {
+                onRawRoot?.invoke(root)
                 applyCachedLongTextCardsRoot(root)
                 return parseContainerCards(root)
             }
@@ -1609,6 +1611,7 @@ class Repo(private val context: Context, private val store: Store) {
         if (!sinceId.isNullOrBlank()) params["since_id"] = sinceId
         params.putAll(extra)
         val root = get(Api.url("https://m.weibo.cn/api/container/getIndex", params), cookie, force)
+        onRawRoot?.invoke(root)
         var page = parseCards(root)
         // 推荐容器偶尔不回 cardlistInfo.since_id：游标为空就永远翻不了页。
         // 用本页最后一条的 id 兜底当 since_id 续翻（容器游标本就是末条锚点）。
@@ -1813,25 +1816,52 @@ class Repo(private val context: Context, private val store: Store) {
                         if (System.currentTimeMillis() > deadline) return@async
                         permits.withPermit {
                             val since = lock.withLock { pending[uid] }
+                            var hitLoginGate = false
                             val page = runCatching {
-                                container("107603$uid", sinceId = since, force = force, cookie = cookie)
+                                container(
+                                    "107603$uid",
+                                    sinceId = since,
+                                    force = force,
+                                    cookie = cookie,
+                                    onRawRoot = { root ->
+                                        if (since == null && isMobileLoginGateResponse(root)) {
+                                            hitLoginGate = true
+                                        }
+                                    },
+                                )
                             }.getOrNull() ?: return@withPermit
+                            // 本地关注刷新首屏命中登录拦截/未登录空页：公开兜底补本人条目（78b）。
+                            val page2 = if (since == null && page.items.isEmpty()) {
+                                runCatching {
+                                    fetchPublicProfileFallback(
+                                        uid = uid,
+                                        feature = null,
+                                        force = force,
+                                        loginGateHit = hitLoginGate,
+                                        hasAccountSession = hasSession(),
+                                        cookie = cookie,
+                                    )
+                                }.onFailure { if (it is CancellationException) throw it }
+                                    .getOrNull() ?: page
+                            } else {
+                                page
+                            }
                             lock.withLock {
                                 // 容器里夹带的他人博文（混排/推荐卡的 mblog 也会被解析进来）
                                 // 不算这个人的时间线：只收作者就是他本人的，他转发的博
                                 // 外层作者仍是他，照收。
-                                val own = page.items.filter { it.user?.id == uid }
+                                val own = page2.items.filter { it.user?.id == uid }
                                 // since_id 是闭区间：边界那条会原样再回来一次，只要更旧的。
                                 val cutoff = since?.toLongOrNull()
                                 val items = if (cutoff == null) own else own.filter {
                                     (it.id.toLongOrNull() ?: Long.MIN_VALUE) < cutoff
                                 }
                                 fetched.getOrPut(uid) { ArrayList() }.addAll(items)
-                                if (page.sinceId.isNullOrBlank()) {
+                                if (page2.sinceId.isNullOrBlank()) {
                                     done.add(uid)
                                     pending.remove(uid)
                                 } else {
-                                    pending[uid] = page.sinceId
+                                    pending[uid] = page2.sinceId
                                 }
                             }
                         }
@@ -1924,9 +1954,33 @@ class Repo(private val context: Context, private val store: Store) {
         if (kept.size < SPECIAL_PAGE_SIZE) {
             for (uid in uids.take(SPECIAL_DIRECT_USERS)) {
                 if (System.currentTimeMillis() > deadline) break
-                val page = runCatching {
-                    container("107603$uid", force = force, cookie = cookie)
+                var hitLoginGate = false
+                val firstPage = runCatching {
+                    container(
+                        "107603$uid",
+                        force = force,
+                        cookie = cookie,
+                        onRawRoot = { root ->
+                            if (isMobileLoginGateResponse(root)) hitLoginGate = true
+                        },
+                    )
                 }.getOrNull() ?: continue
+                // 主通道空页回落公开兜底（78b），与主页首屏同一套。
+                val page = if (firstPage.items.isEmpty()) {
+                    runCatching {
+                        fetchPublicProfileFallback(
+                            uid = uid,
+                            feature = null,
+                            force = force,
+                            loginGateHit = hitLoginGate,
+                            hasAccountSession = hasSession(),
+                            cookie = cookie,
+                        )
+                    }.onFailure { if (it is CancellationException) throw it }
+                        .getOrNull() ?: firstPage
+                } else {
+                    firstPage
+                }
                 // 同 localFollows：容器夹带的他人博文不算他本人的，只收作者是他本人的。
                 for (status in page.items) {
                     if (status.user?.id == uid) kept.putIfAbsent(status.id, status)
@@ -6222,6 +6276,9 @@ class Repo(private val context: Context, private val store: Store) {
         force: Boolean = false,
         feature: Int? = null,
     ): FeedPage {
+        // 首屏命中登录拦截卡（card_type=7、无 mblog）时置位：桌面也救不回就走公开兜底，
+        // 仍为空明确报「需登录后查看」，不再误显「还没有微博」（78a/78b）。
+        var mobileHitLoginGate = false
         suspend fun fetchClient(): FeedPage {
             val params = LinkedHashMap<String, String?>()
             params["containerid"] = "107603$uid"
@@ -6230,6 +6287,9 @@ class Repo(private val context: Context, private val store: Store) {
             if (feature != null) params["feature"] = feature.toString()
             if (!sinceId.isNullOrBlank()) params["since_id"] = sinceId
             val root = containerGet("profile/statuses", params)
+            if (sinceId == null && isMobileLoginGateResponse(root)) {
+                mobileHitLoginGate = true
+            }
             applyCachedLongTextCardsRoot(root)
             return parseContainerCards(root)
         }
@@ -6240,20 +6300,44 @@ class Repo(private val context: Context, private val store: Store) {
                 extra = if (feature != null) mapOf("feature" to feature.toString()) else emptyMap(),
                 force = force,
                 allowClientChannel = false,
+                onRawRoot = { root ->
+                    if (sinceId == null && isMobileLoginGateResponse(root)) {
+                        mobileHitLoginGate = true
+                    }
+                },
             )
         suspend fun fetchDesktop(): FeedPage? =
             desktopUserStatusesWithVisitorFallback(uid, sinceId, feature)
+        // 公开兜底只在首屏：命中拦截时抛「需登录」提示由调用方决定是否吞掉，
+        // 这里统一 runCatching 后只认非空结果，拦截提示单独透传。
+        suspend fun fetchPublic(): FeedPage? =
+            if (sinceId == null) {
+                fetchPublicProfileFallback(
+                    uid = uid,
+                    feature = feature,
+                    force = force,
+                    loginGateHit = mobileHitLoginGate,
+                    hasAccountSession = hasSession(),
+                )
+            } else {
+                null
+            }
 
         // 桌面通道的游标只认桌面自己发的 `wb:` 形式，落到别处只会白跑，直接走桌面兜底链。
         if (sinceId?.startsWith("wb:") == true) {
             return fetchDesktop() ?: throw ApiException("加载失败")
         }
         if (isClientChannel()) {
-            val primaryError = try {
-                return fetchClient()
+            var primaryError: Throwable? = null
+            val clientPage = try {
+                fetchClient()
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                e
+                primaryError = e
+                null
+            }
+            if (clientPage != null && (clientPage.items.isNotEmpty() || sinceId != null)) {
+                return clientPage
             }
             val mobileFallback = runCatching { fetchMobile() }
                 .onFailure { if (it is CancellationException) throw it }
@@ -6268,35 +6352,101 @@ class Repo(private val context: Context, private val store: Store) {
                 if (desktopFallback != null && desktopFallback.items.isNotEmpty()) {
                     return desktopFallback
                 }
+                // 主通道失败/空首屏回落公开兜底；命中拦截且兜底也空时
+                // fetchPublic 抛「需登录后查看」，不再重复请求桌面（78b）。
+                fetchPublic()?.let { return it }
             }
             if (mobileFallback != null) return mobileFallback
-            throw primaryError
+            if (clientPage != null) return clientPage
+            throw primaryError ?: ApiException("加载失败")
         }
         if (session?.loginType == LOGIN_TYPE_CLIENT && sinceId == null) {
             val desktop = runCatching { fetchDesktop() }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
-            if (desktop != null) return desktop
+            if (desktop != null && desktop.items.isNotEmpty()) return desktop
         }
-        return try {
-            val mobilePage = fetchMobile()
-            if (sinceId == null && mobilePage.items.isEmpty()) {
-                val desktop = runCatching { fetchDesktop() }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-                if (desktop != null && desktop.items.isNotEmpty()) return desktop
-            }
-            mobilePage
+        val mobilePage = try {
+            fetchMobile()
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             if (sinceId == null) {
                 val desktop = runCatching { fetchDesktop() }
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
-                if (desktop != null) return desktop
+                if (desktop != null && desktop.items.isNotEmpty()) return desktop
+                val rescued = runCatching { fetchPublic() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                if (rescued != null && rescued.items.isNotEmpty()) return rescued
             }
             throw e
         }
+        if (sinceId == null && mobilePage.items.isEmpty()) {
+            val desktop = runCatching { fetchDesktop() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            if (desktop != null && desktop.items.isNotEmpty()) return desktop
+            fetchPublic()?.let { return it }
+        }
+        return mobilePage
+    }
+
+    /**
+     * 主页公开兜底（78a/78b，COBO cd736ec+5bb401c 最终形态）：首屏为空且
+     * （命中登录拦截 或 未登录）时，并行拉公开容器热门/精选/视频合并去重展示。
+     * 已登录且未命中拦截的真空主页不走这里（返回 null，原样显示空态）。
+     * 兜底仍为空且命中拦截时明确抛「需登录后查看」，不误显「还没有微博」。
+     * 只作首屏：合并结果 sinceId 固定 null，不能续翻。
+     */
+    private suspend fun fetchPublicProfileFallback(
+        uid: String,
+        feature: Int?,
+        force: Boolean,
+        loginGateHit: Boolean,
+        hasAccountSession: Boolean,
+        cookie: String? = this.cookie(),
+    ): FeedPage? {
+        if (!loginGateHit && hasAccountSession) return null
+        val cids = when (feature) {
+            2 -> listOf("231002${uid}_-_HOTMBLOG", "230283$uid")
+            3 -> listOf("231567$uid")
+            else -> listOf("231002${uid}_-_HOTMBLOG", "230283$uid", "231567$uid")
+        }
+        val pages = coroutineScope {
+            cids.map { cid ->
+                async {
+                    runCatching {
+                        container(
+                            cid = cid,
+                            force = force,
+                            cookie = cookie,
+                            allowClientChannel = false,
+                        )
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val merged = mergePublicProfileFallbackPages(
+            uid = uid,
+            feature = feature,
+            pages = pages,
+        )
+        ProbeLog.appendText(
+            "profile_public_fallback",
+            "uid=$uid feature=${feature ?: "-"} loginGate=$loginGateHit " +
+                "cids=${cids.size} pages=${pages.size} merged=${merged.items.size}",
+        )
+        if (merged.items.isNotEmpty()) return merged
+        if (loginGateHit) {
+            val msg = if (hasAccountSession) {
+                "登录状态受限，暂时无法查看该账号微博，请重试或重新登录"
+            } else {
+                "当前未登录，该账号需登录后查看微博"
+            }
+            throw ApiException(msg, "-100")
+        }
+        return null
     }
 
     private suspend fun desktopUserStatusesWithVisitorFallback(

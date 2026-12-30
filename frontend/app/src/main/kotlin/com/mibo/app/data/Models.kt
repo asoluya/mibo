@@ -3376,6 +3376,88 @@ private fun parseCardsFromData(data: JSONObject?): FeedPage {
 }
 
 /**
+ * 判断移动端容器响应是否为「登录注册后查看更多微博」拦截页（`card_type == 7` 且无任何 `mblog`）。
+ * 未登录访客态看部分账号主页时 `107603<uid>` 会回这种卡：`ok == 1`、无微博条目，
+ * 旧逻辑当真实空列表显示「还没有微博」（COBO cd736ec 同症）。
+ */
+internal fun isMobileLoginGateResponse(root: JSONObject?): Boolean {
+    if (root == null) return false
+    val data = root.optJSONObject("data") ?: root
+    val cards = data.optJSONArray("cards") ?: return false
+    if (cards.length() == 0) return false
+    var hasLoginGate = false
+    fun inspectCard(card: JSONObject?): Boolean {
+        if (card == null) return false
+        if (card.optJSONObject("mblog") != null) return true
+        if (card.optInt("card_type") == 7) {
+            val scheme = card.str("scheme")
+            val desc = card.str("desc")
+            if (scheme.contains("wblogin", ignoreCase = true) || desc.contains("登录")) {
+                hasLoginGate = true
+            }
+        }
+        return false
+    }
+    for (i in 0 until cards.length()) {
+        val card = cards.optJSONObject(i) ?: continue
+        if (inspectCard(card)) return false
+        val group = card.optJSONArray("card_group") ?: continue
+        for (j in 0 until group.length()) {
+            if (inspectCard(group.optJSONObject(j))) return false
+        }
+    }
+    return hasLoginGate
+}
+
+/**
+ * 主页类容器 id 里嵌的 uid：`107603<uid>` 全部、`231002<uid>_-_HOTMBLOG` 热门、
+ * `230283<uid>` 精选、`231567<uid>` 视频。公开兜底解析时据此认原作者，
+ * 不把热门/精选/视频容器里本人的微博当混排他人条目误删（COBO 5bb401c）。
+ */
+internal fun extractProfileContainerUid(cid: String): String? {
+    val prefix = when {
+        cid.startsWith("107603") -> "107603"
+        cid.startsWith("231002") -> "231002"
+        cid.startsWith("230283") -> "230283"
+        cid.startsWith("231567") -> "231567"
+        else -> return null
+    }
+    val raw = cid.removePrefix(prefix).substringBefore("_-_").trim()
+    return raw.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+}
+
+/**
+ * 合并个人主页公开兜底容器（热门 `231002<uid>_-_HOTMBLOG`、精选 `230283<uid>`、
+ * 视频 `231567<uid>`）结果：只留目标作者本人的条目（转发外层作者仍是本人，照收；
+ * 点赞混排等他人条目剔除），按 `id` 去重；指定了 `feature`
+ * （1=原创 / 2=图片 / 3=视频）时本地补做一致筛选；按 `id` 倒序排列，
+ * 固定 `sinceId = null`——公开兜底只作首屏，不把子容器游标混回 `107603` 续翻。
+ */
+internal fun mergePublicProfileFallbackPages(
+    uid: String,
+    feature: Int?,
+    pages: List<FeedPage>,
+): FeedPage {
+    val dedup = LinkedHashMap<String, Status>()
+    for (page in pages) {
+        for (status in page.items) {
+            if (status.user?.id != uid) continue
+            val matchesFeature = when (feature) {
+                1 -> status.retweeted == null
+                2 -> status.pics.isNotEmpty()
+                3 -> status.video != null
+                else -> true
+            }
+            if (matchesFeature && status.id.isNotBlank()) {
+                dedup.putIfAbsent(status.id, status)
+            }
+        }
+    }
+    val ordered = dedup.values.sortedByDescending { it.id.toLongOrNull() ?: 0L }
+    return FeedPage(items = ordered, sinceId = null)
+}
+
+/**
  * 搜索联想列表里的单项：普通关键词建议，或第 5–7 位的大V/官方号直达项。
  */
 sealed interface SearchSuggestEntry {
