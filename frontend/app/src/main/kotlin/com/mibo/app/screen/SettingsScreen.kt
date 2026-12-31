@@ -499,6 +499,13 @@ private fun LazyListScope.feedSettingsItems(
                 modifier = Modifier.testTag("settings_reverse_browse"),
             )
             MiboSwitchPreference(
+                checked = App.settings.showFollowFeedPromotedTop,
+                onCheckedChange = { App.settings.applyShowFollowFeedPromotedTop(it) },
+                title = "显示关注流热推",
+                summary = "关闭时隐藏关注、好友圈、特别关注和分组里逆序插队的旧热推与置顶推送；开启后按服务端原序显示",
+                modifier = Modifier.testTag("settings_show_follow_feed_promoted_top"),
+            )
+            MiboSwitchPreference(
                 checked = App.settings.mediaChromeHiddenDefault,
                 onCheckedChange = { App.settings.applyMediaChromeHiddenDefault(it) },
                 title = "打开媒体默认隐藏顶栏",

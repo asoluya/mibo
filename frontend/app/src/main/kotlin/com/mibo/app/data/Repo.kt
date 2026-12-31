@@ -1512,7 +1512,10 @@ class Repo(private val context: Context, private val store: Store) {
     private suspend fun parseContainerStatusPage(root: JSONObject, boundaryId: String? = null): FeedPage {
         val arr = root.optJSONArray("statuses") ?: JSONArray()
         applyCachedLongTextArray(arr)
-        val rawItems = statusesOf(arr)
+        val rawItems = statusesOf(
+            arr,
+            dropOutOfOrderFollowPromoted = !App.settings.showFollowFeedPromotedTop,
+        )
         val pageItems = if (boundaryId.isNullOrBlank()) rawItems else rawItems.filter { it.id != boundaryId }
         val items = dropUnfollowedInsertions(pageItems)
         val cursor = root.str("next_cursor_str")
@@ -1558,6 +1561,7 @@ class Repo(private val context: Context, private val store: Store) {
         cookie: String? = this.cookie(),
         allowClientChannel: Boolean = true,
         onRawRoot: ((JSONObject) -> Unit)? = null,
+        filterPromoted: Boolean = true,
     ): FeedPage {
         if (allowClientChannel && isClientChannel() && (cookie == null || cookie == this.cookie())) {
             if (cid == "102803" && extra.isEmpty()) {
@@ -1603,7 +1607,7 @@ class Repo(private val context: Context, private val store: Store) {
             if (root != null) {
                 onRawRoot?.invoke(root)
                 applyCachedLongTextCardsRoot(root)
-                return parseContainerCards(root)
+                return parseContainerCards(root, filterPromoted)
             }
         }
         val params = LinkedHashMap<String, String?>()
@@ -1612,7 +1616,7 @@ class Repo(private val context: Context, private val store: Store) {
         params.putAll(extra)
         val root = get(Api.url("https://m.weibo.cn/api/container/getIndex", params), cookie, force)
         onRawRoot?.invoke(root)
-        var page = parseCards(root)
+        var page = parseCards(root, filterPromoted)
         // 推荐容器偶尔不回 cardlistInfo.since_id：游标为空就永远翻不了页。
         // 用本页最后一条的 id 兜底当 since_id 续翻（容器游标本就是末条锚点）。
         if (cid == "102803" && page.sinceId.isNullOrBlank() && page.items.size >= 5) {
@@ -1640,7 +1644,7 @@ class Repo(private val context: Context, private val store: Store) {
             val root = containerGet("statuses/friends/timeline", params)
             return parseContainerStatusPage(root, maxId)
         }
-        val page = statusFeed("https://m.weibo.cn/feed/friends", maxId, force)
+        val page = statusFeed("https://m.weibo.cn/feed/friends", maxId, force, followFeed = true)
         return page.copy(items = dropUnfollowedInsertions(page.items))
     }
 
@@ -1656,7 +1660,7 @@ class Repo(private val context: Context, private val store: Store) {
             val root = containerGet("groups/timeline", params)
             return parseContainerStatusPage(root, maxId)
         }
-        val page = statusFeed("https://m.weibo.cn/feed/circle", maxId, force)
+        val page = statusFeed("https://m.weibo.cn/feed/circle", maxId, force, followFeed = true)
         return page.copy(items = dropUnfollowedInsertions(page.items))
     }
 
@@ -1733,9 +1737,12 @@ class Repo(private val context: Context, private val store: Store) {
         return groups
     }
 
-    private fun parseDesktopTimeline(root: JSONObject): FeedPage {
+    private fun parseDesktopTimeline(root: JSONObject, followFeed: Boolean = false): FeedPage {
         val statuses = root.optJSONArray("statuses") ?: JSONArray()
-        val items = statusesOf(statuses)
+        val items = statusesOf(
+            statuses,
+            dropOutOfOrderFollowPromoted = followFeed && !App.settings.showFollowFeedPromotedTop,
+        )
         if (items.isEmpty() && root.optInt("ok", 1) != 1) {
             // 网页版两种字段名都出现过：老接口回 msg，新接口回 message。
             val message = root.str("msg").ifBlank { root.str("message") }.ifBlank { "加载失败" }
@@ -1783,7 +1790,7 @@ class Repo(private val context: Context, private val store: Store) {
             if (message.contains("列表不存在")) throw ApiException("这个分组已经不存在了，在「更多」里换一个")
             throw e
         }
-        return parseDesktopTimeline(root)
+        return parseDesktopTimeline(root, followFeed = true)
     }
 
     /**
@@ -1941,7 +1948,7 @@ class Repo(private val context: Context, private val store: Store) {
             val page = if (cookie == this.cookie()) {
                 friends(cursor, force)
             } else {
-                statusFeed("https://m.weibo.cn/feed/friends", cursor, force, cookie)
+                statusFeed("https://m.weibo.cn/feed/friends", cursor, force, cookie, followFeed = true)
             }
             scanned++
             for (status in page.items) {
@@ -2099,6 +2106,7 @@ class Repo(private val context: Context, private val store: Store) {
         force: Boolean,
         cookie: String? = this.cookie(),
         extra: Map<String, String?> = emptyMap(),
+        followFeed: Boolean = false,
     ): FeedPage {
         val params = LinkedHashMap<String, String?>()
         if (!maxId.isNullOrBlank()) params["max_id"] = maxId
@@ -2117,7 +2125,10 @@ class Repo(private val context: Context, private val store: Store) {
             throw ApiException("加载失败", "-100")
         }
         val arr = data.optJSONArray("statuses") ?: JSONArray()
-        val items = statusesOf(arr)
+        val items = statusesOf(
+            arr,
+            dropOutOfOrderFollowPromoted = followFeed && !App.settings.showFollowFeedPromotedTop,
+        )
         val next = data.str("max_id").ifBlank { data.str("since_id") }
         return FeedPage(items, next.ifBlank { null })
     }
@@ -6678,23 +6689,44 @@ class Repo(private val context: Context, private val store: Store) {
             } else {
                 applyCachedLongTextArray(payload.optJSONArray("statuses") ?: payload.optJSONArray("list"))
             }
-            return parseCloudFavoritesPayload(root, page)
+            val parsed = parseCloudFavoritesPayload(root, page)
+            // 客户端通道首屏空或无下一页时回落桌面端核对，避免通道口径差异漏显整页收藏。
+            if (page == 1 && (parsed.items.isEmpty() || parsed.sinceId == null)) {
+                val desktop = runCatching { desktopCloudFavorites(ownUid(), page) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                if (desktop != null &&
+                    (desktop.items.size > parsed.items.size ||
+                        (parsed.sinceId == null && desktop.sinceId != null && desktop.items.isNotEmpty()))
+                ) {
+                    return desktop
+                }
+            }
+            return parsed
         }
         val uid = ownUid()
-        if (session?.loginType == LOGIN_TYPE_CLIENT) {
-            val desk = desktopCookieOrNull()
-            if (desk != null) {
-                val root = Api.getDesktop(
-                    Api.url(
-                        "https://weibo.com/ajax/favorites/all_fav",
-                        mapOf("uid" to uid, "page" to page.toString(), "count" to "20"),
-                    ),
-                    desk,
-                )
-                return parseCloudFavoritesPayload(root, page)
-            }
+        if (session?.loginType == LOGIN_TYPE_CLIENT && desktopCookieOrNull() != null) {
+            return desktopCloudFavorites(uid, page)
         }
-        return container("230267", cursor, force = force)
+        return container(
+            "230267",
+            cursor,
+            extra = if (page > 1) mapOf("page" to page.toString()) else emptyMap(),
+            force = force,
+            filterPromoted = false,
+        )
+    }
+
+    private suspend fun desktopCloudFavorites(uid: String, page: Int): FeedPage {
+        val desk = desktopCookieOrNull() ?: throw ApiException(LOGIN_REQUIRED, errno = "-100")
+        val root = Api.getDesktop(
+            Api.url(
+                "https://weibo.com/ajax/favorites/all_fav",
+                mapOf("uid" to uid, "page" to page.toString(), "count" to "20"),
+            ),
+            desk,
+        )
+        return parseCloudFavoritesPayload(root, page)
     }
 
     /**
@@ -6723,19 +6755,21 @@ class Repo(private val context: Context, private val store: Store) {
             if (!sinceId.isNullOrBlank()) params["since_id"] = sinceId
             val root = containerGet("profile/statuses", params)
             applyCachedLongTextCardsRoot(root)
-            val parsed = parseContainerCards(root)
+            // 本人点赞里的商业标记内容保留；整页失效占位时按原始条数续翻不误判到底。
+            val parsed = parseContainerCards(root, filterPromoted = false)
+            val parsedRaw = maxOf(parsed.rawCount, parsed.items.size)
             if (parsed.items.isNotEmpty() || root.optJSONArray("cards") != null) {
                 return parsed.copy(
-                    sinceId = nextLikedCursor(page, parsed.sinceId, parsed.items.size),
+                    sinceId = nextLikedCursor(page, parsed.sinceId, parsedRaw),
                 )
             }
             val arr = root.optJSONArray("statuses")
             applyCachedLongTextArray(arr)
             return if (arr != null) {
-                val items = statusesOf(arr)
-                FeedPage(items, nextLikedCursor(page, null, items.size))
+                val items = statusesOf(arr, filterPromoted = false)
+                FeedPage(items, nextLikedCursor(page, null, arr.length()), rawCount = arr.length())
             } else {
-                parsed.copy(sinceId = nextLikedCursor(page, parsed.sinceId, parsed.items.size))
+                parsed.copy(sinceId = nextLikedCursor(page, parsed.sinceId, parsedRaw))
             }
         }
         if (session?.loginType == LOGIN_TYPE_CLIENT) {
@@ -6756,8 +6790,11 @@ class Repo(private val context: Context, private val store: Store) {
             extra = if (page > 1) mapOf("page" to page.toString()) else emptyMap(),
             force = force,
             allowClientChannel = false,
+            filterPromoted = false,
         )
-        return res.copy(sinceId = nextLikedCursor(page, res.sinceId, res.items.size))
+        return res.copy(
+            sinceId = nextLikedCursor(page, res.sinceId, maxOf(res.rawCount, res.items.size)),
+        )
     }
 
     private suspend fun desktopLikedStatuses(uid: String, cursor: String?): FeedPage? {
@@ -6772,10 +6809,9 @@ class Repo(private val context: Context, private val store: Store) {
         )
         if (root.optInt("ok", 0) != 1) return null
         val list = root.optJSONObject("data")?.optJSONArray("list") ?: JSONArray()
-        val items = statusesOf(list)
-        // 旧口径「满 15 条才给下一页」会在一页里混有已删/不可见微博被解析
-        // 滤掉时提前断页；改成有内容就续翻、空页终止，与收藏同一口径。
-        return FeedPage(items, nextLikedCursor(page, null, items.size))
+        val items = statusesOf(list, filterPromoted = false)
+        // 按原始条数续翻：整页已删/失效占位被解析滤光时不误判到底，原始空页才终止。
+        return FeedPage(items, nextLikedCursor(page, null, list.length()), rawCount = list.length())
     }
 
     /**
@@ -6953,8 +6989,10 @@ internal fun nextLikedCursor(page: Int, sinceId: String?, itemCount: Int): Strin
 internal fun parseCloudFavoritesPayload(root: JSONObject, page: Int, pageSize: Int = 20): FeedPage {
     val payload = root.optJSONObject("data") ?: root
     val items = ArrayList<Status>()
+    var rawCount = 0
     val favs = payload.optJSONArray("favorites")
     if (favs != null) {
+        rawCount = favs.length()
         for (i in 0 until favs.length()) {
             val entry = favs.optJSONObject(i) ?: continue
             val statusObj = entry.optJSONObject("status") ?: entry
@@ -6963,15 +7001,24 @@ internal fun parseCloudFavoritesPayload(root: JSONObject, page: Int, pageSize: I
     } else {
         val list = payload.optJSONArray("statuses") ?: payload.optJSONArray("list")
         if (list != null) {
-            items.addAll(statusesOf(list))
+            rawCount = list.length()
+            // 本人收藏里的商业标记内容保留，不按信息流推广过滤误删。
+            items.addAll(statusesOf(list, filterPromoted = false))
         }
     }
-    val total = payload.int("total_number")
-    val hasMore = items.isNotEmpty() && (
-        items.size >= pageSize ||
-            (total > 0 && page * pageSize < total)
+    val total = maxOf(payload.int("total_number"), payload.int("total"))
+    // 服务端实际单页条数可能小于请求的 pageSize，count 在合理范围内时以它为准。
+    val serverPageCount = payload.int("count").takeIf { it in 1..pageSize } ?: pageSize
+    val pageInfo = payload.optJSONObject("pageInfo") ?: root.optJSONObject("pageInfo")
+    val hasPageInfoNext = pageInfo?.str("since_id")?.takeIf { it.isNotBlank() && it != "0" } != null ||
+        (pageInfo?.int("page") ?: 0) > page
+    // 按原始条数判续翻：过滤/失效占位让可见条数不足一页时不提前断页。
+    val hasMore = rawCount > 0 && (
+        rawCount >= serverPageCount ||
+            (total > 0 && page * pageSize < total) ||
+            hasPageInfoNext
         )
-    return FeedPage(items, if (hasMore) (page + 1).toString() else null)
+    return FeedPage(items, if (hasMore) (page + 1).toString() else null, rawCount = rawCount)
 }
 
 /** 城市链接里的坐标：`qiehuan_8008631000000000000_121.47_31.23` 是 经度_纬度。 */

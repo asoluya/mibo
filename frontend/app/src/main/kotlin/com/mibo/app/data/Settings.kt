@@ -515,6 +515,10 @@ class Settings(context: Context) {
     var reverseBrowse by mutableStateOf(sp.getBoolean("reverse_browse", false))
         private set
 
+    /** 显示关注流热推：关时隐藏关注类流里逆序插队的旧热推/置顶推送，开时按服务端原序显示。默认关。 */
+    var showFollowFeedPromotedTop by mutableStateOf(sp.getBoolean("show_follow_feed_promoted_top", false))
+        private set
+
     /** 打开媒体默认隐藏顶栏：开启后看图/视频进来不显示顶栏与控制条，点按唤出。默认关。 */
     var mediaChromeHiddenDefault by mutableStateOf(sp.getBoolean("media_chrome_hidden_default", false))
         private set
@@ -943,6 +947,11 @@ class Settings(context: Context) {
     fun applyReverseBrowse(value: Boolean) {
         reverseBrowse = value
         sp.edit().putBoolean("reverse_browse", value).apply()
+    }
+
+    fun applyShowFollowFeedPromotedTop(value: Boolean) {
+        showFollowFeedPromotedTop = value
+        sp.edit().putBoolean("show_follow_feed_promoted_top", value).apply()
     }
 
     fun applyMediaChromeHiddenDefault(value: Boolean) {

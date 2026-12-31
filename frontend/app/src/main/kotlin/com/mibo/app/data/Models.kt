@@ -2647,6 +2647,8 @@ data class FeedPage(
     val items: List<Status>,
     val sinceId: String?,
     val featuredUsers: List<SearchFeaturedUser> = emptyList(),
+    /** 服务端本页原始条数（过滤/失效占位前）；-1 表示未知，分页判定回落 items.size。 */
+    val rawCount: Int = -1,
 )
 
 /**
@@ -3102,15 +3104,112 @@ internal fun JSONObject.isPromotedStatus(): Boolean {
     return optJSONObject("promotion") != null
 }
 
-/** `statuses` 数组 → 微博列表，顺手丢掉推广博。时间线和分组流共用。 */
-internal fun statusesOf(arr: JSONArray): List<Status> {
+/**
+ * 关注流逆序热推候选标记：粉丝头条/热推/置顶推送。只在关注类流里配合
+ * 时间逆序判定使用，正常时序的商业博不删；主页/推荐不走这条判定。
+ */
+internal fun JSONObject.hasFollowFeedPromotedTopMarker(): Boolean {
+    val mark = optString("mark")
+    if (mark.contains("followtop", ignoreCase = true) ||
+        mark.contains("topweibo", ignoreCase = true)
+    ) return true
+    val mblogType = optInt("mblogtype", 0)
+    if (mblogType == 1 || mblogType == 2) return true
+    if (optInt("ad_state", 0) == 1) return true
+    if (optInt("is_ad", 0) == 1) return true
+    if (str("readtimetype").equals("adMblog", ignoreCase = true)) return true
+    if (optInt("isTop", 0) == 1 || optBoolean("isTop", false)) return true
+    if (optInt("is_top", 0) == 1 || optBoolean("is_top", false)) return true
+    val typeName = str("mblogtypename").trim()
+    if (typeName in setOf("广告", "推广", "品牌推广", "热推", "商业推广", "粉丝头条", "置顶")) return true
+    val titleText = optJSONObject("title")?.str("text")?.trim().orEmpty()
+    if (titleText.isNotEmpty() &&
+        (titleText.contains("热推") || titleText.contains("粉丝头条") || titleText.contains("置顶"))
+    ) return true
+    return false
+}
+
+/** 关注流时间解析：绝对时间 + 移动端相对时间（刚刚/x分钟前/x小时前/昨天 HH:mm/MM-dd）。 */
+internal fun parseFollowFeedTimeMillis(raw: String?, nowMs: Long = System.currentTimeMillis()): Long {
+    val t = raw?.trim().orEmpty()
+    if (t.isEmpty()) return 0L
+    val direct = parseWeiboTimeMillis(t)
+    if (direct > 0L) return direct
+    if (t == "刚刚") return nowMs
+    Regex("^(\\d+)\\s*秒前$").matchEntire(t)?.groupValues?.get(1)?.toLongOrNull()?.let {
+        return (nowMs - it * 1_000L).coerceAtLeast(1L)
+    }
+    Regex("^(\\d+)\\s*分钟前$").matchEntire(t)?.groupValues?.get(1)?.toLongOrNull()?.let {
+        return (nowMs - it * 60_000L).coerceAtLeast(1L)
+    }
+    Regex("^(\\d+)\\s*小时前$").matchEntire(t)?.groupValues?.get(1)?.toLongOrNull()?.let {
+        return (nowMs - it * 3_600_000L).coerceAtLeast(1L)
+    }
+    fun parseLocal(pattern: String, value: String): Long = runCatching {
+        SimpleDateFormat(pattern, Locale.US).parse(value)?.time ?: 0L
+    }.getOrDefault(0L)
+    Regex("^昨天\\s+(\\d{1,2}):(\\d{2})$").matchEntire(t)?.let { m ->
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs - 86_400_000L))
+        val hh = m.groupValues[1].padStart(2, '0')
+        val mm = m.groupValues[2].padStart(2, '0')
+        return parseLocal("yyyy-MM-dd HH:mm:ss", "$day $hh:$mm:00")
+    }
+    Regex("^(\\d{1,2})-(\\d{1,2})$").matchEntire(t)?.let { m ->
+        val year = SimpleDateFormat("yyyy", Locale.US).format(Date(nowMs)).toInt()
+        val mo = m.groupValues[1].padStart(2, '0')
+        val da = m.groupValues[2].padStart(2, '0')
+        val candidate = parseLocal("yyyy-MM-dd HH:mm:ss", "$year-$mo-$da 00:00:00")
+        return if (candidate > nowMs + 86_400_000L) {
+            parseLocal("yyyy-MM-dd HH:mm:ss", "${year - 1}-$mo-$da 00:00:00")
+        } else candidate
+    }
+    Regex("^(\\d{4})-(\\d{1,2})-(\\d{1,2})$").matchEntire(t)?.let { m ->
+        val mo = m.groupValues[2].padStart(2, '0')
+        val da = m.groupValues[3].padStart(2, '0')
+        return parseLocal("yyyy-MM-dd HH:mm:ss", "${m.groupValues[1]}-$mo-$da 00:00:00")
+    }
+    return 0L
+}
+
+/**
+ * `statuses` 数组 → 微博列表，顺手丢掉推广博。时间线和分组流共用。
+ * [filterPromoted] 关时保留本人收藏/点赞里的商业标记内容；
+ * [dropOutOfOrderFollowPromoted] 只给关注类流开：带热推/置顶标记且比后续
+ * 正常博旧超过 5 分钟的逆序插队条目丢掉，正常时序商业博保留。
+ */
+internal fun statusesOf(
+    arr: JSONArray,
+    filterPromoted: Boolean = true,
+    dropOutOfOrderFollowPromoted: Boolean = false,
+): List<Status> {
     val items = ArrayList<Status>(arr.length())
+    val promotedFlags = ArrayList<Boolean>(arr.length())
+    val timeMillis = ArrayList<Long>(arr.length())
+    val nowMs = System.currentTimeMillis()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        if (o.isPromotedStatus()) continue
-        Status.from(o)?.let(items::add)
+        if (filterPromoted && o.isPromotedStatus()) continue
+        val status = Status.from(o) ?: continue
+        items.add(status)
+        if (dropOutOfOrderFollowPromoted) {
+            promotedFlags.add(o.hasFollowFeedPromotedTopMarker())
+            timeMillis.add(parseFollowFeedTimeMillis(status.createdAt, nowMs))
+        }
     }
-    return items
+    if (!dropOutOfOrderFollowPromoted || items.size < 2) return items
+    val keep = BooleanArray(items.size)
+    var maxLaterOrganicMs = 0L
+    for (i in items.lastIndex downTo 0) {
+        val ts = timeMillis[i]
+        if (!promotedFlags[i]) {
+            keep[i] = true
+            if (ts > maxLaterOrganicMs) maxLaterOrganicMs = ts
+        } else {
+            keep[i] = !(ts > 0L && maxLaterOrganicMs > 0L &&
+                maxLaterOrganicMs - ts > 5 * 60_000L)
+        }
+    }
+    return items.filterIndexed { index, _ -> keep[index] }
 }
 
 /**
@@ -3307,14 +3406,15 @@ internal fun parseTopicDetail(root: JSONObject?): TopicInfo? {
     return if (empty) null else info
 }
 
-fun parseCards(root: JSONObject?): FeedPage =
-    parseCardsFromData(root?.optJSONObject("data"))
+fun parseCards(root: JSONObject?, filterPromoted: Boolean = true): FeedPage =
+    parseCardsFromData(root?.optJSONObject("data"), filterPromoted)
 
-fun parseContainerCards(root: JSONObject?): FeedPage =
-    parseCardsFromData(root)
+fun parseContainerCards(root: JSONObject?, filterPromoted: Boolean = true): FeedPage =
+    parseCardsFromData(root, filterPromoted)
 
-private fun parseCardsFromData(data: JSONObject?): FeedPage {
+private fun parseCardsFromData(data: JSONObject?, filterPromoted: Boolean = true): FeedPage {
     val items = ArrayList<Status>()
+    var rawCount = 0
     val featured = LinkedHashMap<String, SearchFeaturedUser>()
 
     fun collectCardUsers(obj: JSONObject) {
@@ -3339,15 +3439,19 @@ private fun parseCardsFromData(data: JSONObject?): FeedPage {
         val subs = obj.optJSONArray("sub_cards") ?: return
         for (k in 0 until subs.length()) {
             val sub = subs.optJSONObject(k) ?: continue
-            sub.optJSONObject("mblog")?.takeUnless { it.isPromotedStatus() }
-                ?.let { Status.from(it)?.let(items::add) }
+            val subMblog = sub.optJSONObject("mblog") ?: continue
+            rawCount++
+            if (filterPromoted && subMblog.isPromotedStatus()) continue
+            Status.from(subMblog)?.let(items::add)
         }
     }
 
     // 他人主页流的点赞混排卡靠卡级 itemid 识别（`1076030002_<作者>`），
     // 解析时把标记带到 Status 上，供主页流分组显示「赞过的微博」分隔行。
     fun addCardMblog(card: JSONObject) {
-        val mblog = card.optJSONObject("mblog")?.takeUnless { it.isPromotedStatus() } ?: return
+        val mblog = card.optJSONObject("mblog") ?: return
+        rawCount++
+        if (filterPromoted && mblog.isPromotedStatus()) return
         val status = Status.from(mblog) ?: return
         val liked = card.str("itemid").startsWith("1076030002_")
         items.add(if (liked && !status.profileLiked) status.copy(profileLiked = true) else status)
@@ -3371,8 +3475,10 @@ private fun parseCardsFromData(data: JSONObject?): FeedPage {
             }
         }
     }
-    val since = data?.optJSONObject("cardlistInfo")?.str("since_id")?.ifBlank { null }
-    return FeedPage(items, since, featured.values.toList())
+    val cardlistInfo = data?.optJSONObject("cardlistInfo")
+    val since = cardlistInfo?.str("since_id")?.ifBlank { null }
+        ?: cardlistInfo?.optJSONObject("pageInfo")?.str("since_id")?.ifBlank { null }
+    return FeedPage(items, since, featured.values.toList(), rawCount = rawCount)
 }
 
 /**
